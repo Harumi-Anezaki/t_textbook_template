@@ -1,0 +1,1062 @@
+(function (global) {
+  "use strict";
+
+  // === Namespace & Event Bus ===
+  const StudyMap = (global.StudyMap = global.StudyMap || {});
+
+  const listeners = new Map();
+
+  const bus = {
+    on: function (event, handler) {
+      if (!event || typeof handler !== "function") return function () {};
+      let set = listeners.get(event);
+      if (!set) {
+        set = new Set();
+        listeners.set(event, set);
+      }
+      set.add(handler);
+      return function () {
+        bus.off(event, handler);
+      };
+    },
+    off: function (event, handler) {
+      const set = listeners.get(event);
+      if (set) {
+        set.delete(handler);
+      }
+    },
+    emit: function (event, payload) {
+      const set = listeners.get(event);
+      if (!set || set.size === 0) return;
+      Array.from(set).forEach(function (handler) {
+        try {
+          handler(payload);
+        } catch (err) {
+          if (global.console && typeof global.console.error === "function") {
+            global.console.error("StudyMap bus error [" + event + "]:", err);
+          }
+        }
+      });
+    }
+  };
+
+  // === Shared State Single Source of Truth ===
+  const state = {
+    mode: "nav",
+    tool: "select",
+    toolOptions: {
+      stickyColor: "#fef08a",
+      fontSize: 15,
+      penColor: "#ef4444",
+      penWidth: 3,
+      highlighterColor: "#fde047",
+      highlighterWidth: 18,
+      shapeType: "rect",
+      shapeStroke: "#2563eb",
+      shapeFill: "#eff6ff",
+      connectorStyle: "bezier",
+      frameColor: "#64748b"
+    },
+    activeInteractNodeId: null,
+    viewport: {
+      panX: 80,
+      panY: 80,
+      scale: 0.75,
+      minScale: 0.1,
+      maxScale: 3.0,
+      lodThreshold: 0.45
+    },
+    tree: {
+      rootIds: [],
+      nodes: {}
+    },
+    annotations: {
+      version: 1,
+      updatedAt: "",
+      items: []
+    },
+    selection: {
+      ids: [],
+      editingId: null
+    },
+    history: {
+      undoStack: [],
+      redoStack: [],
+      maxDepth: 100
+    },
+    search: {
+      query: "",
+      results: [],
+      activeIndex: -1
+    },
+    ui: {
+      layerPanelOpen: false,
+      framePanelOpen: false,
+      searchOpen: false,
+      activeCommentId: null,
+      dirty: false
+    }
+  };
+
+  // === Internal Canvas State & DOM Cache ===
+  const dom = {};
+  const interaction = {
+    initialized: false,
+    spaceDown: false,
+    panning: false,
+    panMoved: false,
+    panPointerId: null,
+    panStartClientX: 0,
+    panStartClientY: 0,
+    panStartX: 0,
+    panStartY: 0,
+    minimapDragging: false,
+    minimapMapping: null,
+    lastHoveredRealNodeId: null
+  };
+
+  function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function isEditableElement(target) {
+    if (!target || target.nodeType !== 1) return false;
+    const tag = target.tagName;
+    return (
+      tag === "INPUT" ||
+      tag === "TEXTAREA" ||
+      tag === "SELECT" ||
+      target.isContentEditable === true
+    );
+  }
+
+  function getViewportRect() {
+    if (!dom.viewport) {
+      return { left: 0, top: 0, width: global.innerWidth || 1280, height: global.innerHeight || 720 };
+    }
+    const rect = dom.viewport.getBoundingClientRect();
+    return {
+      left: rect.left,
+      top: rect.top,
+      width: rect.width > 0 ? rect.width : global.innerWidth || 1280,
+      height: rect.height > 0 ? rect.height : global.innerHeight || 720
+    };
+  }
+
+  function findFirstRealNodeId() {
+    const nodes = state.tree.nodes || {};
+    const orderedIds = Object.keys(nodes).sort(function (a, b) {
+      const na = nodes[a];
+      const nb = nodes[b];
+      if (!na || !nb) return 0;
+      const sa = na.segments || [];
+      const sb = nb.segments || [];
+      const len = Math.max(sa.length, sb.length);
+      for (let i = 0; i < len; i += 1) {
+        const va = i < sa.length ? sa[i] : -1;
+        const vb = i < sb.length ? sb[i] : -1;
+        if (va !== vb) return va - vb;
+      }
+      return 0;
+    });
+    for (let i = 0; i < orderedIds.length; i += 1) {
+      const node = nodes[orderedIds[i]];
+      if (node && !node.isVirtual) return node.id;
+    }
+    return null;
+  }
+
+  function resolveInteractNodeId(preferredId) {
+    const nodes = state.tree.nodes || {};
+    if (preferredId && nodes[preferredId] && !nodes[preferredId].isVirtual) {
+      return preferredId;
+    }
+    if (
+      state.activeInteractNodeId &&
+      nodes[state.activeInteractNodeId] &&
+      !nodes[state.activeInteractNodeId].isVirtual
+    ) {
+      return state.activeInteractNodeId;
+    }
+    if (
+      interaction.lastHoveredRealNodeId &&
+      nodes[interaction.lastHoveredRealNodeId] &&
+      !nodes[interaction.lastHoveredRealNodeId].isVirtual
+    ) {
+      return interaction.lastHoveredRealNodeId;
+    }
+    return findFirstRealNodeId();
+  }
+
+  // === Coordinate Transforms & Viewport Rendering ===
+  function screenToWorld(sx, sy) {
+    const rect = getViewportRect();
+    const scale = state.viewport.scale || 1;
+    return {
+      x: (sx - rect.left - state.viewport.panX) / scale,
+      y: (sy - rect.top - state.viewport.panY) / scale
+    };
+  }
+
+  function worldToScreen(wx, wy) {
+    const rect = getViewportRect();
+    const scale = state.viewport.scale || 1;
+    return {
+      x: wx * scale + state.viewport.panX + rect.left,
+      y: wy * scale + state.viewport.panY + rect.top
+    };
+  }
+
+  function getVisibleWorldRect(margin) {
+    const pad = typeof margin === "number" && Number.isFinite(margin) ? margin : 0;
+    const rect = getViewportRect();
+    const scale = state.viewport.scale || 1;
+    const x = -state.viewport.panX / scale - pad;
+    const y = -state.viewport.panY / scale - pad;
+    const width = rect.width / scale + pad * 2;
+    const height = rect.height / scale + pad * 2;
+    return {
+      x: x,
+      y: y,
+      width: width,
+      height: height,
+      left: x,
+      top: y,
+      right: x + width,
+      bottom: y + height
+    };
+  }
+
+  function renderViewport() {
+    if (dom.world) {
+      dom.world.style.transform =
+        "translate(" +
+        state.viewport.panX +
+        "px, " +
+        state.viewport.panY +
+        "px) scale(" +
+        state.viewport.scale +
+        ")";
+    }
+    if (dom.zoomLabel) {
+      dom.zoomLabel.textContent = Math.round(state.viewport.scale * 100) + "%";
+    }
+    bus.emit("viewport:changed", {
+      panX: state.viewport.panX,
+      panY: state.viewport.panY,
+      scale: state.viewport.scale
+    });
+  }
+
+  function panBy(dx, dy) {
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+    state.viewport.panX += dx;
+    state.viewport.panY += dy;
+    renderViewport();
+    renderMinimap();
+  }
+
+  function zoomAt(factor, clientX, clientY) {
+    if (!Number.isFinite(factor) || factor <= 0) return;
+    const rect = getViewportRect();
+    const cx = typeof clientX === "number" && Number.isFinite(clientX)
+      ? clientX
+      : rect.left + rect.width / 2;
+    const cy = typeof clientY === "number" && Number.isFinite(clientY)
+      ? clientY
+      : rect.top + rect.height / 2;
+    const sx = cx - rect.left;
+    const sy = cy - rect.top;
+
+    const oldScale = state.viewport.scale;
+    const newScale = clamp(oldScale * factor, state.viewport.minScale, state.viewport.maxScale);
+    if (Math.abs(newScale - oldScale) < 1e-6) return;
+
+    const wx = (sx - state.viewport.panX) / oldScale;
+    const wy = (sy - state.viewport.panY) / oldScale;
+
+    state.viewport.scale = newScale;
+    state.viewport.panX = sx - wx * newScale;
+    state.viewport.panY = sy - wy * newScale;
+    renderViewport();
+    renderMinimap();
+  }
+
+  function focusWorldRect(rect, padding) {
+    if (!rect || !Number.isFinite(rect.width) || !Number.isFinite(rect.height)) return;
+    const vp = getViewportRect();
+    const pad = typeof padding === "number" && Number.isFinite(padding) ? padding : 80;
+    const availW = Math.max(80, vp.width - pad * 2);
+    const availH = Math.max(80, vp.height - pad * 2 - 48);
+    const targetW = Math.max(120, rect.width);
+    const targetH = Math.max(120, rect.height);
+
+    const fitScale = Math.min(availW / targetW, availH / targetH);
+    const nextScale = clamp(fitScale, state.viewport.minScale, Math.min(state.viewport.maxScale, 1.2));
+    const centerX = rect.x + rect.width / 2;
+    const centerY = rect.y + rect.height / 2;
+
+    state.viewport.scale = nextScale;
+    state.viewport.panX = vp.width / 2 - centerX * nextScale;
+    state.viewport.panY = (vp.height + 40) / 2 - centerY * nextScale;
+    renderViewport();
+    renderMinimap();
+  }
+
+  function focusNode(nodeId) {
+    const layout = StudyMap.layout;
+    const rect =
+      layout && typeof layout.getNodeRect === "function"
+        ? layout.getNodeRect(nodeId)
+        : state.tree.nodes[nodeId];
+    if (rect) {
+      focusWorldRect(
+        {
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          height: rect.height
+        },
+        80
+      );
+    }
+  }
+
+  function fitAll() {
+    const nodes = Object.values(state.tree.nodes || {});
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    nodes.forEach(function (node) {
+      if (!node) return;
+      minX = Math.min(minX, node.x);
+      minY = Math.min(minY, node.y);
+      maxX = Math.max(maxX, node.x + node.width);
+      maxY = Math.max(maxY, node.y + node.height);
+    });
+
+    const anns = StudyMap.annotations;
+    const items = (state.annotations && state.annotations.items) || [];
+    if (anns && typeof anns.getItemWorldRect === "function") {
+      items.forEach(function (item) {
+        if (!item || item.visible === false) return;
+        const r = anns.getItemWorldRect(item);
+        if (r && Number.isFinite(r.x) && Number.isFinite(r.y)) {
+          minX = Math.min(minX, r.x);
+          minY = Math.min(minY, r.y);
+          maxX = Math.max(maxX, r.x + Math.max(10, r.width || 0));
+          maxY = Math.max(maxY, r.y + Math.max(10, r.height || 0));
+        }
+      });
+    }
+
+    if (!Number.isFinite(minX)) {
+      state.viewport.panX = 80;
+      state.viewport.panY = 120;
+      state.viewport.scale = 0.75;
+      renderViewport();
+      renderMinimap();
+      return;
+    }
+
+    const vp = getViewportRect();
+    const padX = 72;
+    const topReserve = 112;
+    const padBottom = 64;
+    const availW = Math.max(120, vp.width - padX * 2);
+    const availH = Math.max(120, vp.height - topReserve - padBottom);
+    const worldW = Math.max(100, maxX - minX);
+    const worldH = Math.max(100, maxY - minY);
+
+    const targetScale = clamp(
+      Math.min(availW / worldW, availH / worldH),
+      state.viewport.minScale,
+      Math.min(state.viewport.maxScale, 1.0)
+    );
+
+    const cx = minX + worldW / 2;
+    const cy = minY + worldH / 2;
+    state.viewport.scale = targetScale;
+    state.viewport.panX = vp.width / 2 - cx * targetScale;
+    state.viewport.panY = topReserve + availH / 2 - cy * targetScale;
+    renderViewport();
+    renderMinimap();
+  }
+
+  // === Minimap Rendering & Navigation ===
+  function renderMinimap() {
+    const canvas = dom.minimapCanvas;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const cssWidth = canvas.clientWidth || 200;
+    const cssHeight = canvas.clientHeight || 130;
+    const dpr = global.devicePixelRatio || 1;
+    const targetW = Math.round(cssWidth * dpr);
+    const targetH = Math.round(cssHeight * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssWidth, cssHeight);
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(0, 0, cssWidth, cssHeight);
+
+    const vis = getVisibleWorldRect(0);
+    let minX = vis.x;
+    let minY = vis.y;
+    let maxX = vis.right;
+    let maxY = vis.bottom;
+
+    const nodes = Object.values(state.tree.nodes || {});
+    nodes.forEach(function (node) {
+      if (!node) return;
+      minX = Math.min(minX, node.x);
+      minY = Math.min(minY, node.y);
+      maxX = Math.max(maxX, node.x + node.width);
+      maxY = Math.max(maxY, node.y + node.height);
+    });
+
+    const pad = 10;
+    const worldW = Math.max(100, maxX - minX);
+    const worldH = Math.max(100, maxY - minY);
+    const miniScale = Math.min((cssWidth - pad * 2) / worldW, (cssHeight - pad * 2) / worldH);
+    const offsetX = (cssWidth - worldW * miniScale) / 2 - minX * miniScale;
+    const offsetY = (cssHeight - worldH * miniScale) / 2 - minY * miniScale;
+
+    interaction.minimapMapping = {
+      minX: minX,
+      minY: minY,
+      miniScale: miniScale,
+      offsetX: offsetX,
+      offsetY: offsetY,
+      cssWidth: cssWidth,
+      cssHeight: cssHeight
+    };
+
+    // Draw tree edges faintly
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 1;
+    nodes.forEach(function (node) {
+      if (!node || !node.childrenIds) return;
+      node.childrenIds.forEach(function (childId) {
+        const child = state.tree.nodes[childId];
+        if (!child) return;
+        ctx.beginPath();
+        ctx.moveTo((node.x + node.width) * miniScale + offsetX, (node.y + node.height / 2) * miniScale + offsetY);
+        ctx.lineTo(child.x * miniScale + offsetX, (child.y + child.height / 2) * miniScale + offsetY);
+        ctx.stroke();
+      });
+    });
+
+    // Draw nodes
+    nodes.forEach(function (node) {
+      if (!node) return;
+      const rx = node.x * miniScale + offsetX;
+      const ry = node.y * miniScale + offsetY;
+      const rw = Math.max(4, node.width * miniScale);
+      const rh = Math.max(3, node.height * miniScale);
+      const isInteracting = state.mode === "interact" && state.activeInteractNodeId === node.id;
+
+      ctx.fillStyle = isInteracting
+        ? "#93c5fd"
+        : node.isVirtual
+          ? "#e2e8f0"
+          : "#ffffff";
+      ctx.strokeStyle = isInteracting
+        ? "#2563eb"
+        : node.isVirtual
+          ? "#94a3b8"
+          : "#64748b";
+      ctx.lineWidth = isInteracting ? 1.5 : 1;
+      ctx.fillRect(rx, ry, rw, rh);
+      ctx.strokeRect(rx, ry, rw, rh);
+    });
+
+    // Draw annotations
+    const anns = StudyMap.annotations;
+    const items = (state.annotations && state.annotations.items) || [];
+    if (anns && typeof anns.getItemWorldRect === "function") {
+      items.forEach(function (item) {
+        if (!item || item.visible === false) return;
+        const r = anns.getItemWorldRect(item);
+        if (!r || !Number.isFinite(r.x)) return;
+        const ax = r.x * miniScale + offsetX;
+        const ay = r.y * miniScale + offsetY;
+        const aw = Math.max(3, (r.width || 8) * miniScale);
+        const ah = Math.max(3, (r.height || 8) * miniScale);
+        ctx.fillStyle = item.type === "frame" ? "rgba(100, 116, 139, 0.25)" : "rgba(245, 158, 11, 0.7)";
+        ctx.fillRect(ax, ay, aw, ah);
+      });
+    }
+
+    // Draw current viewport box
+    const vx = vis.x * miniScale + offsetX;
+    const vy = vis.y * miniScale + offsetY;
+    const vw = vis.width * miniScale;
+    const vh = vis.height * miniScale;
+    ctx.fillStyle = "rgba(37, 99, 235, 0.1)";
+    ctx.strokeStyle = "#2563eb";
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(vx, vy, vw, vh);
+    ctx.strokeRect(vx, vy, vw, vh);
+
+    ctx.restore();
+  }
+
+  function navigateMinimapTo(clientX, clientY) {
+    const canvas = dom.minimapCanvas;
+    const map = interaction.minimapMapping;
+    if (!canvas || !map) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = clamp(clientX - rect.left, 0, map.cssWidth);
+    const my = clamp(clientY - rect.top, 0, map.cssHeight);
+    const wx = (mx - map.offsetX) / map.miniScale;
+    const wy = (my - map.offsetY) / map.miniScale;
+    const vp = getViewportRect();
+
+    state.viewport.panX = vp.width / 2 - wx * state.viewport.scale;
+    state.viewport.panY = vp.height / 2 - wy * state.viewport.scale;
+    renderViewport();
+    renderMinimap();
+  }
+
+  // === Mode, Tool & Panel Controls ===
+  function updateModeUI() {
+    if (dom.app) {
+      dom.app.setAttribute("data-mode", state.mode);
+      dom.app.setAttribute("data-tool", state.tool);
+    }
+    if (dom.toolbar) {
+      const modeBtns = dom.toolbar.querySelectorAll("button[data-mode]");
+      modeBtns.forEach(function (btn) {
+        btn.classList.toggle("is-active", btn.getAttribute("data-mode") === state.mode);
+      });
+      const toolBtns = dom.toolbar.querySelectorAll("button[data-tool]");
+      toolBtns.forEach(function (btn) {
+        btn.classList.toggle("is-active", btn.getAttribute("data-tool") === state.tool);
+      });
+    }
+    if (dom.interactBanner) {
+      const showBanner = state.mode === "interact" && Boolean(state.activeInteractNodeId);
+      dom.interactBanner.classList.toggle("is-hidden", !showBanner);
+      if (showBanner && dom.interactNodeLabel) {
+        const node = state.tree.nodes[state.activeInteractNodeId];
+        dom.interactNodeLabel.textContent = node ? node.title : state.activeInteractNodeId;
+      }
+    }
+  }
+
+  // Return keyboard focus to the viewer so shortcuts keep working after leaving an iframe
+  function releaseIframeFocus() {
+    const active = document.activeElement;
+    if (active && active.tagName === "IFRAME") {
+      active.blur();
+      window.focus();
+    }
+  }
+
+  function setMode(mode, nodeId) {
+    if (mode !== "nav" && mode !== "interact" && mode !== "annotate") {
+      return;
+    }
+
+    if (mode === "interact") {
+      const targetId = resolveInteractNodeId(nodeId);
+      if (!targetId) {
+        state.mode = "nav";
+        state.activeInteractNodeId = null;
+      } else {
+        state.mode = "interact";
+        state.activeInteractNodeId = targetId;
+        if (state.viewport.scale < state.viewport.lodThreshold) {
+          const node = state.tree.nodes[targetId];
+          if (node) {
+            const vp = getViewportRect();
+            const targetScale = Math.max(0.6, state.viewport.lodThreshold + 0.15);
+            state.viewport.scale = clamp(targetScale, state.viewport.minScale, state.viewport.maxScale);
+            state.viewport.panX = vp.width / 2 - (node.x + node.width / 2) * state.viewport.scale;
+            state.viewport.panY = vp.height / 2 - (node.y + node.height / 2) * state.viewport.scale;
+            renderViewport();
+            renderMinimap();
+          }
+        }
+      }
+    } else {
+      state.mode = mode;
+      state.activeInteractNodeId = null;
+      releaseIframeFocus();
+    }
+
+    updateModeUI();
+    if (StudyMap.layout && typeof StudyMap.layout.renderTreeNodes === "function") {
+      StudyMap.layout.renderTreeNodes();
+    }
+    renderMinimap();
+    bus.emit("mode:change", {
+      mode: state.mode,
+      activeInteractNodeId: state.activeInteractNodeId
+    });
+  }
+
+  function activateTool(tool) {
+    state.tool = tool;
+    if (state.mode !== "annotate") {
+      setMode("annotate");
+    } else {
+      updateModeUI();
+    }
+    if (StudyMap.annotations && typeof StudyMap.annotations.setTool === "function") {
+      StudyMap.annotations.setTool(tool);
+    } else {
+      bus.emit("tool:change", { tool: tool });
+    }
+  }
+
+  function openSearchBar() {
+    state.ui.searchOpen = true;
+    if (dom.searchBar) {
+      dom.searchBar.classList.remove("is-hidden");
+    }
+    if (dom.btnToggleSearch) {
+      dom.btnToggleSearch.classList.add("is-active");
+    }
+    if (dom.searchInput) {
+      dom.searchInput.focus();
+      dom.searchInput.select();
+    }
+    bus.emit("ui:panels", { searchOpen: true });
+  }
+
+  function closeSearchBar() {
+    state.ui.searchOpen = false;
+    if (dom.searchBar) {
+      dom.searchBar.classList.add("is-hidden");
+    }
+    if (dom.btnToggleSearch) {
+      dom.btnToggleSearch.classList.remove("is-active");
+    }
+    bus.emit("ui:panels", { searchOpen: false });
+  }
+
+  function toggleLayerPanel() {
+    state.ui.layerPanelOpen = !state.ui.layerPanelOpen;
+    if (dom.layerPanel) {
+      dom.layerPanel.classList.toggle("is-hidden", !state.ui.layerPanelOpen);
+    }
+    if (dom.btnToggleLayers) {
+      dom.btnToggleLayers.classList.toggle("is-active", state.ui.layerPanelOpen);
+    }
+    bus.emit("ui:panels", { layerPanelOpen: state.ui.layerPanelOpen });
+  }
+
+  function toggleFramePanel() {
+    state.ui.framePanelOpen = !state.ui.framePanelOpen;
+    if (dom.framePanel) {
+      dom.framePanel.classList.toggle("is-hidden", !state.ui.framePanelOpen);
+    }
+    if (dom.btnToggleFrames) {
+      dom.btnToggleFrames.classList.toggle("is-active", state.ui.framePanelOpen);
+    }
+    bus.emit("ui:panels", { framePanelOpen: state.ui.framePanelOpen });
+  }
+
+  // === Keyboard & Cross-Frame Shortcut Dispatch ===
+  function handleEscape() {
+    if (state.selection && state.selection.editingId) {
+      bus.emit("escape:pressed", { stage: "editing" });
+      return;
+    }
+    if (state.ui.activeCommentId) {
+      state.ui.activeCommentId = null;
+      if (dom.commentPopup) {
+        dom.commentPopup.classList.add("is-hidden");
+      }
+      bus.emit("escape:pressed", { stage: "comment" });
+      return;
+    }
+    if (state.ui.searchOpen) {
+      closeSearchBar();
+      return;
+    }
+    if (state.mode === "annotate" && state.selection && state.selection.ids.length > 0) {
+      state.selection.ids = [];
+      bus.emit("escape:pressed", { stage: "selection" });
+      bus.emit("selection:changed", { ids: [] });
+      return;
+    }
+    if (state.mode !== "nav") {
+      setMode("nav");
+    }
+  }
+
+  function handleShortcut(payload, originalEvent) {
+    if (!payload) return;
+    if (originalEvent && originalEvent.defaultPrevented) return;
+
+    const key = String(payload.key || "");
+    const lower = key.toLowerCase();
+    const ctrlOrMeta = Boolean(payload.ctrlKey || payload.metaKey);
+    const shift = Boolean(payload.shiftKey);
+    const alt = Boolean(payload.altKey);
+    const editable = originalEvent ? isEditableElement(originalEvent.target) : false;
+
+    if (ctrlOrMeta && lower === "s") {
+      if (originalEvent) originalEvent.preventDefault();
+      if (StudyMap.persistence && typeof StudyMap.persistence.saveHtmlDownload === "function") {
+        StudyMap.persistence.saveHtmlDownload();
+      }
+      return;
+    }
+
+    if (ctrlOrMeta && lower === "f") {
+      if (originalEvent) originalEvent.preventDefault();
+      openSearchBar();
+      return;
+    }
+
+    if (key === "Escape") {
+      if (originalEvent) originalEvent.preventDefault();
+      handleEscape();
+      return;
+    }
+
+    if (editable) return;
+
+    if (ctrlOrMeta && lower === "z") {
+      if (originalEvent) originalEvent.preventDefault();
+      if (StudyMap.annotations) {
+        if (shift && typeof StudyMap.annotations.redo === "function") {
+          StudyMap.annotations.redo();
+        } else if (!shift && typeof StudyMap.annotations.undo === "function") {
+          StudyMap.annotations.undo();
+        }
+      }
+      return;
+    }
+
+    if (ctrlOrMeta && lower === "y") {
+      if (originalEvent) originalEvent.preventDefault();
+      if (StudyMap.annotations && typeof StudyMap.annotations.redo === "function") {
+        StudyMap.annotations.redo();
+      }
+      return;
+    }
+
+    if ((key === "Delete" || key === "Backspace") && !ctrlOrMeta && !alt) {
+      if (state.mode === "annotate" && StudyMap.annotations && typeof StudyMap.annotations.deleteSelected === "function") {
+        if (originalEvent) originalEvent.preventDefault();
+        StudyMap.annotations.deleteSelected();
+      }
+      return;
+    }
+
+    if (ctrlOrMeta || alt) return;
+
+    switch (lower) {
+      case "h":
+        if (originalEvent) originalEvent.preventDefault();
+        setMode("nav");
+        break;
+      case "i":
+        if (originalEvent) originalEvent.preventDefault();
+        setMode("interact");
+        break;
+      case "v":
+        if (originalEvent) originalEvent.preventDefault();
+        activateTool("select");
+        break;
+      case "n":
+        if (originalEvent) originalEvent.preventDefault();
+        activateTool("sticky");
+        break;
+      case "t":
+        if (originalEvent) originalEvent.preventDefault();
+        activateTool("text");
+        break;
+      case "p":
+        if (originalEvent) originalEvent.preventDefault();
+        activateTool("pen");
+        break;
+      case "c":
+        if (originalEvent) originalEvent.preventDefault();
+        activateTool("comment");
+        break;
+      case "s":
+        if (originalEvent) originalEvent.preventDefault();
+        activateTool("shape");
+        break;
+      case "l":
+        if (originalEvent) originalEvent.preventDefault();
+        activateTool("connector");
+        break;
+      case "f":
+        if (originalEvent) originalEvent.preventDefault();
+        activateTool("frame");
+        break;
+      case "0":
+        if (originalEvent) originalEvent.preventDefault();
+        fitAll();
+        break;
+      default:
+        break;
+    }
+  }
+
+  // === Pointer & Event Binding ===
+  function bindEvents() {
+    if (dom.viewport) {
+      dom.viewport.addEventListener(
+        "pointerdown",
+        function (e) {
+          const isMiddle = e.button === 1;
+          const isSpaceLeft = e.button === 0 && interaction.spaceDown;
+          const isNavLeft = e.button === 0 && state.mode === "nav";
+
+          if (!isMiddle && !isSpaceLeft && !isNavLeft) return;
+
+          if (isMiddle || isSpaceLeft) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+
+          interaction.panning = true;
+          interaction.panMoved = false;
+          interaction.panPointerId = e.pointerId;
+          interaction.panStartClientX = e.clientX;
+          interaction.panStartClientY = e.clientY;
+          interaction.panStartX = state.viewport.panX;
+          interaction.panStartY = state.viewport.panY;
+        },
+        true
+      );
+
+      dom.viewport.addEventListener(
+        "wheel",
+        function (e) {
+          e.preventDefault();
+          const factor = Math.exp(-e.deltaY * 0.0015);
+          zoomAt(factor, e.clientX, e.clientY);
+        },
+        { passive: false }
+      );
+    }
+
+    global.addEventListener("pointermove", function (e) {
+      if (interaction.minimapDragging) {
+        navigateMinimapTo(e.clientX, e.clientY);
+        return;
+      }
+      if (!interaction.panning || e.pointerId !== interaction.panPointerId) return;
+      const dx = e.clientX - interaction.panStartClientX;
+      const dy = e.clientY - interaction.panStartClientY;
+      if (!interaction.panMoved && Math.hypot(dx, dy) > 3) {
+        interaction.panMoved = true;
+        if (dom.app) dom.app.classList.add("is-panning");
+      }
+      if (interaction.panMoved) {
+        state.viewport.panX = interaction.panStartX + dx;
+        state.viewport.panY = interaction.panStartY + dy;
+        renderViewport();
+        renderMinimap();
+      }
+    });
+
+    function stopPointerOps(e) {
+      if (interaction.minimapDragging) {
+        interaction.minimapDragging = false;
+      }
+      if (interaction.panning && (e.pointerId === undefined || e.pointerId === interaction.panPointerId)) {
+        interaction.panning = false;
+        interaction.panMoved = false;
+        interaction.panPointerId = null;
+        if (dom.app) dom.app.classList.remove("is-panning");
+      }
+    }
+
+    global.addEventListener("pointerup", stopPointerOps);
+    global.addEventListener("pointercancel", stopPointerOps);
+
+    if (dom.minimapCanvas) {
+      dom.minimapCanvas.addEventListener("pointerdown", function (e) {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        interaction.minimapDragging = true;
+        navigateMinimapTo(e.clientX, e.clientY);
+      });
+    }
+
+    if (dom.treeNodesLayer) {
+      dom.treeNodesLayer.addEventListener("pointerover", function (e) {
+        const card = e.target && e.target.closest ? e.target.closest(".node-card[data-node-id]") : null;
+        if (!card) return;
+        const nid = card.getAttribute("data-node-id");
+        const node = nid && state.tree.nodes[nid];
+        if (node && !node.isVirtual) {
+          interaction.lastHoveredRealNodeId = nid;
+        }
+      });
+    }
+
+    if (dom.toolbar) {
+      dom.toolbar.addEventListener("click", function (e) {
+        const modeBtn = e.target.closest("button[data-mode]");
+        if (modeBtn) {
+          setMode(modeBtn.getAttribute("data-mode"));
+          return;
+        }
+        const toolBtn = e.target.closest("button[data-tool]");
+        if (toolBtn) {
+          activateTool(toolBtn.getAttribute("data-tool"));
+        }
+      });
+    }
+
+    if (dom.btnExitInteract) {
+      dom.btnExitInteract.addEventListener("click", function () {
+        setMode("nav");
+      });
+    }
+    if (dom.btnFitAll) {
+      dom.btnFitAll.addEventListener("click", fitAll);
+    }
+    if (dom.btnToggleLayers) {
+      dom.btnToggleLayers.addEventListener("click", toggleLayerPanel);
+    }
+    if (dom.btnToggleFrames) {
+      dom.btnToggleFrames.addEventListener("click", toggleFramePanel);
+    }
+    if (dom.btnToggleSearch) {
+      dom.btnToggleSearch.addEventListener("click", function () {
+        if (state.ui.searchOpen) {
+          closeSearchBar();
+        } else {
+          openSearchBar();
+        }
+      });
+    }
+    if (dom.searchClose) {
+      dom.searchClose.addEventListener("click", closeSearchBar);
+    }
+
+    global.document.addEventListener("keydown", function (e) {
+      if (e.code === "Space" && !isEditableElement(e.target)) {
+        if (!interaction.spaceDown) {
+          interaction.spaceDown = true;
+          if (dom.app) dom.app.classList.add("is-space-panning");
+        }
+        e.preventDefault();
+        return;
+      }
+      handleShortcut(
+        {
+          key: e.key,
+          code: e.code,
+          ctrlKey: e.ctrlKey,
+          metaKey: e.metaKey,
+          shiftKey: e.shiftKey,
+          altKey: e.altKey
+        },
+        e
+      );
+    });
+
+    global.document.addEventListener("keyup", function (e) {
+      if (e.code === "Space" && interaction.spaceDown) {
+        interaction.spaceDown = false;
+        if (dom.app) dom.app.classList.remove("is-space-panning");
+      }
+    });
+
+    global.addEventListener("blur", function () {
+      interaction.spaceDown = false;
+      interaction.panning = false;
+      interaction.minimapDragging = false;
+      if (dom.app) {
+        dom.app.classList.remove("is-space-panning");
+        dom.app.classList.remove("is-panning");
+      }
+    });
+
+    global.addEventListener("message", function (event) {
+      const data = event && event.data;
+      if (!data || data.type !== "viewer-shortcut") return;
+      handleShortcut(data, null);
+    });
+
+    global.addEventListener("resize", function () {
+      renderViewport();
+      renderMinimap();
+    });
+
+    bus.on("layout:updated", function () {
+      renderViewport();
+      renderMinimap();
+    });
+    bus.on("annotations:changed", function () {
+      renderMinimap();
+    });
+    bus.on("tool:change", function () {
+      updateModeUI();
+    });
+  }
+
+  // === Initialization ===
+  function cacheDom() {
+    const doc = global.document;
+    dom.app = doc.getElementById("app");
+    dom.viewport = doc.getElementById("canvas-viewport");
+    dom.world = doc.getElementById("canvas-world");
+    dom.treeNodesLayer = doc.getElementById("tree-nodes-layer");
+    dom.toolbar = doc.getElementById("toolbar");
+    dom.zoomLabel = doc.getElementById("zoom-label");
+    dom.interactBanner = doc.getElementById("interact-banner");
+    dom.interactNodeLabel = doc.getElementById("interact-node-label");
+    dom.btnExitInteract = doc.getElementById("btn-exit-interact");
+    dom.btnFitAll = doc.getElementById("btn-fit-all");
+    dom.btnToggleLayers = doc.getElementById("btn-toggle-layers");
+    dom.btnToggleFrames = doc.getElementById("btn-toggle-frames");
+    dom.btnToggleSearch = doc.getElementById("btn-toggle-search");
+    dom.layerPanel = doc.getElementById("layer-panel");
+    dom.framePanel = doc.getElementById("frame-panel");
+    dom.searchBar = doc.getElementById("search-bar");
+    dom.searchInput = doc.getElementById("search-input");
+    dom.searchClose = doc.getElementById("search-close");
+    dom.commentPopup = doc.getElementById("comment-popup");
+    dom.minimapCanvas = doc.getElementById("minimap-canvas");
+  }
+
+  function init() {
+    if (interaction.initialized) return;
+    interaction.initialized = true;
+    cacheDom();
+    bindEvents();
+    updateModeUI();
+    renderViewport();
+    renderMinimap();
+  }
+
+  // === Public Exports ===
+  StudyMap.state = state;
+  StudyMap.bus = bus;
+  StudyMap.canvas = {
+    init: init,
+    setMode: setMode,
+    panBy: panBy,
+    zoomAt: zoomAt,
+    fitAll: fitAll,
+    focusWorldRect: focusWorldRect,
+    focusNode: focusNode,
+    screenToWorld: screenToWorld,
+    worldToScreen: worldToScreen,
+    getVisibleWorldRect: getVisibleWorldRect,
+    renderViewport: renderViewport,
+    renderMinimap: renderMinimap
+  };
+})(window);

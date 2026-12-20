@@ -8,30 +8,61 @@
 ## 1. Project Core（地図と絶対制約）
 
 ### プロジェクト概要・種別
-- **プロジェクト名**: `t_textbook_template`（教材テンプレート）
-- **種別**: `standard`（通常アプリ・教材テンプレート）
-- **外部API利用**: なし（完全ローカル／オフライン完結）
-- **技術スタック**: 未定（実装開始時に確定し、本ファイル・`docs/SPEC.md`・`docs/VERIFY.md` を更新する）
-- **現在の状態**: 初期ガードレールセットアップ完了（本体コード未実装）
+- **プロジェクト名**: `t_textbook_template`（教材テンプレート ＋ Study Map ツール）
+- **種別**: `standard`（通常アプリ・教材テンプレート／ローカル静的ビューア生成ツール）
+- **外部API利用**: なし（完全ローカル／オフライン完結・外部CDN不使用）
+- **技術スタック**:
+  - **ビルドツール・テスト**: Python 3（Playwright for Python, Pillow, pytest）
+  - **ビューア・教材ランタイム**: バニラ HTML / CSS / JavaScript（`file://` 互換の単一 `index.html` インライン IIFE バンドル）
+- **現在の状態**: 実装完了（`study-map-tool/` 共通ビルドツール＆単一HTMLビューア、`sample-textbook/` 3階層5ファイル教材、`study-map-tool/tests/` 自動テスト）
 
 ### ディレクトリ構成図
 
 ```text
 .
-├── .gitignore          # 環境変数・ビルド生成物・一時ファイル・OS/IDE設定の除外
-├── AGENTS.md           # プロジェクト地図・絶対制約・実装規約（本ファイル）
+├── .gitignore                          # 環境変数・ビルド生成物・キャッシュ・IDE設定の除外
+├── AGENTS.md                           # プロジェクト地図・絶対制約・実装規約（本ファイル）
+├── README.md                           # 英語 README（国際標準ルート）
+├── README.ja.md                        # 日本語 README
+├── README.zh-CN.md                     # 簡体字中国語 README
 ├── docs/
-│   ├── SPEC.md         # 実装済み機能・画面仕様・データ／設定項目の正本
-│   ├── DECISIONS.md    # 設計判断ログ・Non-Goals（意図的に実装しない方針）
-│   └── VERIFY.md       # 変更後の動作確認・スモークテスト手順
-├── README.md           # 英語 README（国際標準ルート）
-├── README.ja.md        # 日本語 README
-└── README.zh-CN.md     # 簡体字中国語 README
+│   ├── SPEC.md                         # 実装済み機能・ビルド・ビューア仕様・データスキーマの正本
+│   ├── DECISIONS.md                    # 設計判断ログ・Non-Goals（意図的に実装しない方針）
+│   └── VERIFY.md                       # ビルド・pytest・ブラウザ動作確認・秘密情報検査手順
+├── study-map-tool/                     # 共通ビルドツール・ビューアソース・自動テスト一式
+│   ├── requirements.txt                # playwright, Pillow, pytest
+│   ├── build.py                        # 教材スキャン・計測撮影・差分キャッシュ・単一HTMLバンドラ
+│   ├── default_common.css              # 教材用デフォルト共通CSS（オフライン完結）
+│   ├── resize_notifier.js              # 教材iframeから親ビューアへのリサイズ／ショートカット通知
+│   ├── viewer_src/
+│   │   ├── template.html               # ビューアベースHTML（ツールバー・パネル・ミニマップ等）
+│   │   ├── style.css                   # ビューアUI・ノードカード・アノテーションCSS
+│   │   ├── core_canvas.js              # 無限キャンバス操作・モード管理・ミニマップ・ショートカット
+│   │   ├── layout_engine.js            # 左→右ツリー座標計算・LOD/カリング・アンカー視点補正
+│   │   ├── annotation_engine.js        # 7種Miro風ツール＋消去・検索・レイヤー・Undo/Redo
+│   │   └── persistence.js              # 単一ブート入口・自己複製保存・localStorage自動保存
+│   └── tests/
+│       ├── conftest.py                 # pytest フィクスチャ・分離コピー・Playwright設定
+│       ├── test_build.py               # build.py のCLI・ツリー・キャッシュ・引き継ぎテスト
+│       └── test_viewer.py              # ビューアE2Eテスト（操作モード・追従・保存・LOD等）
+└── sample-textbook/                    # サンプル教材（3階層5ファイル＋生成物）
+    ├── 01_overview.html                # 第1章 概要
+    ├── 01-01_core_concepts.html        # 第1章-1 基礎概念
+    ├── 01-01-01_interactive_accordion.html # 第1章-1-1 アコーディオン付き教材
+    ├── 02-01_exercises.html            # 第2章-1 演習（親02は仮想ノード補完）
+    ├── 02-01-01_quiz.html              # 第2章-1-1 インタラクティブクイズ
+    ├── assets/                         # build.py が配置する共通アセット
+    │   ├── common.css
+    │   └── resize_notifier.js
+    ├── thumbnails/                     # build.py が撮影する WebP サムネイル
+    │   └── node-*.webp
+    ├── .build_cache.json               # 差分ビルドキャッシュ
+    └── index.html                      # 生成された自己完結型 Study Map ビューア
 ```
 
 ### 詳細ドキュメント参照・同期ルール
 - **編集前**: 本ファイル、`docs/SPEC.md`、`docs/DECISIONS.md` を確認し、既存仕様と Non-Goals を把握する。
-- **変更後**: `docs/VERIFY.md` の手順に沿って動作確認を実施する。
+- **変更後**: `docs/VERIFY.md` の手順に沿ってビルド・`pytest`・動作確認・秘密情報検査を実施する。
 - **完了前（同期義務）**: 機能・UI・操作方法・設定項目などのユーザー可視仕様を変更した場合は、`docs/SPEC.md` および `README.md` / `README.ja.md` / `README.zh-CN.md` の3言語を必ず同期更新する。
 
 ### 絶対禁止事項
@@ -42,33 +73,31 @@
 
 ---
 
-## 2. Coding & UI Conventions（実装規約 — 汎用シンプル・ミニマル基準）
-
-技術スタック確定前の仮置き基準です。スタック確定時に具体的なルールへ更新してください。
+## 2. Coding & UI Conventions（実装規約）
 
 ### 命名規則
 - **ファイル名**
-  - Do: 原則 `kebab-case`（例: `lesson-view.js`, `theme-tokens.css`）。Python を採用する場合は `snake_case` に統一する。
-  - Don't: 大文字・小文字や区切り文字（`_` と `-`）を混在させない。
-- **関数・変数・クラス・定数（JS/TS 採用時）**
-  - Do: 関数・変数は `camelCase`、クラス・コンポーネントは `PascalCase`、定数は `UPPER_SNAKE_CASE`。
-  - Don't: 1文字変数や意味の分からない略語を乱用しない。
+  - **ツール／ビューアモジュール (`study-map-tool/`)**: Python・JavaScript モジュールおよび共通CSSは `snake_case` に統一する（例: `build.py`, `resize_notifier.js`, `default_common.css`, `core_canvas.js`, `layout_engine.js`, `annotation_engine.js`, `persistence.js`）。
+  - **教材HTMLファイル（例: `sample-textbook/` 配下）**: `^(\d{2}(?:-\d{2})*)_(.+)\.html$`（2桁ゼロ埋め階層番号＋`_`＋スラッグ名）に従う（例: `01_overview.html`, `01-01-01_interactive_accordion.html`）。
+  - **新規追加コンテンツ・一般アセット**: 新規教材テンプレートや追加UIアセットを新設する場合は、既存ディレクトリ規約（`snake_case` または一般Webアセットでの `kebab-case`）をディレクトリ単位で統一し、大文字小文字や区切り文字を混在させない。
+- **関数・変数・クラス・定数**
+  - **JavaScript**: 関数・変数は `camelCase`、定数は `UPPER_SNAKE_CASE`、公開名前空間は `window.StudyMap` とする。ES Module（`import`/`export`）は `file://` 互換性維持のため使用せず、IIFE 形式で記述する。
+  - **Python**: 関数・変数は `snake_case`、定数は `UPPER_SNAKE_CASE`、型ヒントを付与する。
 - **CSS クラス**
-  - Do: `kebab-case` とし、状態フラグには `.is-*` プレフィックス（例: `.is-active`, `.is-hidden`）を使用する。
-  - Don't: スタイリング目的の ID セレクタや深いネストに依存しない。
-- **永続化キー（localStorage 等を使用する場合）**
-  - Do: プロジェクト固有プレフィックスとバージョン番号を付けた定数（例: `t_textbook_state_v1`）に集約する。
-  - Don't: 生文字列のキーを複数ファイルへ散在させない。
+  - `kebab-case` とし、状態フラグには `.is-*` プレフィックス（例: `.is-active`, `.is-hidden`, `.is-culled`, `.is-interacting`, `.is-locked`）を使用する。
+- **永続化キー**
+  - `localStorage` のキーは `study_map_autosave_v1_` プレフィックス定数（`AUTOSAVE_KEY_PREFIX`）に正規化済み `window.location.pathname` を連結した `study_map_autosave_v1_<encoded_pathname>` 形式で `persistence.js` に集約する。生文字列キーを他ファイルへ散在させない。
 
 ### 状態管理の正本
-- アプリケーションの状態は単一の状態オブジェクト／ストアを正本として管理する。
-- DOM 要素のテキストや属性値を状態の正本にせず、**状態更新 → 描画反映**の単方向フローを守る。
+- ビューア全体の状態は `window.StudyMap.state` を単一正本として管理し、モジュール間通知は `window.StudyMap.bus` を通じて行う。
+- DOM 要素や SVG 属性を状態の正本にせず、**状態更新 → 描画反映**の単方向フローを守る。
+- ユーザー入力文字列や教材タイトル等の描画には `textContent` / SVG テキストノードを使用し、未エスケープの `innerHTML` を使用しない。
 
-### UI トーン基準（シンプル・ミニマル仮置き）
-- 配色・余白・フォントサイズは CSS カスタムプロパティ（`:root` 変数）などのデザイントークンに集約する。
-- 装飾を抑え、教材コンテンツの可読性・一覧性を最優先したシンプルかつミニマルな UI を維持する。
-- 外部スタイルと干渉しないよう、独自スタイルはスコープやプレフィックスを意識して設計する。
+### UI トーン基準
+- 配色・余白・フォントサイズは CSS カスタムプロパティ（`:root` 変数）に集約する（ビューア側は `style.css`、教材側は `default_common.css` の `--tm-*` トークン）。
+- 装飾を抑え、教材コンテンツとアノテーションの可読性・視認性を最優先したシンプルかつミニマルな UI を維持する。
+- 外部フォント・外部アイコン・外部CDNは一切使用せず、インライン SVG とシステムフォントのみで完結させる。
 
 ### ファイル分割・コード衛生
-- **分割の閾値**: 通常ファイルは **300行目安**。超過または明確に異なる責務が混在し始めた場合は、無造作に追記せず構造分割を検討する（単一完結ファイルを採用する場合は、明確な論理セクション見出しコメントで構造を保つ）。
+- **分割と論理セクション見出し**: 通常ファイルは **300行目安** を基準とするが、単一ファイル IIFE バンドルの都合上 1 モジュールが 300 行を超える場合（例: `annotation_engine.js`, `core_canvas.js`, `build.py`）は、ファイル内に明確な論理セクション見出しコメント（JS: `// === Section Name ===`、CSS: `/* === Section Name === */`）を設けて責務境界を保つ。
 - **残骸禁止**: 試行錯誤のコメントアウト、不要なデバッグ出力（`console.log` / `print`）、未使用ファイル・未使用コードを残したまま完了しない。

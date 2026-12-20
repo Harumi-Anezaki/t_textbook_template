@@ -2,32 +2,64 @@
 
 # t_textbook_template
 
-以完全本地／离线运行为前提的教材模板项目（已完成初始防护规范配置，尚未实现主体代码）。
+一款完全离线运行的工具集，可将本地层级结构教材 HTML 排列为从左到右的 2D 树状图，并打包生成带有类 Miro 批注与自复制保存功能的单个 `index.html` 查看器。
 
 ## 主要功能
 
-- **公开整洁的开发防护结构**：通过根目录 `AGENTS.md` 与 `docs/`（规格、设计决策、验证步骤）集中管理规范与项目记录。
-- **完全本地／离线运行方针**：默认不包含外部 API 调用或强依赖云端服务的功能。
-- **多语言文档同步**：以相同结构维护英文、日文、简体中文三份 README。
+- **层级扫描与虚拟父节点补全**：按数值数组顺序解析 `NN_title.html`（例如 `01_overview.html`、`01-01-01_interactive_accordion.html`），并自动将缺失的上级节点补全为虚拟父节点（例如 `Section 02`）。
+- **增量构建与自动 WebP 缩略图生成**：通过 Playwright Chromium 测量教材实际尺寸并截取 `thumbnails/*.webp`，借助 `.build_cache.json` 仅重新构建发生变更的页面。
+- **三种操作模式**：可在导航模式（`H`）、教材交互模式（`I` 或双击节点以操作折叠面板与测验）和批注模式（`V`）之间清晰切换。
+- **7 种类 Miro 工具＋橡皮擦**：支持创建与编辑便签（`N`）、文本框（`T`）、画笔（`P`）、荧光笔、橡皮擦、评论图钉（`C`）、图形（`S`：矩形／圆形／标注气泡）、连接线（`L`：贝塞尔曲线／直线及标签）以及画框（`F`）。
+- **动态布局、视口锚点补偿与 LOD**：当教材内折叠面板展开或收起触发 `node-resize` 时，即时重新计算不重叠的树状坐标并补偿平移量以保持当前操作节点在屏幕上的位置不变，同时带动已锚定的批注、连接线与画框同步移动；缩放低于 `45%` 或移出视口时自动切换为 WebP 缩略图或轻量占位符。
+- **搜索、图层、撤销/重做与自复制保存**：支持全文搜索（`Ctrl+F`）、图层管理（显示／锁定／置顶／置底）、撤销与重做（`Ctrl+Z` / `Ctrl+Y`）、单文件 `index.html` 下载保存（`Ctrl+S`）、`localStorage` 自动草稿保存与恢复提示，以及重新构建时自动继承 `#annotation-data`。
 
 ## 运行环境与前提条件
 
-- 技术栈尚未确定，将在开始实现时正式确定。
-- 无需外部 API 密钥或网络连接。
+- **Python 3**（推荐 3.12 及以上）及依赖包：`playwright>=1.48.0`、`Pillow>=10.0.0`、`pytest>=8.0.0`
+- **Playwright Chromium**（用于构建时页面尺寸测量、WebP 缩略图截取及端到端测试）
+- **现代浏览器**（如基于 Chromium 的浏览器，支持通过 `file://` 直接打开）
+- **无需外部 API 或网络连接**（完全本地／离线运行）
 
 ## 安装与使用方法
 
-当前仓库处于初始模板状态，应用主体尚未实现。
+1. 安装 Python 依赖与 Playwright Chromium：
 
-1. 确定技术栈与教材形式。
-2. 将确定后的架构与规格更新至 `AGENTS.md` 与 `docs/SPEC.md`。
-3. 主体实现完成后，在本节补充启动与构建步骤。
+   ```sh
+   pip install -r ./study-map-tool/requirements.txt
+   playwright install chromium
+   ```
+
+2. 构建随附的示例教材（3 层结构、5 个文件）：
+
+   ```sh
+   python ./study-map-tool/build.py ./sample-textbook
+   ```
+
+3. 使用浏览器直接打开生成的 `./sample-textbook/index.html`（支持 `file://`）。
+
+4. 常用快捷键：
+   - `H`：导航模式 / `I` 或双击节点：教材交互模式 / `V`：选择（批注模式）
+   - `N`：便签 / `T`：文本 / `P`：画笔 / `C`：评论 / `S`：图形 / `L`：连接线 / `F`：画框
+   - `0`：适应全图 / `Ctrl+F`：搜索 / `Ctrl+Z`・`Ctrl+Y`：撤销与重做 / `Ctrl+S`：保存 / `Esc`：取消或返回导航模式
+
+5. 运行自动化测试套件：
+
+   ```sh
+   python -m pytest ./study-map-tool/tests -v
+   ```
 
 ## 配置项与环境变量
 
-本项目不使用外部 API，因此无需配置任何 API 密钥或环境变量。
+本项目不使用外部 API，因此无需配置任何 API 密钥或环境变量。构建与持久化流程使用以下参数和文件：
+
+- **`--force` 命令行参数**：执行 `python ./study-map-tool/build.py <target_dir> --force` 可忽略 `.build_cache.json` 并强制重新截取所有页面缩略图。
+- **`assets/common.css`**：首次构建时从 `study-map-tool/default_common.css` 复制生成；若目标目录已存在该文件则会保留不覆盖，便于各教材自定义样式（`assets/resize_notifier.js` 会在每次构建时更新为最新版本）。
+- **`.build_cache.json`**：生成于目标教材目录根下的增量构建缓存（`version: 1`、`sharedHashes`、`pages`）。
+- **`localStorage` 自动保存键**：在浏览器中以 `study_map_autosave_v1_<encoded_pathname>` 为键自动暂存批注草稿（不保存任何敏感信息）。
 
 ## 注意事项与限制
 
-- 当前仅完成初始搭建，尚未包含可运行的应用功能。
+- 教材 HTML 文件名必须符合 `^(\d{2}(?:-\d{2})*)_(.+)\.html$`（两位补零层级编号＋`_`＋名称，例如 `01_overview.html`、`01-01_core_concepts.html`）。若存在重复编号或无匹配文件，构建将报错退出。
+- `Ctrl+S`（或“保存”按钮）会通过浏览器下载机制输出更新后的 `index.html`。请用下载得到的 `index.html` 覆盖原教材目录中的 `index.html` 以保留到磁盘。
+- `localStorage` 自动保存按 `window.location.pathname` 区分存储位置；将 `index.html` 移动到其他路径后将对应新的存储键。
 - 请勿在仓库中写入 API 密钥、凭据或开发机本地绝对路径。

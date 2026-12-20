@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Study Map Viewer</title>
+  <!-- STUDY_MAP_STYLE -->
+</head>
+<body>
+  <div id="app" data-mode="nav" data-tool="select">
+    <main id="canvas-viewport" aria-label="Study map canvas">
+      <div id="canvas-world">
+        <div id="annotation-frames-layer"></div>
+        <svg id="tree-edges-layer" aria-hidden="true"></svg>
+        <div id="tree-nodes-layer"></div>
+        <div id="annotation-items-layer"></div>
+        <div id="annotation-preview-layer"></div>
+      </div>
+    </main>
+
+    <header id="toolbar" role="toolbar" aria-label="Main toolbar">
+      <div class="toolbar-group" aria-label="Modes">
+        <button type="button" class="toolbar-btn is-active" data-mode="nav" title="Navigation mode (H)">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l2.5 3h-1.7v4h4V7.3L18 10l-3.2 2.7V11h-4v4h1.7L10 18l-2.5-3h1.7v-4h-4v1.7L2 10l3.2-2.7V9h4V5H7.5L10 2z"/></svg>
+          <span>移動 (H)</span>
+        </button>
+        <button type="button" class="toolbar-btn" data-mode="interact" title="Interact with textbook (I / Double-click)">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 2l9 7.5-4.4.8 2.4 5.2-1.9.9-2.4-5.2L6 14.5V2z"/></svg>
+          <span>教材操作 (I)</span>
+        </button>
+        <button type="button" class="toolbar-btn" data-mode="annotate" title="Annotation mode (V)">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M14.7 2.3a1 1 0 0 1 1.4 0l1.6 1.6a1 1 0 0 1 0 1.4l-9.9 9.9-3.5.7.7-3.5 9.7-10.1z"/></svg>
+          <span>書込 (V)</span>
+        </button>
+      </div>
+
+      <div class="toolbar-sep" aria-hidden="true"></div>
+
+      <div class="toolbar-group" aria-label="Annotation tools">
+        <button type="button" class="toolbar-btn is-active" data-tool="select" title="Select (V)">選択</button>
+        <button type="button" class="toolbar-btn" data-tool="sticky" title="Sticky note (N)">付箋 (N)</button>
+        <button type="button" class="toolbar-btn" data-tool="text" title="Text box (T)">テキスト (T)</button>
+        <button type="button" class="toolbar-btn" data-tool="pen" title="Pen (P)">ペン (P)</button>
+        <button type="button" class="toolbar-btn" data-tool="highlighter" title="Highlighter">蛍光</button>
+        <button type="button" class="toolbar-btn" data-tool="eraser" title="Eraser">消去</button>
+        <button type="button" class="toolbar-btn" data-tool="comment" title="Comment pin (C)">コメント (C)</button>
+        <button type="button" class="toolbar-btn" data-tool="shape" title="Shape (S)">図形 (S)</button>
+        <button type="button" class="toolbar-btn" data-tool="connector" title="Connector (L)">接続線 (L)</button>
+        <button type="button" class="toolbar-btn" data-tool="frame" title="Frame (F)">フレーム (F)</button>
+      </div>
+
+      <div class="toolbar-sep" aria-hidden="true"></div>
+
+      <div class="toolbar-group" aria-label="Actions">
+        <button type="button" id="btn-undo" class="toolbar-btn" title="Undo (Ctrl+Z)">戻す</button>
+        <button type="button" id="btn-redo" class="toolbar-btn" title="Redo (Ctrl+Y)">やり直し</button>
+        <button type="button" id="btn-fit-all" class="toolbar-btn" title="Fit all (0)">全体表示 (0)</button>
+        <span id="zoom-label" class="zoom-badge" title="Current zoom">75%</span>
+        <button type="button" id="btn-toggle-search" class="toolbar-btn" title="Search (Ctrl+F)">検索</button>
+        <button type="button" id="btn-toggle-layers" class="toolbar-btn" title="Layers panel">レイヤー</button>
+        <button type="button" id="btn-toggle-frames" class="toolbar-btn" title="Frames panel">フレーム一覧</button>
+        <button type="button" id="btn-save" class="toolbar-btn toolbar-btn-primary" title="Save index.html (Ctrl+S)">保存</button>
+      </div>
+    </header>
+
+    <div id="tool-options-bar" aria-label="Tool options">
+      <label class="opt-field">
+        <span>付箋色</span>
+        <input type="color" id="opt-sticky-color" value="#fef08a">
+      </label>
+      <label class="opt-field">
+        <span>文字サイズ</span>
+        <input type="number" id="opt-font-size" min="10" max="72" step="1" value="15">
+      </label>
+      <label class="opt-field">
+        <span>ペン色</span>
+        <input type="color" id="opt-pen-color" value="#ef4444">
+      </label>
+      <label class="opt-field">
+        <span>線幅</span>
+        <input type="number" id="opt-pen-width" min="1" max="40" step="1" value="3">
+      </label>
+      <label class="opt-field">
+        <span>図形</span>
+        <select id="opt-shape-type">
+          <option value="rect">四角形</option>
+          <option value="circle">円・楕円</option>
+          <option value="callout">吹き出し</option>
+        </select>
+      </label>
+      <label class="opt-field">
+        <span>枠色</span>
+        <input type="color" id="opt-shape-stroke" value="#2563eb">
+      </label>
+      <label class="opt-field">
+        <span>塗色</span>
+        <input type="color" id="opt-shape-fill" value="#eff6ff">
+      </label>
+      <label class="opt-field">
+        <span>線種</span>
+        <select id="opt-connector-style">
+          <option value="bezier">ベジェ曲線</option>
+          <option value="straight">直線</option>
+        </select>
+      </label>
+      <label class="opt-field">
+        <span>枠色(Frame)</span>
+        <input type="color" id="opt-frame-color" value="#64748b">
+      </label>
+    </div>
+
+    <div id="interact-banner" class="is-hidden" role="status">
+      <span class="interact-dot" aria-hidden="true"></span>
+      <span>教材操作中: <strong id="interact-node-label">-</strong>（Esc / H で移動モードへ戻る）</span>
+      <button type="button" id="btn-exit-interact">操作を終了</button>
+    </div>
+
+    <section id="search-bar" class="floating-panel is-hidden" aria-label="Search">
+      <div class="search-row">
+        <input type="text" id="search-input" placeholder="単元・付箋・テキスト・コメント・フレームを検索..." autocomplete="off">
+        <span id="search-count">0/0</span>
+        <button type="button" id="search-prev" title="Previous result">▲</button>
+        <button type="button" id="search-next" title="Next result">▼</button>
+        <button type="button" id="search-close" title="Close search (Esc)">✕</button>
+      </div>
+      <div id="search-results"></div>
+    </section>
+
+    <aside id="layer-panel" class="floating-panel side-panel is-hidden" aria-label="Layers">
+      <div class="panel-header">
+        <strong>レイヤー</strong>
+      </div>
+      <div id="layer-list" class="panel-list"></div>
+    </aside>
+
+    <aside id="frame-panel" class="floating-panel side-panel is-hidden" aria-label="Frames">
+      <div class="panel-header">
+        <strong>フレーム一覧</strong>
+      </div>
+      <div id="frame-list" class="panel-list"></div>
+    </aside>
+
+    <div id="minimap" aria-label="Minimap">
+      <canvas id="minimap-canvas" width="200" height="130"></canvas>
+    </div>
+
+    <div id="comment-popup" class="is-hidden" role="dialog" aria-label="Comment details"></div>
+
+    <div id="autosave-banner" class="is-hidden" role="status">
+      <span id="autosave-message">ブラウザに自動保存された最新の書き込みデータがあります。</span>
+      <div class="autosave-actions">
+        <button type="button" id="btn-restore-autosave">復元する</button>
+        <button type="button" id="btn-dismiss-autosave">無視</button>
+      </div>
+    </div>
+
+    <div id="toast-container" aria-live="polite"></div>
+  </div>
+
+  <!-- STUDY_MAP_TREE_DATA -->
+  <!-- STUDY_MAP_ANNOTATION_DATA -->
+  <!-- STUDY_MAP_SCRIPTS -->
+</body>
+</html>

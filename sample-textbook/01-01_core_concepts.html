@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>01-01. 計算量と基本データ構造 | Core Concepts</title>
+  <link rel="stylesheet" href="./assets/common.css">
+  <style>
+    html, body {
+      height: auto;
+      min-height: 0;
+      margin: 0;
+      padding: 0;
+      background: var(--bg-page, #f8fafc);
+      color: var(--text-main, #0f172a);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", Meiryo, sans-serif;
+      line-height: 1.7;
+    }
+    .lesson-shell {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 24px 28px 28px;
+      box-sizing: border-box;
+      background: var(--bg-surface, #ffffff);
+    }
+    .unit-badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      background: #dcfce7;
+      color: #166534;
+      margin-bottom: 8px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 23px;
+      line-height: 1.35;
+    }
+    .subtitle {
+      margin: 0 0 18px;
+      font-size: 14px;
+      color: #475569;
+    }
+    h2 {
+      margin: 20px 0 10px;
+      font-size: 17px;
+      color: #1e293b;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 4px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0 18px;
+      font-size: 14px;
+    }
+    th, td {
+      border: 1px solid #cbd5e1;
+      padding: 9px 12px;
+      text-align: left;
+    }
+    th {
+      background: #f1f5f9;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: #f1f5f9;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 0.92em;
+    }
+    .diagram-box {
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 14px 16px;
+      background: #f8fafc;
+      margin-top: 12px;
+    }
+    .diagram-caption {
+      margin: 8px 0 0;
+      font-size: 13px;
+      color: #475569;
+    }
+  </style>
+</head>
+<body>
+  <main class="lesson-shell">
+    <span class="unit-badge">UNIT 01-01 · LEVEL 2</span>
+    <h1>計算量（O記法）と基本データ構造</h1>
+    <p class="subtitle">Time Complexity (Big-O Notation) &amp; Fundamental Data Structures</p>
+
+    <section>
+      <h2>1. オーダー記法（Big-O）の直感</h2>
+      <p>
+        データ数 <code>n</code> が増えたときに処理時間やメモリ使用量がどの程度伸びるかを表す指標が <strong>O記法（Big-O notation）</strong> です。定数倍よりも「増加の傾き（スケーラビリティ）」に注目します。
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>計算量</th>
+            <th>名称</th>
+            <th>代表的な処理例</th>
+            <th>n = 1,000,000 時の目安</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>O(1)</code></td>
+            <td>定数時間</td>
+            <td>配列の添字アクセス <code>arr[i]</code></td>
+            <td>1回</td>
+          </tr>
+          <tr>
+            <td><code>O(log n)</code></td>
+            <td>対数時間</td>
+            <td>ソート済み配列への二分探索</td>
+            <td>約 20回</td>
+          </tr>
+          <tr>
+            <td><code>O(n)</code></td>
+            <td>線形時間</td>
+            <td>未ソート配列の先頭からの線形探索</td>
+            <td>1,000,000回</td>
+          </tr>
+          <tr>
+            <td><code>O(n log n)</code></td>
+            <td>線形対数時間</td>
+            <td>マージソート・クイックソート（平均）</td>
+            <td>約 20,000,000回</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>2. 配列と連結リストの比較</h2>
+      <div class="diagram-box">
+        <svg viewBox="0 0 840 120" width="100%" height="120" role="img" aria-label="配列と連結リストのメモリ配置比較図">
+          <text x="12" y="24" font-size="13" font-weight="700" fill="#0f172a">配列 (Contiguous Memory)</text>
+          <rect x="220" y="8" width="80" height="32" rx="4" fill="#dbeafe" stroke="#2563eb" />
+          <text x="260" y="29" font-size="13" text-anchor="middle" fill="#1e3a8a">[0] 10</text>
+          <rect x="300" y="8" width="80" height="32" rx="4" fill="#dbeafe" stroke="#2563eb" />
+          <text x="340" y="29" font-size="13" text-anchor="middle" fill="#1e3a8a">[1] 24</text>
+          <rect x="380" y="8" width="80" height="32" rx="4" fill="#dbeafe" stroke="#2563eb" />
+          <text x="420" y="29" font-size="13" text-anchor="middle" fill="#1e3a8a">[2] 37</text>
+          <rect x="460" y="8" width="80" height="32" rx="4" fill="#dbeafe" stroke="#2563eb" />
+          <text x="500" y="29" font-size="13" text-anchor="middle" fill="#1e3a8a">[3] 52</text>
+
+          <text x="12" y="86" font-size="13" font-weight="700" fill="#0f172a">連結リスト (Linked Nodes)</text>
+          <rect x="220" y="68" width="84" height="32" rx="6" fill="#dcfce7" stroke="#16a34a" />
+          <text x="262" y="89" font-size="13" text-anchor="middle" fill="#14532d">10 | next</text>
+          <line x1="304" y1="84" x2="340" y2="84" stroke="#16a34a" stroke-width="2" />
+          <polygon points="340,84 332,79 332,89" fill="#16a34a" />
+          <rect x="342" y="68" width="84" height="32" rx="6" fill="#dcfce7" stroke="#16a34a" />
+          <text x="384" y="89" font-size="13" text-anchor="middle" fill="#14532d">24 | next</text>
+          <line x1="426" y1="84" x2="462" y2="84" stroke="#16a34a" stroke-width="2" />
+          <polygon points="462,84 454,79 454,89" fill="#16a34a" />
+          <rect x="464" y="68" width="84" height="32" rx="6" fill="#dcfce7" stroke="#16a34a" />
+          <text x="506" y="89" font-size="13" text-anchor="middle" fill="#14532d">37 | null</text>
+        </svg>
+        <p class="diagram-caption">
+          配列はランダムアクセスが <code>O(1)</code> で高速な反面、途中の挿入・削除に <code>O(n)</code> かかります。連結リストはポインタ繋ぎ替えによる挿入・削除が <code>O(1)</code> です。
+        </p>
+      </div>
+    </section>
+  </main>
+<script src="./assets/resize_notifier.js"></script>
+</body>
+</html>

@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>01-01-01. 探索・ソート詳細解説（アコーディオン） | Interactive Accordion</title>
+  <link rel="stylesheet" href="./assets/common.css">
+  <style>
+    html, body {
+      height: auto;
+      min-height: 0;
+      margin: 0;
+      padding: 0;
+      background: var(--bg-page, #f8fafc);
+      color: var(--text-main, #0f172a);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", Meiryo, sans-serif;
+      line-height: 1.7;
+    }
+    .lesson-shell {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 24px 28px 28px;
+      box-sizing: border-box;
+      background: var(--bg-surface, #ffffff);
+    }
+    .unit-badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      background: #ede9fe;
+      color: #5b21b6;
+      margin-bottom: 8px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 22px;
+      line-height: 1.35;
+    }
+    .subtitle {
+      margin: 0 0 18px;
+      font-size: 14px;
+      color: #475569;
+    }
+    .accordion-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .accordion-item {
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    .accordion-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 18px;
+      border: 0;
+      background: #f8fafc;
+      color: #0f172a;
+      font-size: 15px;
+      font-weight: 700;
+      text-align: left;
+      cursor: pointer;
+    }
+    .accordion-btn:hover {
+      background: #f1f5f9;
+    }
+    .accordion-btn[aria-expanded="true"] {
+      background: #eff6ff;
+      color: #1d4ed8;
+      border-bottom: 1px solid #bfdbfe;
+    }
+    .accordion-icon {
+      flex-shrink: 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: #475569;
+    }
+    .accordion-panel {
+      padding: 18px 20px 20px;
+      background: #ffffff;
+      font-size: 14px;
+    }
+    .accordion-panel[hidden] {
+      display: none !important;
+    }
+    .accordion-panel h2 {
+      margin: 0 0 10px;
+      font-size: 15px;
+      color: #1e293b;
+    }
+    .accordion-panel pre {
+      margin: 12px 0;
+      padding: 14px 16px;
+      border-radius: 8px;
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.55;
+      overflow-x: auto;
+    }
+    .key-box {
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      color: #14532d;
+    }
+  </style>
+</head>
+<body>
+  <main class="lesson-shell">
+    <span class="unit-badge">UNIT 01-01-01 · LEVEL 3</span>
+    <h1>探索・ソートアルゴリズム詳細（展開解説）</h1>
+    <p class="subtitle">各セクションをクリックして詳細なステップとコード例を展開・格納できます。</p>
+
+    <section class="accordion-list" aria-label="アルゴリズム詳細アコーディオン">
+      <div class="accordion-item">
+        <button class="accordion-btn" type="button" aria-expanded="false" aria-controls="panel-binary-search">
+          <span>1. 二分探索（Binary Search）の正確な境界設計</span>
+          <span class="accordion-icon" aria-hidden="true">+ 開く</span>
+        </button>
+        <div class="accordion-panel" id="panel-binary-search" hidden>
+          <h2>アルゴリズムの核心: 探索区間 [left, right] の不変条件</h2>
+          <p>
+            ソート済み配列から目的の値 <code>target</code> を探す際、毎ステップで候補範囲を半分に絞り込むため計算量は <code>O(log n)</code> になります。実装バグを防ぐには「探索範囲を閉区間 <code>[left, right]</code> として維持する」など、境界の意味を最初に固定することが重要です。
+          </p>
+          <pre>function binarySearch(sortedArr, target) {
+  let left = 0;
+  let right = sortedArr.length - 1;
+
+  while (left &lt;= right) {
+    const mid = left + Math.floor((right - left) / 2);
+    if (sortedArr[mid] === target) {
+      return mid;
+    }
+    if (sortedArr[mid] &lt; target) {
+      left = mid + 1;
+    } else {
+      right = mid - 1;
+    }
+  }
+  return -1;
+}</pre>
+          <ul>
+            <li><strong>Step 1:</strong> 配列 <code>[3, 8, 12, 19, 25, 31, 40]</code> から <code>25</code> を探す場合、最初は <code>left=0, right=6, mid=3 (値19)</code>。</li>
+            <li><strong>Step 2:</strong> <code>19 &lt; 25</code> なので <code>left = 4</code> に更新し、右半分 <code>[25, 31, 40]</code> に絞る。</li>
+            <li><strong>Step 3:</strong> 次の <code>mid = 5 (値31)</code> は大きいため <code>right = 4</code> とし、最後に <code>mid = 4 (値25)</code> で一致を返す。</li>
+          </ul>
+          <div class="key-box">
+            <strong>チェックポイント:</strong> <code>Math.floor((left + right) / 2)</code> ではなく <code>left + Math.floor((right - left) / 2)</code> と書くことで、整数オーバーフローを防止できます。
+          </div>
+        </div>
+      </div>
+
+      <div class="accordion-item">
+        <button class="accordion-btn" type="button" aria-expanded="false" aria-controls="panel-merge-sort">
+          <span>2. マージソート（Merge Sort）の分割統治フロー</span>
+          <span class="accordion-icon" aria-hidden="true">+ 開く</span>
+        </button>
+        <div class="accordion-panel" id="panel-merge-sort" hidden>
+          <h2>分割（Divide）と併合（Merge）の仕組み</h2>
+          <p>
+            マージソートは配列を要素1つになるまで再帰的に半分へ分割し、ソート済みの2つの部分配列を先頭から比較しながら統合（マージ）する安定ソートです。最悪計算量も常に <code>O(n log n)</code> に収まります。
+          </p>
+          <pre>function mergeSort(arr) {
+  if (arr.length &lt;= 1) return arr;
+  const mid = Math.floor(arr.length / 2);
+  const left = mergeSort(arr.slice(0, mid));
+  const right = mergeSort(arr.slice(mid));
+  return merge(left, right);
+}</pre>
+          <ul>
+            <li><strong>深さ方向:</strong> 配列長を毎回半分にするため、再帰の深さは <code>log2(n)</code> 段になります。</li>
+            <li><strong>各段の作業量:</strong> すべての段で全 <code>n</code> 要素を1回ずつ走査してマージするため、合計 <code>O(n log n)</code> です。</li>
+            <li><strong>空間計算量:</strong> 統合用の一時配列として <code>O(n)</code> の追加メモリを必要とします。</li>
+          </ul>
+          <div class="key-box">
+            <strong>使い分け:</strong> 同値要素の元の順序を保ちたい「安定性」が必須な場合や、最悪ケースの遅延を絶対に避けたい場合に最適です。
+          </div>
+        </div>
+      </div>
+
+      <div class="accordion-item">
+        <button class="accordion-btn" type="button" aria-expanded="false" aria-controls="panel-hash-table">
+          <span>3. ハッシュテーブル（Hash Table）と衝突解決</span>
+          <span class="accordion-icon" aria-hidden="true">+ 開く</span>
+        </button>
+        <div class="accordion-panel" id="panel-hash-table" hidden>
+          <h2>平均 O(1) 検索を支える仕組み</h2>
+          <p>
+            キーをハッシュ関数に通して配列の添字に変換することで、平均 <code>O(1)</code> で挿入・検索・削除を行えます。異なるキーが同じ添字になる「衝突（Collision）」への対処が品質を左右します。
+          </p>
+          <pre>// チェイン法（Separate Chaining）の概念イメージ
+bucketIndex = hash(key) % tableSize;
+bucket[bucketIndex].push({ key, value });</pre>
+          <ul>
+            <li><strong>チェイン法:</strong> 各バケットに連結リストや動的配列を持ち、衝突した要素を繋いで保持します。</li>
+            <li><strong>オープンアドレス法:</strong> 衝突時に次の空きスロットを一定の規則で探索して格納します。</li>
+            <li><strong>リハッシュ:</strong> 負荷率（要素数 / テーブルサイズ）が閾値を超えたら配列を拡張して再配置します。</li>
+          </ul>
+          <div class="key-box">
+            <strong>実務の注意点:</strong> 最悪ケース（全キーが衝突）では <code>O(n)</code> に劣化するため、良質なハッシュ関数と適切な負荷率管理が不可欠です。
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const buttons = document.querySelectorAll(".accordion-btn");
+      buttons.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const isExpanded = btn.getAttribute("aria-expanded") === "true";
+          const panelId = btn.getAttribute("aria-controls");
+          const panel = panelId ? document.getElementById(panelId) : null;
+          const icon = btn.querySelector(".accordion-icon");
+          const nextExpanded = !isExpanded;
+
+          btn.setAttribute("aria-expanded", String(nextExpanded));
+          if (panel) {
+            panel.hidden = !nextExpanded;
+          }
+          if (icon) {
+            icon.textContent = nextExpanded ? "− 閉じる" : "+ 開く";
+          }
+        });
+      });
+    })();
+  </script>
+<script src="./assets/resize_notifier.js"></script>
+</body>
+</html>

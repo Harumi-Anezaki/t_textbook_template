@@ -1,0 +1,650 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Callable
+
+from playwright.sync_api import BrowserContext, Page
+
+from conftest import copy_built_textbook
+
+
+def _nodes_overlap(rects: list[dict[str, float]]) -> bool:
+    for i in range(len(rects)):
+        a = rects[i]
+        for j in range(i + 1, len(rects)):
+            b = rects[j]
+            if (
+                a["x"] < b["x"] + b["width"]
+                and a["x"] + a["width"] > b["x"]
+                and a["y"] < b["y"] + b["height"]
+                and a["y"] + a["height"] > b["y"]
+            ):
+                return True
+    return False
+
+
+def _world_to_screen(page: Page, wx: float, wy: float) -> tuple[float, float]:
+    pt = page.evaluate("([x, y]) => window.StudyMap.canvas.worldToScreen(x, y)", [wx, wy])
+    return float(pt["x"]), float(pt["y"])
+
+
+def _ensure_close_lod_on_node(page: Page, node_id: str, min_scale: float = 0.6) -> None:
+    page.evaluate(
+        """([nid, minScale]) => {
+            const sm = window.StudyMap;
+            sm.canvas.focusNode(nid);
+            if (sm.state.viewport.scale < minScale) {
+                const r = sm.layout.getNodeRect(nid);
+                const center = sm.canvas.worldToScreen(r.x + r.width / 2, r.y + r.height / 2);
+                const factor = minScale / sm.state.viewport.scale;
+                sm.canvas.zoomAt(factor, center.x, center.y);
+            }
+        }""",
+        [node_id, min_scale],
+    )
+    page.wait_for_selector(f'.node-card[data-node-id="{node_id}"] iframe.node-frame', state="attached")
+    page.wait_for_timeout(150)
+
+
+def test_viewer_initial_load_tree_and_modes(viewer_page: Page) -> None:
+    page = viewer_page
+
+    # Default mode is nav, 6 tree nodes (including virtual node-02), zero overlaps
+    state_info = page.evaluate(
+        """() => {
+            const sm = window.StudyMap;
+            const nodes = Object.values(sm.state.tree.nodes);
+            const rects = nodes.map(n => sm.layout.getNodeRect(n.id));
+            return {
+                mode: sm.state.mode,
+                rootIds: sm.state.tree.rootIds,
+                nodeCount: nodes.length,
+                rects,
+            };
+        }"""
+    )
+    assert state_info["mode"] == "nav"
+    assert state_info["rootIds"] == ["node-01", "node-02"]
+    assert state_info["nodeCount"] == 6
+    assert not _nodes_overlap(state_info["rects"])
+    assert page.locator("#tree-nodes-layer .node-card").count() == 6
+    assert page.locator("#tree-edges-layer path").count() >= 4
+
+    # Focus a real node at close LOD so iframe is mounted
+    _ensure_close_lod_on_node(page, "node-01-01-01", min_scale=0.6)
+
+    # In nav mode, iframe and annotation overlay have pointer-events: none
+    pe_nav = page.evaluate(
+        """() => {
+            const iframe = document.querySelector('.node-card[data-node-id="node-01-01-01"] iframe.node-frame');
+            const annLayer = document.getElementById('annotation-items-layer');
+            return {
+                iframe: getComputedStyle(iframe).pointerEvents,
+                ann: getComputedStyle(annLayer).pointerEvents,
+            };
+        }"""
+    )
+    assert pe_nav["iframe"] == "none"
+    assert pe_nav["ann"] == "none"
+
+    # Switch to interact mode with 'I' and exit via #btn-exit-interact
+    page.keyboard.press("i")
+    assert page.evaluate("() => window.StudyMap.state.mode") == "interact"
+    assert page.locator("#interact-banner").is_visible()
+    page.locator("#btn-exit-interact").click()
+    assert page.evaluate("() => window.StudyMap.state.mode") == "nav"
+
+    # Double-click node-01-01-01 -> enters interact mode on that node
+    card = page.locator('.node-card[data-node-id="node-01-01-01"]')
+    box = card.bounding_box()
+    assert box is not None
+    page.mouse.dblclick(box["x"] + min(80.0, box["width"] / 2), box["y"] + 20.0)
+    page.wait_for_function(
+        "() => window.StudyMap.state.mode === 'interact' && window.StudyMap.state.activeInteractNodeId === 'node-01-01-01'"
+    )
+    pe_interact = page.evaluate(
+        """() => {
+            const iframe = document.querySelector('.node-card[data-node-id="node-01-01-01"] iframe.node-frame');
+            return getComputedStyle(iframe).pointerEvents;
+        }"""
+    )
+    assert pe_interact == "auto"
+
+    # Focus inside the iframe and press Escape -> resize_notifier forwards Escape to exit interact mode
+    iframe_loc = page.frame_locator('.node-card[data-node-id="node-01-01-01"] iframe.node-frame')
+    iframe_loc.locator("h1, h2, p, body").first.click()
+    page.keyboard.press("Escape")
+    page.wait_for_function("() => window.StudyMap.state.mode === 'nav'")
+
+    # Switch to annotate mode via 'V' and back to nav via 'H'
+    page.keyboard.press("v")
+    assert page.evaluate("() => window.StudyMap.state.mode") == "annotate"
+    assert page.evaluate("() => window.StudyMap.state.tool") == "select"
+    pe_ann = page.evaluate(
+        """() => {
+            const annLayer = document.getElementById('annotation-items-layer');
+            return getComputedStyle(annLayer).pointerEvents;
+        }"""
+    )
+    assert pe_ann != "none"
+
+    page.keyboard.press("h")
+    assert page.evaluate("() => window.StudyMap.state.mode") == "nav"
+
+
+def test_viewer_accordion_resize_anchor_compensation_and_annotation_tracking(viewer_page: Page) -> None:
+    page = viewer_page
+    _ensure_close_lod_on_node(page, "node-01-01-01", min_scale=0.6)
+
+    # Create a sticky annotation anchored to node-01-01-01
+    ann_id = page.evaluate(
+        """() => {
+            const item = window.StudyMap.annotations.createItem({
+                type: 'sticky',
+                anchorNodeId: 'node-01-01-01',
+                dx: 24,
+                dy: 24,
+                width: 180,
+                height: 100,
+                data: { text: 'Anchored Note', color: '#fef08a', fontSize: 14 },
+            });
+            return item.id;
+        }"""
+    )
+
+    # Enter interact mode on node-01-01-01
+    page.evaluate("() => window.StudyMap.canvas.setMode('interact', 'node-01-01-01')")
+    page.wait_for_function("() => window.StudyMap.state.mode === 'interact'")
+
+    card = page.locator('.node-card[data-node-id="node-01-01-01"]')
+    ann_el = page.locator(f'.ann-item[data-ann-id="{ann_id}"]')
+    iframe_loc = page.frame_locator('.node-card[data-node-id="node-01-01-01"] iframe.node-frame')
+    accordion_toggle = iframe_loc.locator("summary, button[aria-expanded], .accordion-header, .accordion-toggle, button").first
+    accordion_toggle.wait_for(state="visible")
+
+    before_height = page.evaluate("() => window.StudyMap.state.tree.nodes['node-01-01-01'].height")
+    before_card_box = card.bounding_box()
+    before_ann_box = ann_el.bounding_box()
+    assert before_card_box is not None and before_ann_box is not None
+
+    # Expand accordion -> height grows, zero overlaps, node screen pos anchored, annotation moves with node
+    accordion_toggle.click()
+    page.wait_for_function(
+        "(h0) => window.StudyMap.state.tree.nodes['node-01-01-01'].height > h0 + 50",
+        arg=before_height,
+    )
+    page.wait_for_timeout(150)
+
+    after_expand = page.evaluate(
+        """(aid) => {
+            const sm = window.StudyMap;
+            const n = sm.state.tree.nodes['node-01-01-01'];
+            const rects = Object.values(sm.state.tree.nodes).map(x => sm.layout.getNodeRect(x.id));
+            const ann = sm.state.annotations.items.find(i => i.id === aid);
+            const annRect = sm.annotations.getItemWorldRect(ann);
+            return {
+                nodeHeight: n.height,
+                nodeX: n.x,
+                nodeY: n.y,
+                rects,
+                annRect,
+                annDx: ann.dx,
+                annDy: ann.dy,
+            };
+        }""",
+        ann_id,
+    )
+    assert not _nodes_overlap(after_expand["rects"])
+    assert abs(after_expand["annRect"]["x"] - (after_expand["nodeX"] + after_expand["annDx"])) < 1.5
+    assert abs(after_expand["annRect"]["y"] - (after_expand["nodeY"] + after_expand["annDy"])) < 1.5
+
+    after_expand_card_box = card.bounding_box()
+    after_expand_ann_box = ann_el.bounding_box()
+    assert after_expand_card_box is not None and after_expand_ann_box is not None
+    assert abs(after_expand_card_box["y"] - before_card_box["y"]) < 3.0
+    assert abs(after_expand_card_box["x"] - before_card_box["x"]) < 3.0
+    assert abs(after_expand_ann_box["y"] - before_ann_box["y"]) < 5.0
+
+    # Collapse accordion -> height shrinks back, zero overlaps, screen pos still anchored
+    accordion_toggle.click()
+    page.wait_for_function(
+        "(hExpanded) => window.StudyMap.state.tree.nodes['node-01-01-01'].height < hExpanded - 50",
+        arg=after_expand["nodeHeight"],
+    )
+    page.wait_for_timeout(150)
+
+    after_collapse_rects = page.evaluate(
+        "() => Object.values(window.StudyMap.state.tree.nodes).map(x => window.StudyMap.layout.getNodeRect(x.id))"
+    )
+    assert not _nodes_overlap(after_collapse_rects)
+
+    after_collapse_card_box = card.bounding_box()
+    after_collapse_ann_box = ann_el.bounding_box()
+    assert after_collapse_card_box is not None and after_collapse_ann_box is not None
+    assert abs(after_collapse_card_box["y"] - before_card_box["y"]) < 3.0
+    assert abs(after_collapse_card_box["x"] - before_card_box["x"]) < 3.0
+    assert abs(after_collapse_ann_box["y"] - before_ann_box["y"]) < 5.0
+
+
+def test_viewer_annotations_tools_eraser_lock_layers_and_undo_redo(viewer_page: Page) -> None:
+    page = viewer_page
+
+    # Position viewport near node-01 and node-01-01 so world coords are onscreen
+    page.evaluate(
+        """() => {
+            const sm = window.StudyMap;
+            const r1 = sm.layout.getNodeRect('node-01');
+            const r2 = sm.layout.getNodeRect('node-01-01');
+            sm.canvas.focusWorldRect({
+                x: r1.x - 100,
+                y: Math.min(r1.y, r2.y) - 120,
+                width: (r2.x + r2.width) - r1.x + 250,
+                height: Math.max(r1.height, r2.height) + 260,
+            }, 40);
+        }"""
+    )
+    page.wait_for_timeout(120)
+
+    n01 = page.evaluate("() => window.StudyMap.layout.getNodeRect('node-01')")
+    n0101 = page.evaluate("() => window.StudyMap.layout.getNodeRect('node-01-01')")
+
+    # 1. Sticky (N) anchored over node-01
+    page.keyboard.press("n")
+    sx, sy = _world_to_screen(page, n01["x"] + 60, n01["y"] + 60)
+    page.mouse.click(sx, sy)
+    page.keyboard.press("Escape")
+    sticky_item = page.evaluate(
+        "() => window.StudyMap.state.annotations.items.find(i => i.type === 'sticky')"
+    )
+    assert sticky_item is not None
+    assert sticky_item["anchorNodeId"] == "node-01"
+
+    # Double-click sticky in annotate mode -> inline edit WITHOUT switching to interact mode
+    page.keyboard.press("v")
+    sticky_loc = page.locator(f'.ann-item[data-ann-id="{sticky_item["id"]}"]')
+    sticky_box = sticky_loc.bounding_box()
+    assert sticky_box is not None
+    page.mouse.dblclick(sticky_box["x"] + sticky_box["width"] / 2, sticky_box["y"] + sticky_box["height"] / 2)
+    assert page.evaluate("() => window.StudyMap.state.mode") == "annotate"
+    editor = page.locator("textarea:focus, input:focus, [contenteditable='true']:focus")
+    if editor.count() > 0:
+        editor.first.fill("Updated Sticky Inline")
+        page.mouse.click(10, 100)  # blur to commit
+    page.keyboard.press("Escape")
+
+    # 2. Text box (T)
+    page.keyboard.press("t")
+    tx, ty = _world_to_screen(page, n01["x"] + 80, n01["y"] - 80)
+    page.mouse.click(tx, ty)
+    editor_t = page.locator("textarea:focus, input:focus, [contenteditable='true']:focus")
+    if editor_t.count() > 0:
+        editor_t.first.fill("Text Box Label")
+        page.mouse.click(10, 100)
+    page.keyboard.press("Escape")
+    assert page.evaluate("() => window.StudyMap.state.annotations.items.some(i => i.type === 'text')")
+
+    # 3. Pen (P), Highlighter, and Eraser (drag erases stroke with single Undo)
+    page.keyboard.press("p")
+    p1x, p1y = _world_to_screen(page, n01["x"] + 20, n01["y"] - 40)
+    p2x, p2y = _world_to_screen(page, n01["x"] + 160, n01["y"] - 40)
+    page.mouse.move(p1x, p1y)
+    page.mouse.down()
+    page.mouse.move(p2x, p2y, steps=8)
+    page.mouse.up()
+
+    page.locator('button[data-tool="highlighter"]').click()
+    h1x, h1y = _world_to_screen(page, n01["x"] + 20, n01["y"] - 20)
+    h2x, h2y = _world_to_screen(page, n01["x"] + 160, n01["y"] - 20)
+    page.mouse.move(h1x, h1y)
+    page.mouse.down()
+    page.mouse.move(h2x, h2y, steps=8)
+    page.mouse.up()
+
+    freehands_before = page.evaluate(
+        "() => window.StudyMap.state.annotations.items.filter(i => i.type === 'freehand')"
+    )
+    assert len(freehands_before) == 2
+    assert any(not f["data"]["isHighlighter"] for f in freehands_before)
+    assert any(f["data"]["isHighlighter"] for f in freehands_before)
+
+    # Drag eraser across the pen stroke
+    page.locator('button[data-tool="eraser"]').click()
+    mid_x = (p1x + p2x) / 2
+    page.mouse.move(mid_x, p1y - 12)
+    page.mouse.down()
+    page.mouse.move(mid_x, p1y + 12, steps=6)
+    page.mouse.up()
+    freehands_after_erase = page.evaluate(
+        "() => window.StudyMap.state.annotations.items.filter(i => i.type === 'freehand').length"
+    )
+    assert freehands_after_erase < 2
+
+    # Single Ctrl+Z restores erased stroke
+    page.keyboard.press("Control+z")
+    assert page.evaluate(
+        "() => window.StudyMap.state.annotations.items.filter(i => i.type === 'freehand').length"
+    ) == 2
+
+    # 4. Comment (C)
+    page.keyboard.press("c")
+    cx, cy = _world_to_screen(page, n01["x"] + 220, n01["y"] + 40)
+    page.mouse.click(cx, cy)
+    page.keyboard.press("Escape")
+    assert page.evaluate("() => window.StudyMap.state.annotations.items.some(i => i.type === 'comment')")
+
+    # 5. Shape (S)
+    page.keyboard.press("s")
+    sh1x, sh1y = _world_to_screen(page, n01["x"] + 300, n01["y"] + 50)
+    sh2x, sh2y = _world_to_screen(page, n01["x"] + 420, n01["y"] + 140)
+    page.mouse.move(sh1x, sh1y)
+    page.mouse.down()
+    page.mouse.move(sh2x, sh2y, steps=6)
+    page.mouse.up()
+    page.keyboard.press("Escape")
+    shape_item = page.evaluate(
+        "() => window.StudyMap.state.annotations.items.find(i => i.type === 'shape')"
+    )
+    assert shape_item is not None
+
+    # 6. Connector (L) connecting node-01 to node-01-01 + tracks moved node
+    page.keyboard.press("l")
+    c1x, c1y = _world_to_screen(page, n01["x"] + n01["width"] - 10, n01["y"] + n01["height"] / 2)
+    c2x, c2y = _world_to_screen(page, n0101["x"] + 10, n0101["y"] + n0101["height"] / 2)
+    page.mouse.move(c1x, c1y)
+    page.mouse.down()
+    page.mouse.move(c2x, c2y, steps=8)
+    page.mouse.up()
+    conn_item = page.evaluate(
+        "() => window.StudyMap.state.annotations.items.find(i => i.type === 'connector')"
+    )
+    assert conn_item is not None
+    assert conn_item["data"]["start"]["kind"] == "node"
+    assert conn_item["data"]["end"]["kind"] == "node"
+
+    # Double-click connector edits inline without entering interact mode
+    page.keyboard.press("v")
+    conn_pts_before = page.evaluate(
+        "(cid) => window.StudyMap.annotations.resolveConnectorEndpoints(window.StudyMap.state.annotations.items.find(i => i.id === cid))",
+        conn_item["id"],
+    )
+    mid_cx, mid_cy = _world_to_screen(
+        page,
+        (conn_pts_before["start"]["x"] + conn_pts_before["end"]["x"]) / 2,
+        (conn_pts_before["start"]["y"] + conn_pts_before["end"]["y"]) / 2,
+    )
+    page.mouse.dblclick(mid_cx, mid_cy)
+    assert page.evaluate("() => window.StudyMap.state.mode") == "annotate"
+    page.keyboard.press("Escape")
+
+    # Simulate node-01-01 resize -> connector endpoint tracks new node rect
+    page.evaluate(
+        """() => {
+            window.postMessage({ type: 'node-resize', nodeId: 'node-01-01', width: 960, height: 1400 }, '*');
+        }"""
+    )
+    page.wait_for_timeout(120)
+    conn_pts_after = page.evaluate(
+        "(cid) => window.StudyMap.annotations.resolveConnectorEndpoints(window.StudyMap.state.annotations.items.find(i => i.id === cid))",
+        conn_item["id"],
+    )
+    assert conn_pts_after["end"]["y"] != conn_pts_before["end"]["y"]
+
+    # 7. Frame (F) enclosing node-01-01
+    n0101_now = page.evaluate("() => window.StudyMap.layout.getNodeRect('node-01-01')")
+    page.keyboard.press("f")
+    f1x, f1y = _world_to_screen(page, n0101_now["x"] - 30, n0101_now["y"] - 30)
+    f2x, f2y = _world_to_screen(page, n0101_now["x"] + n0101_now["width"] + 30, n0101_now["y"] + n0101_now["height"] + 30)
+    page.mouse.move(f1x, f1y)
+    page.mouse.down()
+    page.mouse.move(f2x, f2y, steps=6)
+    page.mouse.up()
+    frame_item = page.evaluate(
+        "() => window.StudyMap.state.annotations.items.find(i => i.type === 'frame')"
+    )
+    assert frame_item is not None
+    assert "node-01-01" in frame_item["data"]["nodeIds"]
+
+    # Layer ordering across HTML (sticky) and SVG-backed (shape)
+    page.evaluate(
+        """([sid, shid]) => {
+            const a = window.StudyMap.annotations;
+            a.bringToFront(sid);
+        }""",
+        [sticky_item["id"], shape_item["id"]],
+    )
+    z1 = page.evaluate(
+        """([sid, shid]) => {
+            const items = window.StudyMap.state.annotations.items;
+            return [
+                items.find(i => i.id === sid).zIndex,
+                items.find(i => i.id === shid).zIndex,
+            ];
+        }""",
+        [sticky_item["id"], shape_item["id"]],
+    )
+    assert z1[0] > z1[1]
+
+    page.evaluate("(shid) => window.StudyMap.annotations.bringToFront(shid)", shape_item["id"])
+    z2 = page.evaluate(
+        """([sid, shid]) => {
+            const items = window.StudyMap.state.annotations.items;
+            return [
+                items.find(i => i.id === sid).zIndex,
+                items.find(i => i.id === shid).zIndex,
+                document.querySelector(`.ann-item[data-ann-id="${shid}"]`).style.zIndex,
+                document.querySelector(`.ann-item[data-ann-id="${sid}"]`).style.zIndex,
+            ];
+        }""",
+        [sticky_item["id"], shape_item["id"]],
+    )
+    assert z2[1] > z2[0]
+    assert int(z2[2]) > int(z2[3])
+
+    page.evaluate("(shid) => window.StudyMap.annotations.sendToBack(shid)", shape_item["id"])
+    z3 = page.evaluate(
+        """([sid, shid]) => {
+            const items = window.StudyMap.state.annotations.items;
+            return [
+                items.find(i => i.id === sid).zIndex,
+                items.find(i => i.id === shid).zIndex,
+            ];
+        }""",
+        [sticky_item["id"], shape_item["id"]],
+    )
+    assert z3[1] < z3[0]
+
+    # Layer panel lists items & Lock prevents deletion/movement
+    page.locator("#btn-toggle-layers").click()
+    assert page.locator("#layer-list").is_visible()
+
+    page.evaluate(
+        "(sid) => { window.StudyMap.annotations.selectIds([sid]); window.StudyMap.annotations.toggleLock(sid); }",
+        sticky_item["id"],
+    )
+    page.keyboard.press("Delete")
+    assert page.evaluate(
+        "(sid) => window.StudyMap.state.annotations.items.some(i => i.id === sid)",
+        sticky_item["id"],
+    ) is True
+
+    # Unlock then Delete + Undo/Redo
+    page.evaluate("(sid) => window.StudyMap.annotations.toggleLock(sid)", sticky_item["id"])
+    page.keyboard.press("Delete")
+    assert page.evaluate(
+        "(sid) => window.StudyMap.state.annotations.items.some(i => i.id === sid)",
+        sticky_item["id"],
+    ) is False
+    page.keyboard.press("Control+z")
+    assert page.evaluate(
+        "(sid) => window.StudyMap.state.annotations.items.some(i => i.id === sid)",
+        sticky_item["id"],
+    ) is True
+    page.keyboard.press("Control+y")
+    assert page.evaluate(
+        "(sid) => window.StudyMap.state.annotations.items.some(i => i.id === sid)",
+        sticky_item["id"],
+    ) is False
+
+
+def test_viewer_search_minimap_and_lod_switching(viewer_page: Page) -> None:
+    page = viewer_page
+
+    # Search: Ctrl+F opens and focuses; pressing Ctrl+F again keeps it open (never toggles closed)
+    page.keyboard.press("Control+f")
+    assert page.locator("#search-bar").is_visible()
+    assert page.evaluate("() => document.activeElement === document.getElementById('search-input')") is True
+
+    page.keyboard.press("Control+f")
+    assert page.locator("#search-bar").is_visible()
+    assert page.evaluate("() => document.activeElement === document.getElementById('search-input')") is True
+
+    page.locator("#search-input").fill("Accordion")
+    page.wait_for_timeout(100)
+    assert page.evaluate("() => window.StudyMap.state.search.results.length") >= 1
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(100)
+    page.keyboard.press("Escape")
+
+    # Minimap click/drag moves viewport pan
+    pan_before = page.evaluate("() => ({ panX: window.StudyMap.state.viewport.panX, panY: window.StudyMap.state.viewport.panY })")
+    mm_box = page.locator("#minimap-canvas").bounding_box()
+    assert mm_box is not None
+    page.mouse.click(mm_box["x"] + mm_box["width"] * 0.8, mm_box["y"] + mm_box["height"] * 0.8)
+    page.wait_for_timeout(80)
+    pan_after = page.evaluate("() => ({ panX: window.StudyMap.state.viewport.panX, panY: window.StudyMap.state.viewport.panY })")
+    assert pan_after != pan_before
+
+    # LOD switching: scale < 0.45 -> .node-thumb <img>, zero <iframe>
+    page.evaluate(
+        """() => {
+            const sm = window.StudyMap;
+            sm.canvas.fitAll();
+            while (sm.state.viewport.scale >= 0.45) {
+                sm.canvas.zoomAt(0.7, 640, 400);
+            }
+        }"""
+    )
+    page.wait_for_timeout(120)
+    assert page.evaluate("() => window.StudyMap.state.viewport.scale < 0.45") is True
+    assert page.locator(".node-card img.node-thumb").count() >= 1
+    assert page.locator(".node-card iframe.node-frame").count() == 0
+
+    # LOD switching: scale >= 0.45 -> mounts <iframe> on visible node
+    _ensure_close_lod_on_node(page, "node-01", min_scale=0.6)
+    assert page.locator('.node-card[data-node-id="node-01"] iframe.node-frame').count() == 1
+    assert page.locator('.node-card[data-node-id="node-01"] img.node-thumb').count() == 0
+
+
+def test_viewer_self_replicating_save_and_localstorage_autosave(
+    viewer_page: Page,
+    viewer_context: BrowserContext,
+    built_sample_book: Path,
+    tmp_path: Path,
+    attach_error_listeners: Callable[[Page], dict[str, list[str]]],
+) -> None:
+    page = viewer_page
+    tricky_text = "Saved </script><script>alert(1)</script> Note"
+
+    # Create annotations including tricky </script> text and a frame
+    page.evaluate(
+        """(txt) => {
+            const a = window.StudyMap.annotations;
+            a.createItem({
+                type: 'sticky',
+                anchorNodeId: 'node-01',
+                dx: 40,
+                dy: 40,
+                width: 220,
+                height: 120,
+                data: { text: txt, color: '#fef08a', fontSize: 14 },
+            });
+            a.createItem({
+                type: 'frame',
+                anchorNodeId: null,
+                dx: 0,
+                dy: 0,
+                width: 400,
+                height: 300,
+                data: { title: 'Saved Frame', nodeIds: ['node-01-01'], padding: 40, color: '#64748b' },
+            });
+        }""",
+        tricky_text,
+    )
+
+    # Trigger self-replicating download save via #btn-save
+    with page.expect_download() as dl_info:
+        page.locator("#btn-save").click()
+    download = dl_info.value
+
+    saved_book = copy_built_textbook(built_sample_book, tmp_path / "saved_book")
+    download.save_as(str(saved_book / "index.html"))
+
+    # Open downloaded index.html in a fresh page/context -> verify restore & zero duplicate DOM
+    saved_page = viewer_context.new_page()
+    errors = attach_error_listeners(saved_page)
+    saved_page.goto((saved_book / "index.html").resolve().as_uri(), wait_until="load")
+    saved_page.wait_for_function("() => Boolean(window.StudyMap && window.StudyMap.state)")
+    saved_page.wait_for_timeout(150)
+
+    assert errors["pageerror"] == []
+    assert errors["console_error"] == []
+
+    restored = saved_page.evaluate(
+        """() => ({
+            items: window.StudyMap.state.annotations.items,
+            toolbarCount: document.querySelectorAll('#toolbar').length,
+            treeLayerCount: document.querySelectorAll('#tree-nodes-layer').length,
+            nodeCardCount: document.querySelectorAll('#tree-nodes-layer .node-card').length,
+            bundleCount: document.querySelectorAll('#study-map-bundle').length,
+            annDomCount: document.querySelectorAll('.ann-item').length,
+        })"""
+    )
+    assert restored["toolbarCount"] == 1
+    assert restored["treeLayerCount"] == 1
+    assert restored["nodeCardCount"] == 6
+    assert restored["bundleCount"] == 1
+    assert len(restored["items"]) == 2
+    assert restored["annDomCount"] == 2
+    assert any(i["type"] == "sticky" and i["data"]["text"] == tricky_text for i in restored["items"])
+    assert any(i["type"] == "frame" and i["data"]["nodeIds"] == ["node-01-01"] for i in restored["items"])
+
+    # localStorage autosave & #autosave-banner restore flow on fresh book copy
+    autosave_book = copy_built_textbook(built_sample_book, tmp_path / "autosave_book")
+    auto_page = viewer_context.new_page()
+    auto_errors = attach_error_listeners(auto_page)
+    auto_page.goto((autosave_book / "index.html").resolve().as_uri(), wait_until="load")
+    auto_page.wait_for_function("() => Boolean(window.StudyMap && window.StudyMap.persistence)")
+
+    auto_page.evaluate(
+        """() => {
+            window.StudyMap.annotations.createItem({
+                type: 'sticky',
+                anchorNodeId: 'node-01',
+                dx: 10,
+                dy: 10,
+                width: 180,
+                height: 100,
+                data: { text: 'Autosaved Draft', color: '#bfdbfe', fontSize: 14 },
+            });
+        }"""
+    )
+    # Wait past 400ms autosave debounce
+    auto_page.wait_for_timeout(650)
+    has_ls = auto_page.evaluate(
+        "() => Boolean(localStorage.getItem(window.StudyMap.persistence.getAutosaveKey()))"
+    )
+    assert has_ls is True
+
+    # Reload without saving -> #autosave-banner becomes visible -> click restore
+    auto_page.reload(wait_until="load")
+    auto_page.wait_for_function("() => Boolean(window.StudyMap && window.StudyMap.persistence)")
+    auto_page.locator("#autosave-banner").wait_for(state="visible")
+    auto_page.locator("#btn-restore-autosave").click()
+    auto_page.wait_for_timeout(100)
+
+    assert auto_page.evaluate(
+        "() => window.StudyMap.state.annotations.items.some(i => i.data && i.data.text === 'Autosaved Draft')"
+    ) is True
+    assert not auto_page.locator("#autosave-banner").is_visible()
+    assert auto_errors["pageerror"] == []
+    assert auto_errors["console_error"] == []

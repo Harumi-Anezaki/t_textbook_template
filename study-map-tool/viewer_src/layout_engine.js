@@ -1,0 +1,571 @@
+(function (global) {
+  "use strict";
+
+  // === Namespace & Constants ===
+  const StudyMap = (global.StudyMap = global.StudyMap || {});
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const COLUMN_GAP = 140;
+  const SIBLING_GAP = 80;
+  const ORIGIN_X = 60;
+  const ORIGIN_Y = 60;
+  const CULL_MARGIN = 240;
+  const ANCHOR_MARGIN = 40;
+
+  const dom = {
+    edgesLayer: null,
+    nodesLayer: null
+  };
+
+  const cardById = new Map();
+  let initialized = false;
+
+  // === Helpers ===
+  function encodeRelativePath(relPath) {
+    if (!relPath) return "";
+    const cleaned = String(relPath).replace(/^\.\//, "");
+    const encoded = cleaned
+      .split("/")
+      .filter(function (part) {
+        return part.length > 0;
+      })
+      .map(encodeURIComponent)
+      .join("/");
+    return "./" + encoded;
+  }
+
+  function buildIframeSrc(node) {
+    const safeFile = encodeRelativePath(node.file);
+    return safeFile + "?nodeId=" + encodeURIComponent(node.id);
+  }
+
+  function rectsOverlap(a, b) {
+    return (
+      a.x < b.x + b.width &&
+      a.x + a.width > b.x &&
+      a.y < b.y + b.height &&
+      a.y + a.height > b.y
+    );
+  }
+
+  function parseTreeData() {
+    const state = StudyMap.state;
+    const scriptEl = global.document.getElementById("tree-data");
+    let raw = null;
+    if (scriptEl && scriptEl.textContent) {
+      try {
+        raw = JSON.parse(scriptEl.textContent);
+      } catch (err) {
+        if (global.console && typeof global.console.error === "function") {
+          global.console.error("Failed to parse #tree-data:", err);
+        }
+      }
+    }
+
+    const nodes = {};
+    const rootIds = raw && Array.isArray(raw.rootIds) ? raw.rootIds.slice() : [];
+    const rawNodes = raw && raw.nodes && typeof raw.nodes === "object" ? raw.nodes : {};
+
+    Object.keys(rawNodes).forEach(function (id) {
+      const src = rawNodes[id];
+      if (!src || !src.id) return;
+      const isVirtual = Boolean(src.isVirtual);
+      const defaultW = isVirtual ? 280 : 960;
+      const defaultH = isVirtual ? 84 : 600;
+      const width = Number.isFinite(Number(src.width)) && Number(src.width) > 0 ? Number(src.width) : defaultW;
+      const height = Number.isFinite(Number(src.height)) && Number(src.height) > 0 ? Number(src.height) : defaultH;
+      nodes[src.id] = {
+        id: src.id,
+        path: String(src.path || ""),
+        segments: Array.isArray(src.segments) ? src.segments.slice() : [],
+        title: String(src.title || src.id),
+        file: src.file || null,
+        thumbnail: src.thumbnail || null,
+        isVirtual: isVirtual,
+        depth: Number.isFinite(Number(src.depth)) ? Number(src.depth) : 0,
+        parentId: src.parentId || null,
+        childrenIds: Array.isArray(src.childrenIds) ? src.childrenIds.slice() : [],
+        baseWidth: width,
+        width: width,
+        height: height,
+        x: 0,
+        y: 0
+      };
+    });
+
+    state.tree.rootIds = rootIds.filter(function (id) {
+      return Boolean(nodes[id]);
+    });
+    state.tree.nodes = nodes;
+  }
+
+  // === Left-to-Right Non-Overlapping Tree Layout ===
+  function shiftSubtreeY(nodeId, deltaY, visited) {
+    if (!deltaY || visited.has(nodeId)) return;
+    visited.add(nodeId);
+    const node = StudyMap.state.tree.nodes[nodeId];
+    if (!node) return;
+    node.y += deltaY;
+    for (let i = 0; i < node.childrenIds.length; i += 1) {
+      shiftSubtreeY(node.childrenIds[i], deltaY, visited);
+    }
+  }
+
+  function computeLayout() {
+    const nodes = StudyMap.state.tree.nodes || {};
+    const rootIds = StudyMap.state.tree.rootIds || [];
+    const maxWidthAtDepth = [];
+
+    Object.keys(nodes).forEach(function (id) {
+      const node = nodes[id];
+      const d = Math.max(0, node.depth | 0);
+      const prev = maxWidthAtDepth[d] || 0;
+      if (node.width > prev) {
+        maxWidthAtDepth[d] = node.width;
+      }
+    });
+
+    const columnX = [ORIGIN_X];
+    for (let d = 1; d < maxWidthAtDepth.length; d += 1) {
+      const prevW = maxWidthAtDepth[d - 1] || 280;
+      columnX[d] = columnX[d - 1] + prevW + COLUMN_GAP;
+    }
+
+    const placed = new Set();
+
+    function layoutSubtree(nodeId, topY) {
+      const node = nodes[nodeId];
+      if (!node || placed.has(nodeId)) {
+        return { height: 0, centerY: topY };
+      }
+      placed.add(nodeId);
+
+      const d = Math.max(0, node.depth | 0);
+      node.x = columnX[d] !== undefined ? columnX[d] : ORIGIN_X;
+
+      const validChildren = node.childrenIds.filter(function (cid) {
+        return Boolean(nodes[cid]) && !placed.has(cid);
+      });
+
+      if (validChildren.length === 0) {
+        node.y = topY;
+        return {
+          height: node.height,
+          centerY: topY + node.height / 2
+        };
+      }
+
+      let cursorY = topY;
+      let firstChildCenterY = 0;
+      let lastChildCenterY = 0;
+
+      for (let i = 0; i < validChildren.length; i += 1) {
+        const childId = validChildren[i];
+        const res = layoutSubtree(childId, cursorY);
+        if (i === 0) {
+          firstChildCenterY = res.centerY;
+        }
+        lastChildCenterY = res.centerY;
+        cursorY += res.height + SIBLING_GAP;
+      }
+
+      const childrenSpan = Math.max(0, cursorY - SIBLING_GAP - topY);
+
+      if (node.height > childrenSpan) {
+        const shiftDown = (node.height - childrenSpan) / 2;
+        const shiftVisited = new Set();
+        for (let i = 0; i < validChildren.length; i += 1) {
+          shiftSubtreeY(validChildren[i], shiftDown, shiftVisited);
+        }
+        node.y = topY;
+        return {
+          height: node.height,
+          centerY: topY + node.height / 2
+        };
+      }
+
+      const midChildrenY = (firstChildCenterY + lastChildCenterY) / 2;
+      const desiredY = midChildrenY - node.height / 2;
+      const minAllowedY = topY;
+      const maxAllowedY = topY + childrenSpan - node.height;
+      node.y = Math.min(maxAllowedY, Math.max(minAllowedY, desiredY));
+
+      return {
+        height: childrenSpan,
+        centerY: node.y + node.height / 2
+      };
+    }
+
+    let cursorY = ORIGIN_Y;
+    for (let i = 0; i < rootIds.length; i += 1) {
+      const res = layoutSubtree(rootIds[i], cursorY);
+      cursorY += res.height + SIBLING_GAP;
+    }
+
+    // Place any remaining unlinked nodes safely below roots
+    Object.keys(nodes).forEach(function (id) {
+      if (!placed.has(id)) {
+        const res = layoutSubtree(id, cursorY);
+        cursorY += res.height + SIBLING_GAP;
+      }
+    });
+  }
+
+  function getNodeRect(nodeId) {
+    const node = StudyMap.state.tree.nodes[nodeId];
+    if (!node) return null;
+    return {
+      x: node.x,
+      y: node.y,
+      width: node.width,
+      height: node.height
+    };
+  }
+
+  function findAnchorNodeAt(wx, wy) {
+    const nodes = StudyMap.state.tree.nodes || {};
+    let bestReal = null;
+    let bestRealDist = Infinity;
+    let bestVirtual = null;
+    let bestVirtualDist = Infinity;
+
+    Object.keys(nodes).forEach(function (id) {
+      const node = nodes[id];
+      if (!node) return;
+      const inside =
+        wx >= node.x - ANCHOR_MARGIN &&
+        wx <= node.x + node.width + ANCHOR_MARGIN &&
+        wy >= node.y - ANCHOR_MARGIN &&
+        wy <= node.y + node.height + ANCHOR_MARGIN;
+      if (!inside) return;
+
+      const cx = node.x + node.width / 2;
+      const cy = node.y + node.height / 2;
+      const dist = (wx - cx) * (wx - cx) + (wy - cy) * (wy - cy);
+
+      if (!node.isVirtual) {
+        if (dist < bestRealDist) {
+          bestRealDist = dist;
+          bestReal = node;
+        }
+      } else if (dist < bestVirtualDist) {
+        bestVirtualDist = dist;
+        bestVirtual = node;
+      }
+    });
+
+    return bestReal || bestVirtual;
+  }
+
+  // === Tree Edges & LOD/Culled Node Rendering ===
+  function renderTreeEdges() {
+    const svg = dom.edgesLayer;
+    if (!svg) return;
+    while (svg.firstChild) {
+      svg.removeChild(svg.firstChild);
+    }
+
+    const nodes = StudyMap.state.tree.nodes || {};
+    Object.keys(nodes).forEach(function (id) {
+      const parent = nodes[id];
+      if (!parent || !parent.childrenIds) return;
+      parent.childrenIds.forEach(function (childId) {
+        const child = nodes[childId];
+        if (!child) return;
+
+        const x1 = parent.x + parent.width;
+        const y1 = parent.y + parent.height / 2;
+        const x2 = child.x;
+        const y2 = child.y + child.height / 2;
+        const handleDx = Math.max(40, Math.abs(x2 - x1) * 0.5);
+
+        const path = global.document.createElementNS(SVG_NS, "path");
+        path.setAttribute("class", "tree-edge");
+        path.setAttribute("data-from", parent.id);
+        path.setAttribute("data-to", child.id);
+        path.setAttribute(
+          "d",
+          "M " +
+            x1 +
+            " " +
+            y1 +
+            " C " +
+            (x1 + handleDx) +
+            " " +
+            y1 +
+            ", " +
+            (x2 - handleDx) +
+            " " +
+            y2 +
+            ", " +
+            x2 +
+            " " +
+            y2
+        );
+        svg.appendChild(path);
+      });
+    });
+  }
+
+  function createNodeCard(node) {
+    const doc = global.document;
+    const card = doc.createElement("div");
+    card.className = "node-card" + (node.isVirtual ? " is-virtual" : "");
+    card.setAttribute("data-node-id", node.id);
+
+    const header = doc.createElement("div");
+    header.className = "node-card-header";
+
+    const pathBadge = doc.createElement("span");
+    pathBadge.className = "node-path-badge";
+    pathBadge.textContent = node.path || node.id;
+    header.appendChild(pathBadge);
+
+    const titleSpan = doc.createElement("span");
+    titleSpan.className = "node-title-text";
+    titleSpan.textContent = node.title;
+    header.appendChild(titleSpan);
+
+    card.appendChild(header);
+
+    if (node.isVirtual) {
+      const vBadge = doc.createElement("div");
+      vBadge.className = "node-virtual-badge";
+      vBadge.textContent = "仮想親ノード（セクション見出し）";
+      const vTitle = doc.createElement("div");
+      vTitle.className = "node-virtual-title";
+      vTitle.textContent = node.title;
+      card.appendChild(vBadge);
+      card.appendChild(vTitle);
+      return {
+        card: card,
+        contentBox: null,
+        mediaEl: null,
+        mediaKind: "virtual",
+        titleSpan: titleSpan
+      };
+    }
+
+    const contentBox = doc.createElement("div");
+    contentBox.className = "node-content-box";
+    card.appendChild(contentBox);
+
+    card.addEventListener("dblclick", function (e) {
+      const mode = StudyMap.state.mode;
+      if (mode !== "nav" && mode !== "interact") return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (StudyMap.canvas && typeof StudyMap.canvas.setMode === "function") {
+        StudyMap.canvas.setMode("interact", node.id);
+      }
+    });
+
+    return {
+      card: card,
+      contentBox: contentBox,
+      mediaEl: null,
+      mediaKind: "none",
+      titleSpan: titleSpan
+    };
+  }
+
+  function setCardMedia(entry, node, kind) {
+    if (entry.mediaKind === kind && entry.mediaEl) {
+      return;
+    }
+    const box = entry.contentBox;
+    if (!box) return;
+    while (box.firstChild) {
+      box.removeChild(box.firstChild);
+    }
+
+    const doc = global.document;
+    if (kind === "iframe" && node.file) {
+      const iframe = doc.createElement("iframe");
+      iframe.className = "node-frame";
+      iframe.name = node.id;
+      iframe.dataset.nodeId = node.id;
+      iframe.setAttribute("title", node.title);
+      iframe.src = buildIframeSrc(node);
+      box.appendChild(iframe);
+      entry.mediaEl = iframe;
+      entry.mediaKind = "iframe";
+      return;
+    }
+
+    if (kind === "thumb" && node.thumbnail) {
+      const img = doc.createElement("img");
+      img.className = "node-thumb";
+      img.alt = node.title;
+      img.draggable = false;
+      img.src = encodeRelativePath(node.thumbnail);
+      box.appendChild(img);
+      entry.mediaEl = img;
+      entry.mediaKind = "thumb";
+      return;
+    }
+
+    const placeholder = doc.createElement("div");
+    placeholder.className = "node-culled-placeholder";
+    placeholder.textContent = node.title;
+    box.appendChild(placeholder);
+    entry.mediaEl = placeholder;
+    entry.mediaKind = kind;
+  }
+
+  function renderTreeNodes() {
+    if (!dom.nodesLayer) return;
+    renderTreeEdges();
+
+    const state = StudyMap.state;
+    const nodes = state.tree.nodes || {};
+    const visibleRect =
+      StudyMap.canvas && typeof StudyMap.canvas.getVisibleWorldRect === "function"
+        ? StudyMap.canvas.getVisibleWorldRect(CULL_MARGIN)
+        : { x: -10000, y: -10000, width: 20000, height: 20000 };
+    const isCloseLod = state.viewport.scale >= state.viewport.lodThreshold;
+
+    // Remove cards for deleted nodes if any
+    cardById.forEach(function (entry, id) {
+      if (!nodes[id]) {
+        if (entry.card.parentNode) {
+          entry.card.parentNode.removeChild(entry.card);
+        }
+        cardById.delete(id);
+      }
+    });
+
+    Object.keys(nodes).forEach(function (id) {
+      const node = nodes[id];
+      let entry = cardById.get(id);
+      if (!entry) {
+        entry = createNodeCard(node);
+        cardById.set(id, entry);
+        dom.nodesLayer.appendChild(entry.card);
+      }
+
+      const card = entry.card;
+      card.style.left = node.x + "px";
+      card.style.top = node.y + "px";
+      card.style.width = node.width + "px";
+      card.style.height = node.height + "px";
+
+      const isInteracting =
+        !node.isVirtual &&
+        state.mode === "interact" &&
+        state.activeInteractNodeId === node.id;
+      card.classList.toggle("is-interacting", isInteracting);
+
+      if (node.isVirtual) {
+        card.classList.remove("is-culled");
+        return;
+      }
+
+      const inViewport = rectsOverlap(
+        { x: node.x, y: node.y, width: node.width, height: node.height },
+        visibleRect
+      );
+
+      if (!inViewport) {
+        card.classList.add("is-culled");
+        setCardMedia(entry, node, "culled");
+        return;
+      }
+
+      card.classList.remove("is-culled");
+      if (isCloseLod) {
+        setCardMedia(entry, node, "iframe");
+      } else {
+        setCardMedia(entry, node, node.thumbnail ? "thumb" : "culled");
+      }
+    });
+  }
+
+  // === Cross-Frame ResizeObserver Listener & Viewport Anchor Compensation ===
+  function resolveNodeFromResizeEvent(event) {
+    const data = event && event.data;
+    const nodes = StudyMap.state.tree.nodes || {};
+    if (data && data.nodeId && nodes[data.nodeId]) {
+      return nodes[data.nodeId];
+    }
+    if (!event || !event.source || !dom.nodesLayer) return null;
+    const iframes = dom.nodesLayer.querySelectorAll("iframe.node-frame");
+    for (let i = 0; i < iframes.length; i += 1) {
+      if (iframes[i].contentWindow === event.source) {
+        const nid = iframes[i].dataset.nodeId || iframes[i].name;
+        if (nid && nodes[nid]) return nodes[nid];
+      }
+    }
+    return null;
+  }
+
+  function handleWindowMessage(event) {
+    const data = event && event.data;
+    if (!data || data.type !== "node-resize") return;
+
+    const node = resolveNodeFromResizeEvent(event);
+    if (!node || node.isVirtual) return;
+
+    const rawH = Number(data.height);
+    if (!Number.isFinite(rawH)) return;
+    const nextHeight = Math.max(80, Math.ceil(rawH));
+
+    const rawW = Number(data.width);
+    const baseW = node.baseWidth || node.width || 960;
+    const nextWidth = Number.isFinite(rawW) ? Math.max(baseW, Math.ceil(rawW)) : node.width;
+
+    if (Math.abs(nextHeight - node.height) < 2 && Math.abs(nextWidth - node.width) < 2) {
+      return;
+    }
+
+    const oldX = node.x;
+    const oldY = node.y;
+
+    node.height = nextHeight;
+    node.width = nextWidth;
+    computeLayout();
+
+    const newX = node.x;
+    const newY = node.y;
+    const vp = StudyMap.state.viewport;
+    vp.panX -= (newX - oldX) * vp.scale;
+    vp.panY -= (newY - oldY) * vp.scale;
+
+    renderTreeNodes();
+    StudyMap.bus.emit("layout:updated", {
+      reason: "node-resize",
+      nodeId: node.id
+    });
+  }
+
+  // === Initialization ===
+  function init() {
+    if (initialized) return;
+    initialized = true;
+
+    const doc = global.document;
+    dom.edgesLayer = doc.getElementById("tree-edges-layer");
+    dom.nodesLayer = doc.getElementById("tree-nodes-layer");
+
+    parseTreeData();
+    computeLayout();
+    renderTreeNodes();
+
+    StudyMap.bus.on("viewport:changed", renderTreeNodes);
+    StudyMap.bus.on("mode:change", renderTreeNodes);
+    global.addEventListener("message", handleWindowMessage);
+
+    if (StudyMap.canvas && typeof StudyMap.canvas.fitAll === "function") {
+      StudyMap.canvas.fitAll();
+    }
+  }
+
+  // === Public Exports ===
+  StudyMap.layout = {
+    init: init,
+    computeLayout: computeLayout,
+    getNodeRect: getNodeRect,
+    findAnchorNodeAt: findAnchorNodeAt,
+    renderTreeNodes: renderTreeNodes
+  };
+})(window);

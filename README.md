@@ -2,32 +2,64 @@
 
 # t_textbook_template
 
-A local, offline-first textbook template project initialized with clean development guardrails (application code not yet implemented).
+A fully offline toolkit that lays out local hierarchical HTML textbooks on a left-to-right 2D tree canvas and bundles a self-contained `index.html` viewer with Miro-style annotations and self-replicating save.
 
 ## Features
 
-- **Public-clean guardrail layout**: Centralizes conventions and project records in root `AGENTS.md` and `docs/` (specification, decisions, and verification).
-- **Local / offline-first policy**: Designed without external API calls or mandatory cloud dependencies.
-- **Synchronized multilingual documentation**: Maintains English, Japanese, and Simplified Chinese README files with an identical structure.
+- **Hierarchy scanning & virtual parent synthesis**: Parses `NN_title.html` files (for example, `01_overview.html`, `01-01-01_interactive_accordion.html`) with numeric array sorting and automatically synthesizes missing ancestor nodes (such as `Section 02`).
+- **Incremental differential build & WebP thumbnails**: Uses Playwright Chromium to measure actual textbook dimensions and capture `thumbnails/*.webp`, rebuilding only changed pages via `.build_cache.json`.
+- **Three interaction modes**: Switch cleanly between Navigation mode (`H`), Textbook Interact mode (`I` or double-click a node to operate accordions and quizzes), and Annotate mode (`V`).
+- **Seven Miro-style tools + eraser**: Create and edit sticky notes (`N`), text boxes (`T`), pen (`P`), highlighter, eraser, comment pins (`C`), shapes (`S`: rectangle, circle, callout), connectors (`L`: bezier or straight with labels), and frames (`F`).
+- **Dynamic layout, anchor compensation & LOD**: Recomputes non-overlapping tree coordinates on `node-resize` events while compensating viewport pan to keep the active node stationary on screen and moving anchored annotations, connectors, and frames together. Switches to WebP thumbnails or lightweight placeholders when zoomed below `45%` or off-screen.
+- **Search, layers, Undo/Redo & self-replicating save**: Supports full-text search (`Ctrl+F`), layer management (visibility, lock, bring to front, send to back), Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), single-file `index.html` download save (`Ctrl+S`), `localStorage` autosave with restore prompt, and automatic inheritance of `#annotation-data` on rebuild.
 
 ## Requirements
 
-- The technology stack is not yet decided and will be finalized when implementation begins.
-- No external API keys or network connection are required.
+- **Python 3** (3.12+ recommended) with packages: `playwright>=1.48.0`, `Pillow>=10.0.0`, `pytest>=8.0.0`
+- **Playwright Chromium** (used for build-time page measurement, WebP thumbnail capture, and E2E tests)
+- **Modern browser** (such as Chromium-based browsers; supports opening directly via `file://`)
+- **No external APIs or internet connection required** (fully local and offline)
 
 ## Installation & Usage
 
-This repository is currently in its initial template state, and the application itself has not been implemented yet.
+1. Install Python dependencies and Playwright Chromium:
 
-1. Decide the technology stack and textbook format.
-2. Update `AGENTS.md` and `docs/SPEC.md` with the finalized architecture and specifications.
-3. Add startup and build instructions to this section once implementation is complete.
+   ```sh
+   pip install -r ./study-map-tool/requirements.txt
+   playwright install chromium
+   ```
+
+2. Build the included sample textbook (3 levels, 5 files):
+
+   ```sh
+   python ./study-map-tool/build.py ./sample-textbook
+   ```
+
+3. Open the generated `./sample-textbook/index.html` directly in your browser (`file://` supported).
+
+4. Key shortcuts:
+   - `H`: Navigation mode / `I` or double-click node: Interact mode / `V`: Select (Annotate mode)
+   - `N`: Sticky / `T`: Text / `P`: Pen / `C`: Comment / `S`: Shape / `L`: Connector / `F`: Frame
+   - `0`: Fit all / `Ctrl+F`: Search / `Ctrl+Z` & `Ctrl+Y`: Undo & Redo / `Ctrl+S`: Save / `Esc`: Cancel or return to Navigation mode
+
+5. Run the automated test suite:
+
+   ```sh
+   python -m pytest ./study-map-tool/tests -v
+   ```
 
 ## Configuration
 
-No API keys or environment variables are required because this project does not use external APIs.
+No API keys or environment variables are required because this project uses no external APIs. The build and persistence workflow uses the following options and files:
+
+- **`--force` CLI flag**: Run `python ./study-map-tool/build.py <target_dir> --force` to ignore `.build_cache.json` and re-capture all thumbnails.
+- **`assets/common.css`**: Created from `study-map-tool/default_common.css` on the first build; existing `common.css` files are preserved so each textbook can customize its own styles (`assets/resize_notifier.js` is always updated on build).
+- **`.build_cache.json`**: Differential build cache stored inside the target textbook folder (`version: 1`, `sharedHashes`, `pages`).
+- **`localStorage` autosave key**: Automatically stores draft annotations in the browser under `study_map_autosave_v1_<encoded_pathname>` (stores no secrets).
 
 ## Notes & Limitations
 
-- Because this repository has just been initialized, it does not yet include runnable application features.
+- Textbook HTML filenames must match `^(\d{2}(?:-\d{2})*)_(.+)\.html$` (two-digit zero-padded hierarchical segments + `_` + slug, e.g., `01_overview.html`, `01-01_core_concepts.html`). Duplicate numeric prefixes or zero matching files fail the build.
+- `Ctrl+S` (or the Save button) downloads an updated `index.html` through the browser's download mechanism. Replace the original `index.html` in the textbook folder with the downloaded file to persist changes on disk.
+- `localStorage` autosave records are keyed by `window.location.pathname`. Moving `index.html` to a different path accesses a separate autosave entry.
 - Do not commit API keys, credentials, or machine-specific local absolute paths into the repository.
