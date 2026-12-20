@@ -130,6 +130,8 @@ html, body {
   pointer-events: none !important;
 }
 
+#app[data-mode="annotate"] #annotation-frames-layer,
+#app[data-mode="annotate"] #annotation-items-layer,
 #app[data-mode="annotate"] #annotation-frames-layer .ann-item,
 #app[data-mode="annotate"] #annotation-items-layer .ann-item {
   pointer-events: auto;
@@ -157,6 +159,12 @@ html, body {
   pointer-events: auto;
   overflow: visible;
   transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+/* Keep the border outside the node rect so the iframe gets the full measured size */
+.node-card:not(.is-virtual) {
+  box-sizing: content-box;
+  margin: -2px;
 }
 
 .node-card:hover {
@@ -291,6 +299,7 @@ img.node-thumb {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  width: max-content;
   max-width: calc(100vw - 24px);
   padding: 6px 8px;
   background: rgba(255, 255, 255, 0.96);
@@ -375,7 +384,7 @@ img.node-thumb {
 
 #tool-options-bar {
   position: fixed;
-  top: 58px;
+  top: calc(var(--toolbar-bottom, 50px) + 8px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 48;
@@ -383,6 +392,7 @@ img.node-thumb {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+  width: max-content;
   max-width: calc(100vw - 24px);
   padding: 5px 12px;
   background: rgba(255, 255, 255, 0.94);
@@ -427,7 +437,9 @@ img.node-thumb {
 /* === Interact Banner === */
 #interact-banner {
   position: fixed;
-  top: 104px;
+  top: calc(var(--toolbar-bottom, 50px) + 54px);
+  width: max-content;
+  max-width: calc(100vw - 24px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 49;
@@ -474,7 +486,7 @@ img.node-thumb {
 }
 
 #search-bar {
-  top: 104px;
+  top: calc(var(--toolbar-bottom, 50px) + 54px);
   right: 16px;
   width: 360px;
   max-width: calc(100vw - 32px);
@@ -556,7 +568,7 @@ img.node-thumb {
 }
 
 .side-panel {
-  top: 104px;
+  top: calc(var(--toolbar-bottom, 50px) + 54px);
   left: 16px;
   width: 268px;
   max-height: calc(100vh - 180px);

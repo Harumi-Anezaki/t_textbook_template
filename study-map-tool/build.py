@@ -283,7 +283,7 @@ def measure_and_capture_pages(
         height: Math.max(
           100,
           Math.ceil(rect.height + marginY),
-          body ? Math.max(body.scrollHeight, body.offsetHeight) + Math.ceil(marginY) : 0,
+          body && document.compatMode === "CSS1Compat" ? body.scrollHeight + Math.ceil(marginY) : 0,
           Math.ceil(document.documentElement.getBoundingClientRect().height)
         )
       };

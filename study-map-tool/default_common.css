@@ -271,6 +271,7 @@ tr:last-child td {
 }
 
 .accordion.is-open .accordion-panel,
+.accordion-btn[aria-expanded="true"] + .accordion-panel,
 .accordion-panel.is-open {
   display: block;
 }

@@ -3,9 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
+import pytest
 from playwright.sync_api import BrowserContext, Page
 
-from conftest import copy_built_textbook
+from conftest import copy_built_textbook, run_build_cli
 
 
 def _nodes_overlap(rects: list[dict[str, float]]) -> bool:
@@ -648,3 +649,109 @@ def test_viewer_self_replicating_save_and_localstorage_autosave(
     assert not auto_page.locator("#autosave-banner").is_visible()
     assert auto_errors["pageerror"] == []
     assert auto_errors["console_error"] == []
+
+
+@pytest.mark.parametrize(
+    ("button", "panel"),
+    [
+        ("#btn-toggle-layers", "#layer-panel"),
+        ("#btn-toggle-frames", "#frame-panel"),
+        ("#btn-toggle-search", "#search-bar"),
+    ],
+)
+def test_viewer_panel_buttons_toggle_once_per_click(viewer_page: Page, button: str, panel: str) -> None:
+    has_active = "(sel) => document.querySelector(sel).classList.contains('is-active')"
+    viewer_page.locator(button).click()
+    assert viewer_page.locator(panel).is_visible()
+    assert viewer_page.evaluate(has_active, button) is True
+    viewer_page.locator(button).click()
+    assert not viewer_page.locator(panel).is_visible()
+    assert viewer_page.evaluate(has_active, button) is False
+
+
+@pytest.mark.parametrize("width", [900, 1280, 1920])
+def test_viewer_bars_do_not_overlap_toolbar(viewer_page: Page, width: int) -> None:
+    viewer_page.set_viewport_size({"width": width, "height": 800})
+    viewer_page.evaluate("() => window.StudyMap.canvas.setMode('interact', 'node-01')")
+    viewer_page.wait_for_timeout(100)
+    toolbar = viewer_page.locator("#toolbar").bounding_box()
+    options = viewer_page.locator("#tool-options-bar").bounding_box()
+    banner = viewer_page.locator("#interact-banner").bounding_box()
+    assert toolbar is not None and options is not None and banner is not None
+    assert options["y"] >= toolbar["y"] + toolbar["height"]
+    assert banner["y"] >= toolbar["y"] + toolbar["height"]
+
+
+_LINES = "<p>line</p>" * 30
+_DETAILS = "<details><summary>more</summary><div style='height:400px'>x</div></details>"
+
+
+@pytest.mark.parametrize(
+    ("doctype", "css"),
+    [
+        ("<!DOCTYPE html>", ""),
+        ("", ""),
+        ("<!DOCTYPE html>", "body{min-height:100vh}"),
+        ("<!DOCTYPE html>", "html,body{height:100%;margin:0}"),
+    ],
+    ids=["default-margin", "quirks-mode", "body-100vh", "body-100pct"],
+)
+def test_viewer_node_height_is_stable_and_unclipped(
+    viewer_context: BrowserContext, tmp_path: Path, doctype: str, css: str
+) -> None:
+    (tmp_path / "01_page.html").write_text(
+        f"{doctype}<html><head><title>p</title><style>{css}</style></head>"
+        f"<body>{_LINES}{_DETAILS}</body></html>",
+        encoding="utf-8",
+    )
+    proc = run_build_cli(tmp_path)
+    assert proc.returncode == 0, proc.stderr
+
+    page = viewer_context.new_page()
+    page.goto((tmp_path / "index.html").resolve().as_uri())
+    page.evaluate("() => window.StudyMap.canvas.setMode('interact', 'node-01')")
+    page.wait_for_selector('iframe[name="node-01"]')
+    page.wait_for_timeout(600)
+
+    def height() -> float:
+        return page.evaluate("() => window.StudyMap.state.tree.nodes['node-01'].height")
+
+    settled = height()
+    page.wait_for_timeout(600)
+    assert height() == settled
+
+    frame = page.frame(name="node-01")
+    assert frame is not None
+    clipped = frame.evaluate(
+        "() => document.querySelector('details').getBoundingClientRect().bottom - window.innerHeight"
+    )
+    assert clipped <= 0
+    if not css:
+        overflow = frame.evaluate("() => document.documentElement.scrollHeight - window.innerHeight")
+        assert overflow <= 1
+
+    frame.evaluate("() => { document.querySelector('details').open = true; }")
+    page.wait_for_timeout(400)
+    assert abs(height() - (settled + 400)) <= 2
+    frame.evaluate("() => { document.querySelector('details').open = false; }")
+    page.wait_for_timeout(400)
+    assert abs(height() - settled) <= 2
+
+
+def test_viewer_nested_vh_growth_is_bounded(viewer_context: BrowserContext, tmp_path: Path) -> None:
+    (tmp_path / "01_page.html").write_text(
+        "<!DOCTYPE html><html><head><title>p</title></head>"
+        f"<body><section style='min-height:100vh'>hero</section>{_LINES}</body></html>",
+        encoding="utf-8",
+    )
+    proc = run_build_cli(tmp_path)
+    assert proc.returncode == 0, proc.stderr
+
+    page = viewer_context.new_page()
+    page.goto((tmp_path / "index.html").resolve().as_uri())
+    page.evaluate("() => window.StudyMap.canvas.setMode('interact', 'node-01')")
+    page.wait_for_selector('iframe[name="node-01"]')
+    page.wait_for_timeout(1200)
+    settled = page.evaluate("() => window.StudyMap.state.tree.nodes['node-01'].height")
+    page.wait_for_timeout(600)
+    assert page.evaluate("() => window.StudyMap.state.tree.nodes['node-01'].height") == settled

@@ -215,6 +215,7 @@
     const node = StudyMap.state.tree.nodes[nodeId];
     if (!node) return null;
     return {
+      id: node.id,
       x: node.x,
       y: node.y,
       width: node.width,

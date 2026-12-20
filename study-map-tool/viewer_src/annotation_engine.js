@@ -1932,12 +1932,18 @@
     renderSearchResults();
   }
 
+  function setSearchButtonActive(isActive) {
+    var btn = document.getElementById("btn-toggle-search");
+    if (btn) btn.classList.toggle("is-active", isActive);
+  }
+
   function openSearchBar() {
     var state = ensureState();
     var bar = document.getElementById("search-bar");
     var input = document.getElementById("search-input");
     state.ui.searchOpen = true;
     if (bar) bar.classList.remove("is-hidden");
+    setSearchButtonActive(true);
     if (input) {
       input.focus();
       input.select();
@@ -1949,17 +1955,7 @@
     var bar = document.getElementById("search-bar");
     state.ui.searchOpen = false;
     if (bar) bar.classList.add("is-hidden");
-  }
-
-  function togglePanel(panelId, btnId, stateKey) {
-    var state = ensureState();
-    var panel = document.getElementById(panelId);
-    var btn = document.getElementById(btnId);
-    if (!panel) return;
-    var willOpen = panel.classList.contains("is-hidden");
-    panel.classList.toggle("is-hidden", !willOpen);
-    state.ui[stateKey] = willOpen;
-    if (btn) btn.classList.toggle("is-active", willOpen);
+    setSearchButtonActive(false);
   }
 
   function showToast(message) {
@@ -2518,18 +2514,7 @@
 
     bindClick("btn-undo", undo);
     bindClick("btn-redo", redo);
-    bindClick("btn-toggle-layers", function () {
-      togglePanel("layer-panel", "btn-toggle-layers", "layerPanelOpen");
-    });
-    bindClick("btn-toggle-frames", function () {
-      togglePanel("frame-panel", "btn-toggle-frames", "framePanelOpen");
-    });
-    bindClick("btn-toggle-search", function () {
-      var state = ensureState();
-      if (state.ui.searchOpen) closeSearchBar();
-      else openSearchBar();
-    });
-    bindClick("search-close", closeSearchBar);
+    // Panel and search toggle buttons are wired once in core_canvas.js
     bindClick("search-next", function () {
       jumpToSearchResult(ensureState().search.activeIndex + 1);
     });

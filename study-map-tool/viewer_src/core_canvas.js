@@ -143,6 +143,15 @@
     };
   }
 
+  function getToolbarBottom() {
+    return dom.toolbar ? Math.ceil(dom.toolbar.getBoundingClientRect().bottom) : 50;
+  }
+
+  // The toolbar wraps on narrow windows, so panels below it follow its real height
+  function syncToolbarOffset() {
+    global.document.documentElement.style.setProperty("--toolbar-bottom", getToolbarBottom() + "px");
+  }
+
   function findFirstRealNodeId() {
     const nodes = state.tree.nodes || {};
     const orderedIds = Object.keys(nodes).sort(function (a, b) {
@@ -363,7 +372,7 @@
 
     const vp = getViewportRect();
     const padX = 72;
-    const topReserve = 112;
+    const topReserve = Math.max(112, getToolbarBottom() + 62);
     const padBottom = 64;
     const availW = Math.max(120, vp.width - padX * 2);
     const availH = Math.max(120, vp.height - topReserve - padBottom);
@@ -991,6 +1000,7 @@
     });
 
     global.addEventListener("resize", function () {
+      syncToolbarOffset();
       renderViewport();
       renderMinimap();
     });
@@ -1036,6 +1046,7 @@
     if (interaction.initialized) return;
     interaction.initialized = true;
     cacheDom();
+    syncToolbarOffset();
     bindEvents();
     updateModeUI();
     renderViewport();

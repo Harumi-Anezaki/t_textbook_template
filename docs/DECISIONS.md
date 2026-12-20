@@ -16,6 +16,7 @@
 | 2026-12-20 | **相対アンカー構造＋リサイズ時パン差分補正の採用** | アコーディオン開閉でノードが再配置されても、操作中ノードの画面上位置がズレないよう `panX`/`panY` を差分補正し、付箋等は `anchorNodeId + (dx, dy)`、コネクタは正規化 `(rx, ry)`、フレームは `nodeIds` 外接矩形で追従させる設計とした。 | `layout_engine.js`, `annotation_engine.js` |
 | 2026-12-20 | **Pillow WebP サムネイル（`quality=82`）＋ LOD `< 0.45` ＋ `240px` カリング＋ `.build_cache.json` 差分ビルド** | 遠景や画面外で多数の `iframe` を常駐させるとメモリ・描画負荷が高くなるため、遠景は WebP 静止画・画面外はプレースホルダーへ切り替え、ビルド時間もファイルハッシュ比較で短縮した。 | `build.py`, `layout_engine.js`, `core_canvas.js` |
 | 2026-12-20 | **マウント前テンプレートスナップショットによる自己複製保存と `localStorage` 自動一時保存** | `document.documentElement.outerHTML` をそのまま保存すると動的に描画されたノードやアノテーション DOM が二重出力されるため、起動直後の純粋テンプレートを `captureCleanTemplate()` で保持し、関数リプレーサで `#annotation-data` のみを差し替えて出力する方式とした。 | `persistence.js` |
+| 2026-12-21 | **高さ計測時に `html` / `body` の高さ指定を一時的に内容基準へ置き換え、連続増加に上限を設ける** | 計測した高さを `iframe` に反映すると `100vh` や DOCTYPE なしの `body` も伸び、再計測のたびに高さが増え続けるため。`body` 内の要素が `100vh` に依存する場合は置き換えだけでは防げないため、回数上限を併用する。 | `resize_notifier.js`, `build.py` |
 
 ---
 
