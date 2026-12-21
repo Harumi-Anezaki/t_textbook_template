@@ -6,7 +6,7 @@ from typing import Callable
 import pytest
 from playwright.sync_api import Browser, BrowserContext, Frame, Page
 
-from conftest import copy_built_textbook, extract_script_json, run_build_cli
+from conftest import REPO_ROOT, copy_built_textbook, extract_script_json, run_build_cli
 
 
 def _nodes_overlap(rects: list[dict[str, float]]) -> bool:
@@ -103,13 +103,14 @@ def test_viewer_initial_load_tree_and_modes(viewer_page: Page) -> None:
     page.wait_for_function(
         "() => window.StudyMap.state.mode === 'interact' && window.StudyMap.state.activeInteractNodeId === 'node-01-01-01'"
     )
-    pe_interact = page.evaluate(
+    # The page takes clicks once a third click is no longer expected
+    page.wait_for_function(
         """() => {
             const iframe = document.querySelector('.node-card[data-node-id="node-01-01-01"] iframe.node-frame');
-            return getComputedStyle(iframe).pointerEvents;
-        }"""
+            return getComputedStyle(iframe).pointerEvents === 'auto';
+        }""",
+        timeout=1500,
     )
-    assert pe_interact == "auto"
 
     # Focus inside the iframe and press Escape -> resize_notifier forwards Escape to exit interact mode
     iframe_loc = page.frame_locator('.node-card[data-node-id="node-01-01-01"] iframe.node-frame')
@@ -742,6 +743,106 @@ def test_viewer_interact_mode_never_picks_a_target(viewer_page: Page) -> None:
     assert page.evaluate(status)[1] is None
 
 
+@pytest.mark.parametrize("scale", [0.3, 0.6])
+def test_viewer_repeated_clicks_and_link_open_pages(viewer_page: Page, scale: float) -> None:
+    page = viewer_page
+    page.evaluate(
+        """(scale) => {
+            const c = window.StudyMap.canvas;
+            c.focusNode('node-01-01');
+            c.zoomAt(scale / window.StudyMap.state.viewport.scale);
+        }""",
+        scale,
+    )
+    page.wait_for_timeout(500)
+    status = "() => [window.StudyMap.state.mode, window.StudyMap.state.activeInteractNodeId]"
+    view = "() => JSON.stringify(window.StudyMap.state.viewport)"
+    card = page.locator('.node-card[data-node-id="node-01-01"]')
+
+    def point() -> tuple[float, float]:
+        box = card.bounding_box()
+        assert box is not None
+        return box["x"] + box["width"] * 0.25, box["y"] + box["height"] * 0.3
+
+    def click_times(count: int) -> None:
+        x, y = point()
+        page.mouse.move(x, y)
+        for i in range(count):
+            page.mouse.down(click_count=i + 1)
+            page.mouse.up(click_count=i + 1)
+            page.wait_for_timeout(80)
+
+    def reset() -> None:
+        page.wait_for_timeout(600)
+        page.keyboard.press("Escape")
+        page.evaluate("(v) => { Object.assign(window.StudyMap.state.viewport, JSON.parse(v)); }", view_before)
+        page.evaluate("() => window.StudyMap.canvas.setMode('nav')")
+
+    view_before = page.evaluate(view)
+
+    # Two clicks enter interact mode without opening a tab
+    click_times(2)
+    assert page.evaluate(status) == ["interact", "node-01-01"]
+    page.wait_for_timeout(600)
+    assert len(page.context.pages) == 1
+    reset()
+
+    # Three clicks open the page in a new tab and leave the map as it was
+    with page.context.expect_page() as opened:
+        click_times(3)
+    opened.value.wait_for_load_state()
+    assert opened.value.url.endswith("/01-01_core_concepts.html")
+    assert page.evaluate(status) == ["nav", None]
+    assert page.evaluate(view) == view_before
+    opened.value.close()
+
+    # In interact mode the first click already selects the page
+    page.wait_for_timeout(600)
+    page.evaluate("() => window.StudyMap.canvas.setMode('interact')")
+    with page.context.expect_page() as opened:
+        click_times(3)
+    opened.value.close()
+    assert page.evaluate(status) == ["interact", "node-01-01"]
+    reset()
+
+    # The link opens the page, but a drag that starts on it only pans
+    link = card.locator("a.node-open-link")
+    link_box, card_box = link.bounding_box(), card.bounding_box()
+    assert link_box is not None and card_box is not None
+    assert link_box["y"] + link_box["height"] <= card_box["y"]
+    assert abs(link_box["x"] + link_box["width"] - card_box["x"] - card_box["width"]) < 4
+    x, y = link_box["x"] + link_box["width"] / 2, link_box["y"] + link_box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 60, y + 30, steps=4)
+    page.mouse.up()
+    page.wait_for_timeout(300)
+    assert len(page.context.pages) == 1
+    assert page.evaluate(view) != view_before
+    with page.context.expect_page() as opened:
+        link.click()
+    assert opened.value.url.endswith("/01-01_core_concepts.html")
+    opened.value.close()
+    assert page.locator(".node-card.is-virtual a.node-open-link").count() == 0
+
+
+def test_viewer_quick_click_elsewhere_reaches_selected_page(viewer_page: Page) -> None:
+    page = viewer_page
+    _ensure_close_lod_on_node(page, "node-01-01-01")
+    page.evaluate("() => window.StudyMap.canvas.setMode('interact')")
+    box = page.locator('.node-card[data-node-id="node-01-01-01"]').bounding_box()
+    assert box is not None
+    button = page.frame_locator('iframe[name="node-01-01-01"]').locator(".accordion-btn").first
+    target = button.bounding_box()
+    assert target is not None
+    page.mouse.click(box["x"] + 20, box["y"] + 20)
+    page.mouse.move(target["x"] + 60, target["y"] + 10, steps=3)
+    page.mouse.down()
+    page.mouse.up()
+    page.wait_for_timeout(100)
+    assert button.get_attribute("aria-expanded") == "true"
+
+
 def test_viewer_tool_options_follow_tool_and_selection(viewer_page: Page) -> None:
     page = viewer_page
 
@@ -1175,8 +1276,8 @@ def test_viewer_page_state_survives_lod_save_and_rebuild(
         assert abs(height - open_height) <= 1
         assert _interact(target, "node-02-01-01").evaluate(read_quiz) == quiz_before
 
-    # Zooming out below the LOD threshold unmounts every page
-    page.evaluate("() => { window.StudyMap.canvas.fitAll(); window.StudyMap.canvas.zoomAt(0.5); }")
+    # Zooming far out unmounts every page
+    page.evaluate("() => { window.StudyMap.canvas.fitAll(); window.StudyMap.canvas.zoomAt(0.2); }")
     page.wait_for_function("() => document.querySelectorAll('iframe.node-frame').length === 0")
     assert_restored(page)
 
@@ -1186,7 +1287,7 @@ def test_viewer_page_state_survives_lod_save_and_rebuild(
     saved_book = copy_built_textbook(built_sample_book, tmp_path / "saved")
     saved_index = saved_book / "index.html"
     saved_index.write_text(page.evaluate("() => window.__saved.html"), encoding="utf-8", newline="\n")
-    assert run_build_cli(saved_book).returncode == 0
+    assert run_build_cli(saved_book, "--allow-missing-parents").returncode == 0
 
     reopened = viewer_context.new_page()
     reopened.goto(saved_index.resolve().as_uri())
@@ -1197,6 +1298,46 @@ def test_viewer_page_state_survives_lod_save_and_rebuild(
     reopened.frame(name="node-02-01-01").locator("#btn-reset-quiz").click()
     reopened.wait_for_timeout(300)
     assert list(reopened.evaluate("() => window.StudyMap.state.pageStates")) == ["node-01-01-01"]
+
+
+def test_viewer_resized_page_looks_right_when_zoomed_out(viewer_page: Page) -> None:
+    page = viewer_page
+    node_id = "node-01-01-01"
+    card = page.locator(f'.node-card[data-node-id="{node_id}"]')
+    zoom_to = """(scale) => {
+        const c = window.StudyMap.canvas;
+        c.zoomAt(scale / window.StudyMap.state.viewport.scale);
+    }"""
+    _interact(page, node_id).locator(".accordion-btn").nth(1).click()
+    page.wait_for_timeout(300)
+
+    # The build-time image shows the closed page, so the resized page itself stays visible
+    page.evaluate(zoom_to, 0.3)
+    page.wait_for_timeout(200)
+    assert card.locator("iframe.node-frame").count() == 1
+    assert page.locator("iframe.node-frame").count() == 1
+
+    # Far away an image is enough, but it must not be stretched over the taller card
+    page.evaluate(zoom_to, 0.1)
+    image = card.locator("img.node-thumb")
+    image.wait_for(state="attached")
+    page.wait_for_function("(img) => img.complete && img.naturalWidth > 0", arg=image.element_handle())
+    assert page.locator("iframe.node-frame").count() == 0
+    fit, top_gap, stretch = image.evaluate(
+        """(img) => {
+            const box = img.getBoundingClientRect();
+            const top = img.parentElement.getBoundingClientRect().top;
+            return [getComputedStyle(img).objectFit, box.top - top,
+                (box.height / box.width) / (img.naturalHeight / img.naturalWidth)];
+        }"""
+    )
+    assert abs(top_gap) < 1 and abs(stretch - 1) < 0.02, (fit, top_gap, stretch)
+
+    # Back at its original size, the image is right again
+    _interact(page, node_id).locator(".accordion-btn").nth(1).click()
+    page.wait_for_timeout(300)
+    page.evaluate(zoom_to, 0.3)
+    page.wait_for_function("() => document.querySelectorAll('iframe.node-frame').length === 0")
 
 
 def test_viewer_page_state_covers_forms_and_custom_state(viewer_context: BrowserContext, tmp_path: Path) -> None:
@@ -1239,6 +1380,33 @@ def test_viewer_page_state_covers_forms_and_custom_state(viewer_context: Browser
         assert _interact(page, "node-01").evaluate(_READ_STATEFUL_PAGE) == expected
         page.close()
         assert run_build_cli(tmp_path).returncode == 0
+
+
+def test_viewer_page_state_works_with_guide_template(viewer_context: BrowserContext, tmp_path: Path) -> None:
+    guide = (REPO_ROOT / "docs" / "TEXTBOOK_GUIDE.md").read_text(encoding="utf-8")
+    template = guide.split("```html\n", 1)[1].split("```", 1)[0]
+    (tmp_path / "01_example.html").write_text(template, encoding="utf-8")
+    assert run_build_cli(tmp_path).returncode == 0
+    page = viewer_context.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto((tmp_path / "index.html").resolve().as_uri())
+    read = """() => [document.querySelector("details").open, document.querySelector("input:checked").value,
+        document.querySelector(".quiz-feedback").textContent.slice(0, 4),
+        getComputedStyle(document.querySelector(".quiz-feedback")).display]"""
+
+    frame = _interact(page, "node-01")
+    frame.locator("summary").click()
+    frame.locator("#quiz-1-a").check()
+    frame.locator(".btn").click()
+    page.wait_for_timeout(300)
+    expected = [True, "a", "\u4e0d\u6b63\u89e3\u3002", "block"]
+    assert frame.evaluate(read) == expected
+
+    page.evaluate("() => { window.StudyMap.canvas.setMode('nav'); window.StudyMap.canvas.zoomAt(0.1); }")
+    page.wait_for_function("() => document.querySelectorAll('iframe.node-frame').length === 0")
+    assert _interact(page, "node-01").evaluate(read) == expected
+    assert errors == []
 
 
 def test_viewer_nested_vh_growth_is_bounded(viewer_context: BrowserContext, tmp_path: Path) -> None:

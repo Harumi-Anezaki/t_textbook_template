@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from conftest import extract_script_json, run_build_cli
+import page_numbers
+
+
+def _write_book(book: Path, names: list[str]) -> Path:
+    book.mkdir()
+    for name in names:
+        links = "".join(f'<a href="./{other}#top">{other}</a>' for other in names)
+        html = f"<!DOCTYPE html><html><head><title>{name}</title></head><body>{links}</body></html>\n"
+        (book / name).write_bytes(html.encode("utf-8"))
+    return book
+
+
+def _read_notes(book: Path) -> dict[str, Any]:
+    return extract_script_json((book / "index.html").read_text(encoding="utf-8"), "annotation-data")
+
+
+def _save_notes(book: Path, items: list[dict[str, Any]], page_states: dict[str, Any]) -> None:
+    data = {"version": 1, "updatedAt": "2026-01-01T00:00:00Z", "items": items, "pageStates": page_states}
+    script = f'<script id="annotation-data" type="application/json">{json.dumps(data)}</script>'
+    (book / "index.html").write_text(f"<!DOCTYPE html><body>{script}</body>", encoding="utf-8")
+
+
+def _sticky(node_id: str, text: str) -> dict[str, Any]:
+    return {"id": text, "type": "sticky", "anchorNodeId": node_id, "dx": 12, "dy": 34, "data": {"text": text}}
+
+
+def _snapshot(book: Path) -> dict[str, bytes]:
+    return {path.name: path.read_bytes() for path in book.iterdir() if path.is_file()}
+
+
+def test_renumber_moves_files_links_and_notes(tmp_path: Path) -> None:
+    book = _write_book(tmp_path / "book", ["01_a.html", "02_b.html", "02-01_\u4f8b.html", "03_c.html"])
+    _save_notes(
+        book,
+        [
+            _sticky("node-02-01", "child"),
+            _sticky("node-01", "stays"),
+            {"id": "f", "type": "frame", "data": {"title": "F", "nodeIds": ["node-02", "node-03"]}},
+            {
+                "id": "c",
+                "type": "connector",
+                "data": {"start": {"kind": "node", "id": "node-03"}, "end": {"kind": "annotation", "id": "node-02"}},
+            },
+        ],
+        {"node-02-01": {"controls": {"details:x:1": True}}},
+    )
+
+    # Swapping chapters needs both rules to act at once
+    proc = run_build_cli(book, "--renumber", "02=03", "--renumber", "03=02")
+    assert proc.returncode == 0, proc.stderr
+    pages = sorted(path.name for path in book.glob("0*.html"))
+    assert pages == ["01_a.html", "02_c.html", "03-01_\u4f8b.html", "03_b.html"]
+    for page in pages:
+        text = (book / page).read_text(encoding="utf-8")
+        assert all(f'href="./{target}#top"' in text for target in pages)
+
+    notes = _read_notes(book)
+    by_id = {item["id"]: item for item in notes["items"]}
+    assert by_id["child"]["anchorNodeId"] == "node-03-01"
+    assert by_id["stays"]["anchorNodeId"] == "node-01"
+    assert by_id["f"]["data"]["nodeIds"] == ["node-03", "node-02"]
+    assert by_id["c"]["data"]["start"]["id"] == "node-02"
+    # The other end is attached to a note whose id only looks like a page
+    assert by_id["c"]["data"]["end"]["id"] == "node-02"
+    assert list(notes["pageStates"]) == ["node-03-01"]
+    # The browser must not offer an autosave that still uses the old numbers
+    assert notes["updatedAt"] > "2026-01-01T00:00:00Z"
+    assert len(list((book / "backups").iterdir())) >= 1
+
+
+def test_renumber_rejects_bad_requests_without_changes(tmp_path: Path) -> None:
+    book = _write_book(tmp_path / "book", ["01_a.html", "02_b.html", "02-01_b.html"])
+    before = _snapshot(book)
+    for rule, message in [
+        ("02=01", "Duplicate numeric prefix"),
+        ("02-01=03-01", "Missing parent pages"),
+        ("05=06", "no page starts with"),
+        ("2=3", "Use OLD=NEW"),
+    ]:
+        proc = run_build_cli(book, "--renumber", rule)
+        assert proc.returncode == 1 and message in proc.stderr
+        assert _snapshot(book) == before
+
+
+def test_renumber_failure_restores_every_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    book = _write_book(tmp_path / "book", ["01_a.html", "02_b.html", "02-01_b.html"])
+    _save_notes(book, [_sticky("node-02", "note")], {})
+    before = _snapshot(book)
+    write_bytes = Path.write_bytes
+
+    def fail_on_index(path: Path, content: bytes) -> int:
+        if path.name == "index.html" and b"node-03" in content:
+            raise PermissionError("locked")
+        return write_bytes(path, content)
+
+    monkeypatch.setattr(Path, "write_bytes", fail_on_index)
+    with pytest.raises(PermissionError):
+        page_numbers.renumber_pages(book, {"02": "03"})
+    assert _snapshot(book) == before
+
+
+def test_backups_keep_notes_and_show_notes_reads_them(tmp_path: Path) -> None:
+    book = _write_book(tmp_path / "book", ["01_a.html"])
+    backups = book / "backups"
+    assert run_build_cli(book).returncode == 0
+    assert run_build_cli(book).returncode == 0
+    assert not backups.exists(), "An index.html without notes needs no backup"
+
+    # Notes are copied once, not on every build
+    _save_notes(book, [_sticky("node-01", "\u4ed8\u7b3a \U0001f4dd"), _sticky("node-07", "lost")], {})
+    original = (book / "index.html").read_bytes()
+    proc = run_build_cli(book)
+    assert "Carried over 2 notes" in proc.stdout and "node-07" in proc.stderr
+    assert [path.read_bytes() for path in backups.iterdir()] == [original]
+    shown = run_build_cli(book, "--show-notes").stdout
+    assert "01_a.html\n  - sticky at (12, 34): \u4ed8\u7b3a \U0001f4dd" in shown
+    assert "node-07 (page not found)" in shown
+
+    # Unreadable notes are reset by the build, so the copy is the only way back
+    broken = '<script id="annotation-data" type="application/json">{broken</script>'
+    (book / "index.html").write_text(broken, encoding="utf-8")
+    for day in range(10, 25):
+        (backups / f"index_202001{day}-000000.html").write_text(str(day), encoding="utf-8")
+    proc = run_build_cli(book)
+    assert proc.returncode == 0 and "Corrupt" in proc.stderr
+    kept = sorted(path.name for path in backups.iterdir())
+    assert len(kept) == 10
+    assert (backups / kept[-1]).read_text(encoding="utf-8") == broken
+    assert (backups / kept[-2]).read_bytes() == original

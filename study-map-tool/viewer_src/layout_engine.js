@@ -11,6 +11,7 @@
   const ORIGIN_Y = 60;
   const CULL_MARGIN = 240;
   const ANCHOR_MARGIN = 40;
+  const THUMB_SIZE_TOLERANCE = 8;
 
   const dom = {
     edgesLayer: null,
@@ -86,6 +87,7 @@
         parentId: src.parentId || null,
         childrenIds: Array.isArray(src.childrenIds) ? src.childrenIds.slice() : [],
         baseWidth: width,
+        baseHeight: height,
         width: width,
         height: height,
         x: 0,
@@ -308,6 +310,29 @@
     });
   }
 
+  function createOpenLink(node) {
+    const doc = global.document;
+    const link = doc.createElement("a");
+    link.className = "node-open-link";
+    link.href = encodeRelativePath(node.file);
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.title = "新しいタブで開く";
+    link.setAttribute("aria-label", node.title + " を新しいタブで開く");
+    link.draggable = false;
+    // Focusing an off-screen link by Tab would scroll the canvas out of place
+    link.tabIndex = -1;
+
+    const icon = doc.createElementNS(SVG_NS, "svg");
+    icon.setAttribute("viewBox", "0 0 20 20");
+    icon.setAttribute("aria-hidden", "true");
+    const path = doc.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", "M11 4h5v5M16 4l-7 7M13 11.5V16H4V7h4.5");
+    icon.appendChild(path);
+    link.appendChild(icon);
+    return link;
+  }
+
   function createNodeCard(node) {
     const doc = global.document;
     const card = doc.createElement("div");
@@ -350,16 +375,7 @@
     const contentBox = doc.createElement("div");
     contentBox.className = "node-content-box";
     card.appendChild(contentBox);
-
-    card.addEventListener("dblclick", function (e) {
-      const mode = StudyMap.state.mode;
-      if (mode !== "nav" && mode !== "interact") return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (StudyMap.canvas && typeof StudyMap.canvas.setMode === "function") {
-        StudyMap.canvas.setMode("interact", node.id);
-      }
-    });
+    card.appendChild(createOpenLink(node));
 
     return {
       card: card,
@@ -414,6 +430,14 @@
     entry.mediaKind = kind;
   }
 
+  // The thumbnail shows the page as built; after a resize only the page itself looks right
+  function isResizedSinceBuild(node) {
+    return (
+      Math.abs(node.height - node.baseHeight) > THUMB_SIZE_TOLERANCE ||
+      Math.abs(node.width - node.baseWidth) > THUMB_SIZE_TOLERANCE
+    );
+  }
+
   function renderTreeNodes() {
     if (!dom.nodesLayer) return;
     renderTreeEdges();
@@ -424,7 +448,7 @@
       StudyMap.canvas && typeof StudyMap.canvas.getVisibleWorldRect === "function"
         ? StudyMap.canvas.getVisibleWorldRect(CULL_MARGIN)
         : { x: -10000, y: -10000, width: 20000, height: 20000 };
-    const isCloseLod = state.viewport.scale >= state.viewport.lodThreshold;
+    const scale = state.viewport.scale;
 
     // Remove cards for deleted nodes if any
     cardById.forEach(function (entry, id) {
@@ -474,7 +498,10 @@
       }
 
       card.classList.remove("is-culled");
-      if (isCloseLod) {
+      const threshold = isResizedSinceBuild(node)
+        ? state.viewport.resizedLodThreshold
+        : state.viewport.lodThreshold;
+      if (scale >= threshold) {
         setCardMedia(entry, node, "iframe");
       } else {
         setCardMedia(entry, node, node.thumbnail ? "thumb" : "culled");

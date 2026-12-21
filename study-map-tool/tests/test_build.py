@@ -12,6 +12,7 @@ from conftest import (
     RESIZE_NOTIFIER_JS,
     copy_clean_textbook,
     extract_script_json,
+    remove_parent_page,
     run_build_cli,
 )
 
@@ -58,13 +59,41 @@ def test_build_cli_error_cases(tmp_path: Path, run_build: Callable) -> None:
     assert proc_dup.stderr.strip() != ""
 
 
+def test_build_requires_every_parent_page(fresh_sample_book: Path, tmp_path: Path, run_build: Callable) -> None:
+    # Missing at the top, in the middle, and twice in one branch
+    book = tmp_path / "gaps"
+    book.mkdir()
+    for name in ("01_top.html", "01-01-01_deep.html", "02-01_child.html", "03-01-01_deep.html"):
+        _write_html(book / name, "<p>page</p>", title=name)
+    before = {path.name: path.read_bytes() for path in book.iterdir()}
+
+    proc = run_build(book)
+    assert proc.returncode == 1
+    listed = re.findall(r"^  (\S+)_<name>\.html \(parent of (\S+)\)$", proc.stderr, re.MULTILINE)
+    assert listed == [
+        ("01-01", "01-01-01_deep.html"),
+        ("02", "02-01_child.html"),
+        ("03", "03-01-01_deep.html"),
+        ("03-01", "03-01-01_deep.html"),
+    ]
+    # A failed build leaves the folder untouched
+    assert {path.name: path.read_bytes() for path in book.iterdir()} == before
+
+    # The sample is a model for real textbooks, so it must be complete
+    assert run_build(fresh_sample_book).returncode == 0
+    html = (fresh_sample_book / "index.html").read_text(encoding="utf-8")
+    nodes = extract_script_json(html, "tree-data")["nodes"]
+    assert len(nodes) == 6 and not any(node["isVirtual"] for node in nodes.values())
+
+
 def test_build_tree_virtual_parent_and_numeric_sorting(
     fresh_sample_book: Path,
     tmp_path: Path,
     run_build: Callable,
 ) -> None:
-    # Build isolated copy of 5-file sample-textbook -> 6 nodes (synthesizing node-02)
-    proc = run_build(fresh_sample_book)
+    # Build the sample without its 02 page -> 6 nodes (synthesizing node-02)
+    remove_parent_page(fresh_sample_book)
+    proc = run_build(fresh_sample_book, "--allow-missing-parents")
     assert proc.returncode == 0, f"STDERR:\n{proc.stderr}"
 
     index_path = fresh_sample_book / "index.html"
@@ -132,7 +161,7 @@ def test_build_tree_virtual_parent_and_numeric_sorting(
     _write_html(sort_dir / "01-10_branch_ten.html", "<p>Ten</p>", title="Branch Ten")
     _write_html(sort_dir / "01-02_branch_two.html", "<p>Two</p>")  # no <title> -> fallback
 
-    proc_sort = run_build(sort_dir)
+    proc_sort = run_build(sort_dir, "--allow-missing-parents")
     assert proc_sort.returncode == 0, f"STDERR:\n{proc_sort.stderr}"
     sorted_tree = extract_script_json((sort_dir / "index.html").read_text(encoding="utf-8"), "tree-data")
 

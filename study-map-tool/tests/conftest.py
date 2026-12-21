@@ -18,6 +18,9 @@ DEFAULT_COMMON_CSS = STUDY_MAP_TOOL_DIR / "default_common.css"
 RESIZE_NOTIFIER_JS = STUDY_MAP_TOOL_DIR / "resize_notifier.js"
 SAMPLE_TEXTBOOK_DIR = REPO_ROOT / "sample-textbook"
 
+# Lets tests reach failure paths that the CLI cannot trigger
+sys.path.insert(0, str(STUDY_MAP_TOOL_DIR))
+
 RESIZE_SCRIPT_TAG_RE = re.compile(
     r'\s*<script\b[^>]*\bsrc\s*=\s*["\'](?:\./)?assets/resize_notifier\.js["\'][^>]*>\s*</script>',
     re.IGNORECASE,
@@ -39,6 +42,12 @@ def copy_clean_textbook(src_dir: Path, dst_dir: Path, *, strip_notifier: bool = 
             text = RESIZE_SCRIPT_TAG_RE.sub("", text)
         (dst_dir / item.name).write_text(text, encoding="utf-8", newline="\n")
     return dst_dir
+
+
+def remove_parent_page(book: Path) -> Path:
+    """Drop the 02 page so that builds need --allow-missing-parents and get a virtual node-02."""
+    (book / "02_practice.html").unlink()
+    return book
 
 
 def copy_built_textbook(src_dir: Path, dst_dir: Path) -> Path:
@@ -103,10 +112,10 @@ def fresh_sample_book(tmp_path: Path) -> Path:
 
 @pytest.fixture(scope="session")
 def built_sample_book(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Session-built isolated copy of sample-textbook for viewer tests."""
+    """Session-built isolated copy of sample-textbook, with a virtual node-02, for viewer tests."""
     dest = tmp_path_factory.mktemp("built_sample_book")
-    copy_clean_textbook(SAMPLE_TEXTBOOK_DIR, dest)
-    proc = run_build_cli(dest)
+    remove_parent_page(copy_clean_textbook(SAMPLE_TEXTBOOK_DIR, dest))
+    proc = run_build_cli(dest, "--allow-missing-parents")
     assert proc.returncode == 0, f"build.py failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     return dest
 

@@ -14,6 +14,7 @@
   --accent-soft: #dbeafe;
   --accent-contrast: #ffffff;
   --danger: #dc2626;
+  --danger-soft: #fee2e2;
   --warning-bg: #fef3c7;
   --warning-border: #f59e0b;
   --shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.08);
@@ -225,6 +226,44 @@ html, body {
   text-overflow: ellipsis;
 }
 
+/* Leave room for the link at the right end of the same row */
+.node-card:not(.is-virtual) .node-card-header {
+  max-width: calc(100% - 36px);
+}
+
+.node-open-link {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  display: flex;
+  padding: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-secondary);
+}
+
+.node-open-link:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.node-open-link svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Clicks belong to the annotation tools in this mode */
+#app[data-mode="annotate"] .node-open-link {
+  visibility: hidden;
+}
+
 .node-card.is-interacting .node-card-header {
   background: var(--accent);
   border-color: var(--accent);
@@ -280,12 +319,14 @@ iframe.node-frame {
   pointer-events: auto;
 }
 
+#app.is-counting-clicks iframe.node-frame {
+  pointer-events: none !important;
+}
+
 img.node-thumb {
   display: block;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: top left;
+  height: auto;
   pointer-events: none;
   user-select: none;
 }
@@ -1017,25 +1058,81 @@ img.node-thumb {
   resize: vertical;
 }
 
-.comment-popup-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
+#comment-popup input[type="text"]:focus,
+#comment-popup textarea:focus {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent-soft);
 }
 
-.comment-popup-actions button {
-  padding: 4px 10px;
-  border: 1px solid var(--border-subtle);
+.comment-popup-header,
+.comment-popup-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.comment-popup-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
   border-radius: var(--radius-sm);
-  background: var(--bg-surface-muted);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
   font-size: 12px;
   cursor: pointer;
 }
 
-.comment-popup-actions button.is-primary {
+.comment-popup-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.comment-popup-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.comment-popup-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.comment-popup-close {
+  height: 26px;
+  padding: 0 5px;
+}
+
+.comment-popup-resolve:not(.is-resolved) {
   background: var(--accent);
-  border-color: var(--accent);
-  color: #ffffff;
+  color: var(--accent-contrast);
+  font-weight: 600;
+}
+
+.comment-popup-resolve:not(.is-resolved):hover {
+  filter: brightness(0.92);
+}
+
+.comment-popup-resolve.is-resolved {
+  background: var(--bg-hover);
+}
+
+.comment-popup-delete:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.comment-popup-btn:disabled {
+  opacity: 0.4;
+  pointer-events: none;
 }
 
 #autosave-banner {

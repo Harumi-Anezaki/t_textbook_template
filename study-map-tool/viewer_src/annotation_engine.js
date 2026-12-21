@@ -1820,6 +1820,29 @@
 
   var commitOpenComment = null;
 
+  var POPUP_ICONS = {
+    close: "M5 5l10 10M15 5L5 15",
+    check: "M4 10.5l4 4 8-9",
+    undo: "M7 4L3.5 7.5 7 11M4 7.5h7.5a4.5 4.5 0 0 1 0 9H7",
+    trash: "M3.5 5.5h13M8 5.5V3.5h4v2M5 5.5l.8 11h8.4l.8-11M8.5 8.5v5M11.5 8.5v5"
+  };
+
+  function setPopupButtonContent(button, iconName, label) {
+    var icon = createSvgEl("svg", { viewBox: "0 0 20 20", "aria-hidden": "true" });
+    icon.appendChild(createSvgEl("path", { d: POPUP_ICONS[iconName] }));
+    button.replaceChildren(icon);
+    if (label) {
+      var text = document.createElement("span");
+      text.textContent = label;
+      button.appendChild(text);
+    }
+  }
+
+  function updateResolveButton(button, isResolved) {
+    setPopupButtonContent(button, isResolved ? "undo" : "check", isResolved ? "未解決に戻す" : "解決済みにする");
+    button.classList.toggle("is-resolved", isResolved);
+  }
+
   function openCommentPopup(id) {
     var popup = document.getElementById("comment-popup");
     var item = findItemById(id);
@@ -1833,11 +1856,13 @@
     var header = document.createElement("div");
     header.className = "comment-popup-header";
     var heading = document.createElement("strong");
-    heading.textContent = "コメント詳細";
+    heading.textContent = "コメント";
     var closeBtn = document.createElement("button");
     closeBtn.type = "button";
-    closeBtn.className = "comment-popup-close";
-    closeBtn.textContent = "✕";
+    closeBtn.className = "comment-popup-btn comment-popup-close";
+    closeBtn.title = "閉じる";
+    closeBtn.setAttribute("aria-label", "閉じる");
+    setPopupButtonContent(closeBtn, "close");
     closeBtn.addEventListener("click", closeCommentPopup);
     header.appendChild(heading);
     header.appendChild(closeBtn);
@@ -1881,8 +1906,8 @@
 
     var resolveBtn = document.createElement("button");
     resolveBtn.type = "button";
-    resolveBtn.className = "comment-popup-resolve";
-    resolveBtn.textContent = item.data.resolved ? "未解決に戻す" : "解決済みにする";
+    resolveBtn.className = "comment-popup-btn comment-popup-resolve";
+    updateResolveButton(resolveBtn, item.data.resolved);
     resolveBtn.disabled = item.locked;
     resolveBtn.addEventListener("click", function () {
       var target = findItemById(item.id);
@@ -1890,14 +1915,14 @@
       var beforeJson = snapshotItemsJson();
       target.data.resolved = !target.data.resolved;
       commitHistory(beforeJson);
-      resolveBtn.textContent = target.data.resolved ? "未解決に戻す" : "解決済みにする";
+      updateResolveButton(resolveBtn, target.data.resolved);
       renderAnnotations();
     });
 
     var delBtn = document.createElement("button");
     delBtn.type = "button";
-    delBtn.className = "comment-popup-delete";
-    delBtn.textContent = "削除";
+    delBtn.className = "comment-popup-btn comment-popup-delete";
+    setPopupButtonContent(delBtn, "trash", "削除");
     delBtn.disabled = item.locked;
     delBtn.addEventListener("click", function () {
       commitFields();

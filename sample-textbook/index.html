@@ -21,6 +21,7 @@
   --accent-soft: #dbeafe;
   --accent-contrast: #ffffff;
   --danger: #dc2626;
+  --danger-soft: #fee2e2;
   --warning-bg: #fef3c7;
   --warning-border: #f59e0b;
   --shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.08);
@@ -232,6 +233,44 @@ html, body {
   text-overflow: ellipsis;
 }
 
+/* Leave room for the link at the right end of the same row */
+.node-card:not(.is-virtual) .node-card-header {
+  max-width: calc(100% - 36px);
+}
+
+.node-open-link {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  display: flex;
+  padding: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-secondary);
+}
+
+.node-open-link:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.node-open-link svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Clicks belong to the annotation tools in this mode */
+#app[data-mode="annotate"] .node-open-link {
+  visibility: hidden;
+}
+
 .node-card.is-interacting .node-card-header {
   background: var(--accent);
   border-color: var(--accent);
@@ -287,12 +326,14 @@ iframe.node-frame {
   pointer-events: auto;
 }
 
+#app.is-counting-clicks iframe.node-frame {
+  pointer-events: none !important;
+}
+
 img.node-thumb {
   display: block;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: top left;
+  height: auto;
   pointer-events: none;
   user-select: none;
 }
@@ -1024,25 +1065,81 @@ img.node-thumb {
   resize: vertical;
 }
 
-.comment-popup-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
+#comment-popup input[type="text"]:focus,
+#comment-popup textarea:focus {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent-soft);
 }
 
-.comment-popup-actions button {
-  padding: 4px 10px;
-  border: 1px solid var(--border-subtle);
+.comment-popup-header,
+.comment-popup-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.comment-popup-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
   border-radius: var(--radius-sm);
-  background: var(--bg-surface-muted);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
   font-size: 12px;
   cursor: pointer;
 }
 
-.comment-popup-actions button.is-primary {
+.comment-popup-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.comment-popup-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.comment-popup-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.comment-popup-close {
+  height: 26px;
+  padding: 0 5px;
+}
+
+.comment-popup-resolve:not(.is-resolved) {
   background: var(--accent);
-  border-color: var(--accent);
-  color: #ffffff;
+  color: var(--accent-contrast);
+  font-weight: 600;
+}
+
+.comment-popup-resolve:not(.is-resolved):hover {
+  filter: brightness(0.92);
+}
+
+.comment-popup-resolve.is-resolved {
+  background: var(--bg-hover);
+}
+
+.comment-popup-delete:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.comment-popup-btn:disabled {
+  opacity: 0.4;
+  pointer-events: none;
 }
 
 #autosave-banner {
@@ -1295,7 +1392,7 @@ img.node-thumb {
       </div>
     </div>
 
-    <div id="comment-popup" class="is-hidden" role="dialog" aria-label="Comment details"></div>
+    <div id="comment-popup" class="is-hidden" role="dialog" aria-label="コメント"></div>
 
     <div id="autosave-banner" class="is-hidden" role="status">
       <span id="autosave-message">ブラウザに自動保存された最新の書き込み・教材の操作状態があります。</span>
@@ -1309,7 +1406,7 @@ img.node-thumb {
   </div>
 
   <script id="tree-data" type="application/json">
-{"version": 1, "generatedAt": "2026-12-21T03:39:12Z", "rootIds": ["node-01", "node-02"], "nodes": {"node-01": {"id": "node-01", "path": "01", "segments": [1], "title": "01. コース概要と学習マップ | Course Overview", "file": "./01_overview.html", "thumbnail": "./thumbnails/node-01.webp", "isVirtual": false, "depth": 0, "parentId": null, "childrenIds": ["node-01-01"], "width": 960, "height": 640}, "node-01-01": {"id": "node-01-01", "path": "01-01", "segments": [1, 1], "title": "01-01. 計算量と基本データ構造 | Core Concepts", "file": "./01-01_core_concepts.html", "thumbnail": "./thumbnails/node-01-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-01", "childrenIds": ["node-01-01-01"], "width": 960, "height": 745}, "node-01-01-01": {"id": "node-01-01-01", "path": "01-01-01", "segments": [1, 1, 1], "title": "01-01-01. 探索・ソート詳細解説（アコーディオン） | Interactive Accordion", "file": "./01-01-01_interactive_accordion.html", "thumbnail": "./thumbnails/node-01-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-01-01", "childrenIds": [], "width": 960, "height": 342}, "node-02": {"id": "node-02", "path": "02", "segments": [2], "title": "Section 02", "file": null, "thumbnail": null, "isVirtual": true, "depth": 0, "parentId": null, "childrenIds": ["node-02-01"], "width": 280, "height": 84}, "node-02-01": {"id": "node-02-01", "path": "02-01", "segments": [2, 1], "title": "02-01. 実践演習課題 | Practical Exercises", "file": "./02-01_exercises.html", "thumbnail": "./thumbnails/node-02-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-02", "childrenIds": ["node-02-01-01"], "width": 960, "height": 612}, "node-02-01-01": {"id": "node-02-01-01", "path": "02-01-01", "segments": [2, 1, 1], "title": "02-01-01. 理解度確認クイズ | Self-Check Quiz", "file": "./02-01-01_quiz.html", "thumbnail": "./thumbnails/node-02-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-02-01", "childrenIds": [], "width": 960, "height": 1044}}}
+{"version": 1, "generatedAt": "2026-12-21T04:27:08Z", "rootIds": ["node-01", "node-02"], "nodes": {"node-01": {"id": "node-01", "path": "01", "segments": [1], "title": "01. コース概要と学習マップ | Course Overview", "file": "./01_overview.html", "thumbnail": "./thumbnails/node-01.webp", "isVirtual": false, "depth": 0, "parentId": null, "childrenIds": ["node-01-01"], "width": 960, "height": 640}, "node-01-01": {"id": "node-01-01", "path": "01-01", "segments": [1, 1], "title": "01-01. 計算量と基本データ構造 | Core Concepts", "file": "./01-01_core_concepts.html", "thumbnail": "./thumbnails/node-01-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-01", "childrenIds": ["node-01-01-01"], "width": 960, "height": 745}, "node-01-01-01": {"id": "node-01-01-01", "path": "01-01-01", "segments": [1, 1, 1], "title": "01-01-01. 探索・ソート詳細解説（アコーディオン） | Interactive Accordion", "file": "./01-01-01_interactive_accordion.html", "thumbnail": "./thumbnails/node-01-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-01-01", "childrenIds": [], "width": 960, "height": 342}, "node-02": {"id": "node-02", "path": "02", "segments": [2], "title": "02. 実践演習とクイズ | Practice and Quiz", "file": "./02_practice.html", "thumbnail": "./thumbnails/node-02.webp", "isVirtual": false, "depth": 0, "parentId": null, "childrenIds": ["node-02-01"], "width": 960, "height": 423}, "node-02-01": {"id": "node-02-01", "path": "02-01", "segments": [2, 1], "title": "02-01. 実践演習課題 | Practical Exercises", "file": "./02-01_exercises.html", "thumbnail": "./thumbnails/node-02-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-02", "childrenIds": ["node-02-01-01"], "width": 960, "height": 612}, "node-02-01-01": {"id": "node-02-01-01", "path": "02-01-01", "segments": [2, 1, 1], "title": "02-01-01. 理解度確認クイズ | Self-Check Quiz", "file": "./02-01-01_quiz.html", "thumbnail": "./thumbnails/node-02-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-02-01", "childrenIds": [], "width": 960, "height": 1044}}}
 </script>
   <script id="annotation-data" type="application/json">
 {"version": 1, "updatedAt": "2026-12-20T11:54:58Z", "items": [], "pageStates": {}}
@@ -1379,9 +1476,10 @@ img.node-thumb {
       panX: 80,
       panY: 80,
       scale: 0.75,
-      minScale: 0.1,
+      minScale: 0.01,
       maxScale: 3.0,
-      lodThreshold: 0.45
+      lodThreshold: 0.45,
+      resizedLodThreshold: 0.15
     },
     tree: {
       rootIds: [],
@@ -1422,6 +1520,9 @@ img.node-thumb {
   const PINCH_ZOOM_RATE = 0.004;
   const PINCH_MAX_DELTA = 50;
 
+  const MULTI_CLICK_MS = 500;
+  const MULTI_CLICK_DISTANCE = 10;
+
   // === Internal Canvas State & DOM Cache ===
   const dom = {};
   const interaction = {
@@ -1436,7 +1537,9 @@ img.node-thumb {
     panStartY: 0,
     minimapDragging: false,
     minimapMapping: null,
-    lastPointerDragged: false
+    lastPointerDragged: false,
+    pageClicks: null,
+    pageClickTimer: null
   };
 
   function clamp(value, min, max) {
@@ -1920,6 +2023,77 @@ img.node-thumb {
     });
   }
 
+  // === Repeated Clicks on a Textbook Page ===
+  // Two clicks start interacting, three open the page in a new tab. The iframe stays out of
+  // reach until the sequence ends; otherwise it would swallow the remaining clicks.
+  function endPageClicks() {
+    clearTimeout(interaction.pageClickTimer);
+    interaction.pageClicks = null;
+    if (dom.app) dom.app.classList.remove("is-counting-clicks");
+  }
+
+  function isNearPageClicks(e) {
+    const clicks = interaction.pageClicks;
+    return Boolean(clicks) && Math.hypot(e.clientX - clicks.x, e.clientY - clicks.y) <= MULTI_CLICK_DISTANCE;
+  }
+
+  function countPageClick(e) {
+    let clicks = isNearPageClicks(e) ? interaction.pageClicks : null;
+    if (!clicks) {
+      const card = e.target.closest(".node-card[data-node-id]");
+      const node = card && state.tree.nodes[card.getAttribute("data-node-id")];
+      if (!node || node.isVirtual) return null;
+      clicks = {
+        nodeId: node.id,
+        count: 0,
+        x: e.clientX,
+        y: e.clientY,
+        startMode: state.mode,
+        startViewport: Object.assign({}, state.viewport)
+      };
+    }
+    endPageClicks();
+    clicks.count += 1;
+    interaction.pageClicks = clicks;
+    interaction.pageClickTimer = setTimeout(endPageClicks, MULTI_CLICK_MS);
+    if (dom.app) dom.app.classList.add("is-counting-clicks");
+    return clicks;
+  }
+
+  function openPageInNewTab(nodeId) {
+    const link = dom.treeNodesLayer.querySelector('.node-card[data-node-id="' + nodeId + '"] .node-open-link');
+    if (link) link.click();
+  }
+
+  function handlePageClick(e) {
+    if (e.target.closest(".node-open-link")) {
+      // Only a mouse click can end a drag; detail is 0 for keyboard and scripted clicks
+      if (e.detail > 0 && interaction.lastPointerDragged) e.preventDefault();
+      return;
+    }
+    if (state.mode === "annotate" || interaction.lastPointerDragged) {
+      endPageClicks();
+      return;
+    }
+    const clicks = countPageClick(e);
+    if (!clicks) return;
+    if (clicks.count === 3) {
+      endPageClicks();
+      openPageInNewTab(clicks.nodeId);
+      // The second click may have changed the mode and zoomed in
+      if (clicks.startMode === "nav") {
+        Object.assign(state.viewport, clicks.startViewport);
+        setMode("nav");
+        renderViewport();
+      }
+      return;
+    }
+    const isSelected = state.mode === "interact" && state.activeInteractNodeId === clicks.nodeId;
+    if (!isSelected && (clicks.count === 2 || state.mode === "interact")) {
+      setMode("interact", clicks.nodeId);
+    }
+  }
+
   function activateTool(tool) {
     state.tool = tool;
     if (state.mode !== "annotate") {
@@ -2161,9 +2335,11 @@ img.node-thumb {
         },
         { passive: false }
       );
+      dom.viewport.addEventListener("click", handlePageClick);
     }
 
     global.addEventListener("pointermove", function (e) {
+      if (interaction.pageClicks && !isNearPageClicks(e)) endPageClicks();
       if (interaction.minimapDragging) {
         navigateMinimapTo(e.clientX, e.clientY);
         return;
@@ -2205,17 +2381,6 @@ img.node-thumb {
         e.preventDefault();
         interaction.minimapDragging = true;
         navigateMinimapTo(e.clientX, e.clientY);
-      });
-    }
-
-    if (dom.treeNodesLayer) {
-      dom.treeNodesLayer.addEventListener("click", function (e) {
-        if (state.mode !== "interact" || interaction.lastPointerDragged) return;
-        const card = e.target && e.target.closest ? e.target.closest(".node-card[data-node-id]") : null;
-        const nid = card ? card.getAttribute("data-node-id") : null;
-        if (nid && nid !== state.activeInteractNodeId && resolveInteractNodeId(nid)) {
-          setMode("interact", nid);
-        }
       });
     }
 
@@ -2405,6 +2570,7 @@ img.node-thumb {
   const ORIGIN_Y = 60;
   const CULL_MARGIN = 240;
   const ANCHOR_MARGIN = 40;
+  const THUMB_SIZE_TOLERANCE = 8;
 
   const dom = {
     edgesLayer: null,
@@ -2480,6 +2646,7 @@ img.node-thumb {
         parentId: src.parentId || null,
         childrenIds: Array.isArray(src.childrenIds) ? src.childrenIds.slice() : [],
         baseWidth: width,
+        baseHeight: height,
         width: width,
         height: height,
         x: 0,
@@ -2702,6 +2869,29 @@ img.node-thumb {
     });
   }
 
+  function createOpenLink(node) {
+    const doc = global.document;
+    const link = doc.createElement("a");
+    link.className = "node-open-link";
+    link.href = encodeRelativePath(node.file);
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.title = "新しいタブで開く";
+    link.setAttribute("aria-label", node.title + " を新しいタブで開く");
+    link.draggable = false;
+    // Focusing an off-screen link by Tab would scroll the canvas out of place
+    link.tabIndex = -1;
+
+    const icon = doc.createElementNS(SVG_NS, "svg");
+    icon.setAttribute("viewBox", "0 0 20 20");
+    icon.setAttribute("aria-hidden", "true");
+    const path = doc.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", "M11 4h5v5M16 4l-7 7M13 11.5V16H4V7h4.5");
+    icon.appendChild(path);
+    link.appendChild(icon);
+    return link;
+  }
+
   function createNodeCard(node) {
     const doc = global.document;
     const card = doc.createElement("div");
@@ -2744,16 +2934,7 @@ img.node-thumb {
     const contentBox = doc.createElement("div");
     contentBox.className = "node-content-box";
     card.appendChild(contentBox);
-
-    card.addEventListener("dblclick", function (e) {
-      const mode = StudyMap.state.mode;
-      if (mode !== "nav" && mode !== "interact") return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (StudyMap.canvas && typeof StudyMap.canvas.setMode === "function") {
-        StudyMap.canvas.setMode("interact", node.id);
-      }
-    });
+    card.appendChild(createOpenLink(node));
 
     return {
       card: card,
@@ -2808,6 +2989,14 @@ img.node-thumb {
     entry.mediaKind = kind;
   }
 
+  // The thumbnail shows the page as built; after a resize only the page itself looks right
+  function isResizedSinceBuild(node) {
+    return (
+      Math.abs(node.height - node.baseHeight) > THUMB_SIZE_TOLERANCE ||
+      Math.abs(node.width - node.baseWidth) > THUMB_SIZE_TOLERANCE
+    );
+  }
+
   function renderTreeNodes() {
     if (!dom.nodesLayer) return;
     renderTreeEdges();
@@ -2818,7 +3007,7 @@ img.node-thumb {
       StudyMap.canvas && typeof StudyMap.canvas.getVisibleWorldRect === "function"
         ? StudyMap.canvas.getVisibleWorldRect(CULL_MARGIN)
         : { x: -10000, y: -10000, width: 20000, height: 20000 };
-    const isCloseLod = state.viewport.scale >= state.viewport.lodThreshold;
+    const scale = state.viewport.scale;
 
     // Remove cards for deleted nodes if any
     cardById.forEach(function (entry, id) {
@@ -2868,7 +3057,10 @@ img.node-thumb {
       }
 
       card.classList.remove("is-culled");
-      if (isCloseLod) {
+      const threshold = isResizedSinceBuild(node)
+        ? state.viewport.resizedLodThreshold
+        : state.viewport.lodThreshold;
+      if (scale >= threshold) {
         setCardMedia(entry, node, "iframe");
       } else {
         setCardMedia(entry, node, node.thumbnail ? "thumb" : "culled");
@@ -4796,6 +4988,29 @@ img.node-thumb {
 
   var commitOpenComment = null;
 
+  var POPUP_ICONS = {
+    close: "M5 5l10 10M15 5L5 15",
+    check: "M4 10.5l4 4 8-9",
+    undo: "M7 4L3.5 7.5 7 11M4 7.5h7.5a4.5 4.5 0 0 1 0 9H7",
+    trash: "M3.5 5.5h13M8 5.5V3.5h4v2M5 5.5l.8 11h8.4l.8-11M8.5 8.5v5M11.5 8.5v5"
+  };
+
+  function setPopupButtonContent(button, iconName, label) {
+    var icon = createSvgEl("svg", { viewBox: "0 0 20 20", "aria-hidden": "true" });
+    icon.appendChild(createSvgEl("path", { d: POPUP_ICONS[iconName] }));
+    button.replaceChildren(icon);
+    if (label) {
+      var text = document.createElement("span");
+      text.textContent = label;
+      button.appendChild(text);
+    }
+  }
+
+  function updateResolveButton(button, isResolved) {
+    setPopupButtonContent(button, isResolved ? "undo" : "check", isResolved ? "未解決に戻す" : "解決済みにする");
+    button.classList.toggle("is-resolved", isResolved);
+  }
+
   function openCommentPopup(id) {
     var popup = document.getElementById("comment-popup");
     var item = findItemById(id);
@@ -4809,11 +5024,13 @@ img.node-thumb {
     var header = document.createElement("div");
     header.className = "comment-popup-header";
     var heading = document.createElement("strong");
-    heading.textContent = "コメント詳細";
+    heading.textContent = "コメント";
     var closeBtn = document.createElement("button");
     closeBtn.type = "button";
-    closeBtn.className = "comment-popup-close";
-    closeBtn.textContent = "✕";
+    closeBtn.className = "comment-popup-btn comment-popup-close";
+    closeBtn.title = "閉じる";
+    closeBtn.setAttribute("aria-label", "閉じる");
+    setPopupButtonContent(closeBtn, "close");
     closeBtn.addEventListener("click", closeCommentPopup);
     header.appendChild(heading);
     header.appendChild(closeBtn);
@@ -4857,8 +5074,8 @@ img.node-thumb {
 
     var resolveBtn = document.createElement("button");
     resolveBtn.type = "button";
-    resolveBtn.className = "comment-popup-resolve";
-    resolveBtn.textContent = item.data.resolved ? "未解決に戻す" : "解決済みにする";
+    resolveBtn.className = "comment-popup-btn comment-popup-resolve";
+    updateResolveButton(resolveBtn, item.data.resolved);
     resolveBtn.disabled = item.locked;
     resolveBtn.addEventListener("click", function () {
       var target = findItemById(item.id);
@@ -4866,14 +5083,14 @@ img.node-thumb {
       var beforeJson = snapshotItemsJson();
       target.data.resolved = !target.data.resolved;
       commitHistory(beforeJson);
-      resolveBtn.textContent = target.data.resolved ? "未解決に戻す" : "解決済みにする";
+      updateResolveButton(resolveBtn, target.data.resolved);
       renderAnnotations();
     });
 
     var delBtn = document.createElement("button");
     delBtn.type = "button";
-    delBtn.className = "comment-popup-delete";
-    delBtn.textContent = "削除";
+    delBtn.className = "comment-popup-btn comment-popup-delete";
+    setPopupButtonContent(delBtn, "trash", "削除");
     delBtn.disabled = item.locked;
     delBtn.addEventListener("click", function () {
       commitFields();

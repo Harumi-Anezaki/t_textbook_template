@@ -10,7 +10,6 @@ Playwright (incrementally cached via .build_cache.json), inherits existing
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import hashlib
 import html as html_lib
 import io
@@ -21,17 +20,29 @@ import shutil
 import sys
 from typing import Any
 
-FILENAME_RE = re.compile(r"^(\d{2}(?:-\d{2})*)_(.+)\.html$")
+from annotation_data import (
+    back_up_index,
+    describe_all_notes,
+    extract_existing_annotations,
+    find_lost_page_ids,
+    safe_script_json,
+    utc_now_iso,
+)
+from page_numbers import (
+    FILENAME_RE,
+    check_duplicates,
+    check_parents,
+    list_pages,
+    parse_renumber_rules,
+    renumber_pages,
+)
+
 TITLE_RE = re.compile(r"<title\b[^>]*>([\s\S]*?)</title>", re.IGNORECASE)
 NOTIFIER_SCRIPT_RE = re.compile(
     r'<script\b[^>]*\bsrc\s*=\s*["\'](?:\./)?assets/resize_notifier\.js["\'][^>]*>\s*</script>',
     re.IGNORECASE,
 )
 BODY_CLOSE_RE = re.compile(r"</body>", re.IGNORECASE)
-ANNOTATION_DATA_RE = re.compile(
-    r'<script\b[^>]*\bid\s*=\s*["\']annotation-data["\'][^>]*>([\s\S]*?)</script>',
-    re.IGNORECASE,
-)
 
 PROBE_WIDTH = 960
 PROBE_HEIGHT = 100
@@ -45,21 +56,12 @@ DEFAULT_COMMON_CSS = TOOL_DIR / "default_common.css"
 RESIZE_NOTIFIER_JS = TOOL_DIR / "resize_notifier.js"
 
 
-def utc_now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
 def sha256_file(path: Path) -> str:
     return sha256_bytes(path.read_bytes())
-
-
-def safe_script_json(obj: Any) -> str:
-    # "<!--" followed by "<script" would keep the closing script tag from being recognized
-    return json.dumps(obj, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "\\u003c!--")
 
 
 def extract_title(html_text: str, slug: str) -> str:
@@ -92,45 +94,29 @@ def inject_resize_notifier(html_text: str) -> tuple[str, bool]:
     return f"{html_text}{separator}{tag}\n", True
 
 
-def scan_and_build_tree(target_dir: Path) -> tuple[dict[str, dict[str, Any]], list[str]]:
+def scan_and_build_tree(
+    target_dir: Path, allow_missing_parents: bool = False
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    pages = list_pages(target_dir)
+    if not pages:
+        raise ValueError(f"No matching textbook HTML files (NN_title.html) found in: {target_dir}")
+    check_duplicates(pages)
+    if not allow_missing_parents:
+        check_parents(pages, target_dir)
+
     real_records: list[dict[str, Any]] = []
-    seen_ids: dict[str, str] = {}
-
-    for entry in sorted(target_dir.iterdir(), key=lambda p: p.name):
-        if not entry.is_file():
-            continue
-        if entry.name.lower() == "index.html":
-            continue
-        match = FILENAME_RE.match(entry.name)
-        if not match:
-            continue
-
-        path_str = match.group(1)
-        slug = match.group(2)
-        node_id = f"node-{path_str}"
-        if node_id in seen_ids:
-            raise ValueError(
-                f"Duplicate numeric prefix '{path_str}' for '{seen_ids[node_id]}' and '{entry.name}'."
-            )
-        seen_ids[node_id] = entry.name
-
+    for path_str, filename in pages:
         parts = path_str.split("-")
-        segments = [int(part) for part in parts]
         real_records.append(
             {
-                "id": node_id,
+                "id": f"node-{path_str}",
                 "path": path_str,
                 "parts": parts,
-                "segments": segments,
-                "slug": slug,
-                "filename": entry.name,
-                "file_path": entry,
+                "segments": [int(part) for part in parts],
+                "slug": FILENAME_RE.match(filename).group(2),
+                "filename": filename,
+                "file_path": target_dir / filename,
             }
-        )
-
-    if not real_records:
-        raise ValueError(
-            f"No matching textbook HTML files (NN_title.html) found in: {target_dir}"
         )
 
     nodes_by_id: dict[str, dict[str, Any]] = {}
@@ -154,7 +140,7 @@ def scan_and_build_tree(target_dir: Path) -> tuple[dict[str, dict[str, Any]], li
             "_parts": rec["parts"],
         }
 
-    # Synthesize missing ancestor virtual nodes
+    # Synthesize missing ancestor virtual nodes (only reached with --allow-missing-parents)
     for rec in real_records:
         parts = rec["parts"]
         for k in range(1, len(parts)):
@@ -338,63 +324,6 @@ def prune_orphan_thumbnails(target_dir: Path, valid_node_ids: set[str]) -> None:
                 entry.unlink()
 
 
-def default_annotation_data() -> dict[str, Any]:
-    return {
-        "version": 1,
-        "updatedAt": utc_now_iso(),
-        "items": [],
-        "pageStates": {},
-    }
-
-
-def extract_existing_annotations(index_path: Path) -> dict[str, Any]:
-    if not index_path.is_file():
-        return default_annotation_data()
-
-    try:
-        html_text = index_path.read_text(encoding="utf-8")
-    except OSError as exc:
-        print(f"Warning: Could not read existing {index_path}: {exc}", file=sys.stderr)
-        return default_annotation_data()
-
-    match = ANNOTATION_DATA_RE.search(html_text)
-    if not match:
-        print(
-            f"Warning: No #annotation-data script found in existing {index_path}; resetting annotations.",
-            file=sys.stderr,
-        )
-        return default_annotation_data()
-
-    raw_json = match.group(1).strip().replace("<\\/", "</")
-    try:
-        parsed = json.loads(raw_json)
-    except json.JSONDecodeError as exc:
-        print(
-            f"Warning: Corrupt #annotation-data JSON in {index_path} ({exc}); resetting annotations.",
-            file=sys.stderr,
-        )
-        return default_annotation_data()
-
-    if not isinstance(parsed, dict) or not isinstance(parsed.get("items"), list):
-        print(
-            f"Warning: Invalid #annotation-data schema in {index_path}; resetting annotations.",
-            file=sys.stderr,
-        )
-        return default_annotation_data()
-
-    updated_at = parsed.get("updatedAt")
-    if not isinstance(updated_at, str) or not updated_at.strip():
-        updated_at = utc_now_iso()
-
-    page_states = parsed.get("pageStates")
-    return {
-        "version": 1,
-        "updatedAt": updated_at,
-        "items": parsed["items"],
-        "pageStates": page_states if isinstance(page_states, dict) else {},
-    }
-
-
 def bundle_viewer_html(
     target_dir: Path,
     tree_data: dict[str, Any],
@@ -450,11 +379,11 @@ def bundle_viewer_html(
     return out_path
 
 
-def build_study_map(target_dir: Path, force: bool = False) -> Path:
+def build_study_map(target_dir: Path, force: bool = False, allow_missing_parents: bool = False) -> Path:
     if not target_dir.exists() or not target_dir.is_dir():
         raise ValueError(f"Target directory does not exist or is not a directory: {target_dir}")
 
-    nodes_by_id, root_ids = scan_and_build_tree(target_dir)
+    nodes_by_id, root_ids = scan_and_build_tree(target_dir, allow_missing_parents)
     common_css_hash, notifier_js_hash = deploy_shared_assets(target_dir)
     shared_hashes = {
         "commonCss": common_css_hash,
@@ -546,8 +475,25 @@ def build_study_map(target_dir: Path, force: bool = False) -> Path:
         "nodes": public_nodes,
     }
 
+    backup_path = back_up_index(target_dir)
+    if backup_path is not None:
+        print(f"Backed up the previous index.html: {backup_path}")
     annotation_data = extract_existing_annotations(target_dir / "index.html")
-    return bundle_viewer_html(target_dir, tree_data, annotation_data)
+    out_path = bundle_viewer_html(target_dir, tree_data, annotation_data)
+    print(
+        f"Carried over {len(annotation_data['items'])} notes and "
+        f"the state of {len(annotation_data['pageStates'])} pages"
+    )
+    lost_ids = find_lost_page_ids(annotation_data, set(public_nodes))
+    if lost_ids:
+        print(f"Warning: Notes refer to pages that no longer exist: {', '.join(lost_ids)}", file=sys.stderr)
+    return out_path
+
+
+def show_notes(target_dir: Path) -> None:
+    filenames = {f"node-{number}": filename for number, filename in list_pages(target_dir)}
+    lines = describe_all_notes(extract_existing_annotations(target_dir / "index.html"), filenames)
+    print("\n".join(lines) if lines else "No notes or page states are saved.")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -560,14 +506,44 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Ignore .build_cache.json and re-capture all thumbnails",
     )
+    parser.add_argument(
+        "--allow-missing-parents",
+        action="store_true",
+        help="Fill missing parent pages with placeholders instead of failing",
+    )
+    parser.add_argument(
+        "--renumber",
+        action="append",
+        default=[],
+        metavar="OLD=NEW",
+        help="Before building, change a page number with its child pages, links, and notes (repeatable)",
+    )
+    parser.add_argument(
+        "--show-notes",
+        action="store_true",
+        help="List the saved notes and page states by page, without building",
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     target_dir = Path(args.target_dir)
+    # Redirected output would otherwise use the system code page and garble note text
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")
     try:
-        out_path = build_study_map(target_dir, force=args.force)
+        if args.show_notes:
+            show_notes(target_dir)
+            return 0
+        if args.renumber:
+            rules = parse_renumber_rules(args.renumber)
+            backup_path = back_up_index(target_dir)
+            if backup_path is not None:
+                print(f"Backed up the previous index.html: {backup_path}")
+            for old, new in renumber_pages(target_dir, rules, args.allow_missing_parents).items():
+                print(f"Renamed: {old} -> {new}")
+        out_path = build_study_map(target_dir, args.force, args.allow_missing_parents)
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

@@ -62,9 +62,10 @@
       panX: 80,
       panY: 80,
       scale: 0.75,
-      minScale: 0.1,
+      minScale: 0.01,
       maxScale: 3.0,
-      lodThreshold: 0.45
+      lodThreshold: 0.45,
+      resizedLodThreshold: 0.15
     },
     tree: {
       rootIds: [],
@@ -105,6 +106,9 @@
   const PINCH_ZOOM_RATE = 0.004;
   const PINCH_MAX_DELTA = 50;
 
+  const MULTI_CLICK_MS = 500;
+  const MULTI_CLICK_DISTANCE = 10;
+
   // === Internal Canvas State & DOM Cache ===
   const dom = {};
   const interaction = {
@@ -119,7 +123,9 @@
     panStartY: 0,
     minimapDragging: false,
     minimapMapping: null,
-    lastPointerDragged: false
+    lastPointerDragged: false,
+    pageClicks: null,
+    pageClickTimer: null
   };
 
   function clamp(value, min, max) {
@@ -603,6 +609,77 @@
     });
   }
 
+  // === Repeated Clicks on a Textbook Page ===
+  // Two clicks start interacting, three open the page in a new tab. The iframe stays out of
+  // reach until the sequence ends; otherwise it would swallow the remaining clicks.
+  function endPageClicks() {
+    clearTimeout(interaction.pageClickTimer);
+    interaction.pageClicks = null;
+    if (dom.app) dom.app.classList.remove("is-counting-clicks");
+  }
+
+  function isNearPageClicks(e) {
+    const clicks = interaction.pageClicks;
+    return Boolean(clicks) && Math.hypot(e.clientX - clicks.x, e.clientY - clicks.y) <= MULTI_CLICK_DISTANCE;
+  }
+
+  function countPageClick(e) {
+    let clicks = isNearPageClicks(e) ? interaction.pageClicks : null;
+    if (!clicks) {
+      const card = e.target.closest(".node-card[data-node-id]");
+      const node = card && state.tree.nodes[card.getAttribute("data-node-id")];
+      if (!node || node.isVirtual) return null;
+      clicks = {
+        nodeId: node.id,
+        count: 0,
+        x: e.clientX,
+        y: e.clientY,
+        startMode: state.mode,
+        startViewport: Object.assign({}, state.viewport)
+      };
+    }
+    endPageClicks();
+    clicks.count += 1;
+    interaction.pageClicks = clicks;
+    interaction.pageClickTimer = setTimeout(endPageClicks, MULTI_CLICK_MS);
+    if (dom.app) dom.app.classList.add("is-counting-clicks");
+    return clicks;
+  }
+
+  function openPageInNewTab(nodeId) {
+    const link = dom.treeNodesLayer.querySelector('.node-card[data-node-id="' + nodeId + '"] .node-open-link');
+    if (link) link.click();
+  }
+
+  function handlePageClick(e) {
+    if (e.target.closest(".node-open-link")) {
+      // Only a mouse click can end a drag; detail is 0 for keyboard and scripted clicks
+      if (e.detail > 0 && interaction.lastPointerDragged) e.preventDefault();
+      return;
+    }
+    if (state.mode === "annotate" || interaction.lastPointerDragged) {
+      endPageClicks();
+      return;
+    }
+    const clicks = countPageClick(e);
+    if (!clicks) return;
+    if (clicks.count === 3) {
+      endPageClicks();
+      openPageInNewTab(clicks.nodeId);
+      // The second click may have changed the mode and zoomed in
+      if (clicks.startMode === "nav") {
+        Object.assign(state.viewport, clicks.startViewport);
+        setMode("nav");
+        renderViewport();
+      }
+      return;
+    }
+    const isSelected = state.mode === "interact" && state.activeInteractNodeId === clicks.nodeId;
+    if (!isSelected && (clicks.count === 2 || state.mode === "interact")) {
+      setMode("interact", clicks.nodeId);
+    }
+  }
+
   function activateTool(tool) {
     state.tool = tool;
     if (state.mode !== "annotate") {
@@ -844,9 +921,11 @@
         },
         { passive: false }
       );
+      dom.viewport.addEventListener("click", handlePageClick);
     }
 
     global.addEventListener("pointermove", function (e) {
+      if (interaction.pageClicks && !isNearPageClicks(e)) endPageClicks();
       if (interaction.minimapDragging) {
         navigateMinimapTo(e.clientX, e.clientY);
         return;
@@ -888,17 +967,6 @@
         e.preventDefault();
         interaction.minimapDragging = true;
         navigateMinimapTo(e.clientX, e.clientY);
-      });
-    }
-
-    if (dom.treeNodesLayer) {
-      dom.treeNodesLayer.addEventListener("click", function (e) {
-        if (state.mode !== "interact" || interaction.lastPointerDragged) return;
-        const card = e.target && e.target.closest ? e.target.closest(".node-card[data-node-id]") : null;
-        const nid = card ? card.getAttribute("data-node-id") : null;
-        if (nid && nid !== state.activeInteractNodeId && resolveInteractNodeId(nid)) {
-          setMode("interact", nid);
-        }
       });
     }
 

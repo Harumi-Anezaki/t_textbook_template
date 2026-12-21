@@ -14,7 +14,7 @@
 - **技術スタック**:
   - **ビルドツール・テスト**: Python 3（Playwright for Python, Pillow, pytest）
   - **ビューア・教材ランタイム**: バニラ HTML / CSS / JavaScript（`file://` 互換の単一 `index.html` インライン IIFE バンドル）
-- **現在の状態**: 実装完了（`study-map-tool/` 共通ビルドツール＆単一HTMLビューア、`sample-textbook/` 3階層5ファイル教材、`study-map-tool/tests/` 自動テスト）
+- **現在の状態**: 実装完了（`study-map-tool/` 共通ビルドツール＆単一HTMLビューア、`sample-textbook/` 3階層6ファイル教材、`study-map-tool/tests/` 自動テスト）
 
 ### ディレクトリ構成図
 
@@ -28,10 +28,13 @@
 ├── docs/
 │   ├── SPEC.md                         # 実装済み機能・ビルド・ビューア仕様・データスキーマの正本
 │   ├── DECISIONS.md                    # 設計判断ログ・Non-Goals（意図的に実装しない方針）
+│   ├── TEXTBOOK_GUIDE.md               # 教材HTMLの書き方の正本・ひな形（教材を作る・直す時に読む）
 │   └── VERIFY.md                       # ビルド・pytest・ブラウザ動作確認・秘密情報検査手順
 ├── study-map-tool/                     # 共通ビルドツール・ビューアソース・自動テスト一式
 │   ├── requirements.txt                # playwright, Pillow, pytest
 │   ├── build.py                        # 教材スキャン・計測撮影・差分キャッシュ・単一HTMLバンドラ
+│   ├── annotation_data.py              # index.html 内の書き込みの読み取り・バックアップ・一覧表示
+│   ├── page_numbers.py                 # ページ番号の規則・検査と `--renumber`
 │   ├── default_common.css              # 教材用デフォルト共通CSS（オフライン完結）
 │   ├── resize_notifier.js              # 教材iframe側の通知（リサイズ／ショートカット／ピンチ）と操作状態の読み書き
 │   ├── viewer_src/
@@ -45,12 +48,14 @@
 │   └── tests/
 │       ├── conftest.py                 # pytest フィクスチャ・分離コピー・Playwright設定
 │       ├── test_build.py               # build.py のCLI・ツリー・キャッシュ・引き継ぎテスト
+│       ├── test_notes.py               # 書き込みの引き継ぎ・バックアップ・番号変更のテスト
 │       └── test_viewer.py              # ビューアE2Eテスト（操作モード・追従・保存・LOD等）
-└── sample-textbook/                    # サンプル教材（3階層5ファイル＋生成物）
+└── sample-textbook/                    # サンプル教材（3階層6ファイル＋生成物）
     ├── 01_overview.html                # 第1章 概要
     ├── 01-01_core_concepts.html        # 第1章-1 基礎概念
     ├── 01-01-01_interactive_accordion.html # 第1章-1-1 アコーディオン付き教材
-    ├── 02-01_exercises.html            # 第2章-1 演習（親02は仮想ノード補完）
+    ├── 02_practice.html                # 第2章 実践演習とクイズの概要
+    ├── 02-01_exercises.html            # 第2章-1 演習
     ├── 02-01-01_quiz.html              # 第2章-1-1 インタラクティブクイズ
     ├── assets/                         # build.py が配置する共通アセット
     │   ├── common.css
@@ -63,6 +68,7 @@
 
 ### 詳細ドキュメント参照・同期ルール
 - **編集前**: 本ファイル、`docs/SPEC.md`、`docs/DECISIONS.md` を確認し、既存仕様と Non-Goals を把握する。
+- **教材の規則を変えた時**: `docs/TEXTBOOK_GUIDE.md` を更新する。グローバルスキル（`textbook_create` / `textbook_update`）もこのファイルと `build.py` の引数に依存するため、ファイル名や引数を変える場合はスキル側も直す。
 - **変更後**: `docs/VERIFY.md` の手順に沿ってビルド・`pytest`・動作確認・秘密情報検査を実施する。
 - **完了前（同期義務）**: 機能・UI・操作方法・設定項目などのユーザー可視仕様を変更した場合は、`docs/SPEC.md` および `README.md` / `README.ja.md` / `README.zh-CN.md` の3言語を必ず同期更新する。
 
@@ -79,7 +85,7 @@
 ### 命名規則
 - **ファイル名**
   - **ツール／ビューアモジュール (`study-map-tool/`)**: Python・JavaScript モジュールおよび共通CSSは `snake_case` に統一する（例: `build.py`, `resize_notifier.js`, `default_common.css`, `core_canvas.js`, `layout_engine.js`, `annotation_engine.js`, `persistence.js`）。
-  - **教材HTMLファイル（例: `sample-textbook/` 配下）**: `^(\d{2}(?:-\d{2})*)_(.+)\.html$`（2桁ゼロ埋め階層番号＋`_`＋スラッグ名）に従う（例: `01_overview.html`, `01-01-01_interactive_accordion.html`）。
+  - **教材HTMLファイル（例: `sample-textbook/` 配下）**: `^(\d{2}(?:-\d{2})*)_(.+)\.html$`（2桁ゼロ埋め階層番号＋`_`＋スラッグ名）に従う（例: `01_overview.html`, `01-01-01_interactive_accordion.html`）。子ページを作るときは、すべての上位階層のページも必ず作る（例: `02-01_*.html` には `02_*.html` が必要）。完成した教材のビルドに `--allow-missing-parents` を使わない。
   - **新規追加コンテンツ・一般アセット**: 新規教材テンプレートや追加UIアセットを新設する場合は、既存ディレクトリ規約（`snake_case` または一般Webアセットでの `kebab-case`）をディレクトリ単位で統一し、大文字小文字や区切り文字を混在させない。
 - **関数・変数・クラス・定数**
   - **JavaScript**: 関数・変数は `camelCase`、定数は `UPPER_SNAKE_CASE`、公開名前空間は `window.StudyMap` とする。ES Module（`import`/`export`）は `file://` 互換性維持のため使用せず、IIFE 形式で記述する。
