@@ -971,6 +971,10 @@
     return e.isComposing || e.keyCode === 229;
   }
 
+  function isSaveKey(e) {
+    return (e.ctrlKey || e.metaKey) && !e.altKey && String(e.key).toLowerCase() === "s";
+  }
+
   function startInlineEdit(itemId) {
     var item = findItemById(itemId);
     if (!item || item.locked) return;
@@ -1016,6 +1020,11 @@
     editor.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
     editor.addEventListener("dblclick", function (e) { e.stopPropagation(); });
     editor.addEventListener("keydown", function (e) {
+      // Commit first, then let the viewer's save shortcut handle the event
+      if (isSaveKey(e)) {
+        finishInlineEdit(item.id, editor.value, false);
+        return;
+      }
       e.stopPropagation();
       if (isImeKey(e)) return;
       if (e.key === "Escape") {
@@ -1418,14 +1427,16 @@
     }
 
     var dStr = geom.pathD(ox, oy);
+    var lineCursor = item.locked ? "pointer" : "move";
     var hitPath = createSvgEl("path", {
+      class: "ann-connector-hit",
       d: dStr,
       fill: "none",
-      stroke: "transparent",
-      "stroke-width": "16"
+      stroke: "transparent"
     });
+    hitPath.style.strokeWidth = "calc(16px * var(--inverse-scale, 1))";
     hitPath.style.pointerEvents = "stroke";
-    hitPath.style.cursor = "pointer";
+    hitPath.style.cursor = lineCursor;
 
     var visPath = createSvgEl("path", {
       d: dStr,
@@ -1438,6 +1449,7 @@
       visPath.setAttribute("marker-end", "url(#" + markerId + ")");
     }
     visPath.style.pointerEvents = "stroke";
+    visPath.style.cursor = lineCursor;
 
     svg.appendChild(hitPath);
     svg.appendChild(visPath);
@@ -1467,6 +1479,22 @@
       el.appendChild(lbl);
     }
     return el;
+  }
+
+  // Drawn above every item so a connected note never covers the handle
+  function appendEndpointHandles(parent, item) {
+    var eps = resolveConnectorEndpoints(item);
+    ["start", "end"].forEach(function (endKey) {
+      var handle = document.createElement("div");
+      handle.className = "ann-endpoint-handle";
+      handle.setAttribute("data-connector-id", item.id);
+      handle.setAttribute("data-endpoint", endKey);
+      handle.title = "ドラッグしてつなぎ先を変更";
+      handle.style.left = eps[endKey].x + "px";
+      handle.style.top = eps[endKey].y + "px";
+      handle.style.zIndex = "2147483000";
+      parent.appendChild(handle);
+    });
   }
 
   function captureOpenEditor(editingId) {
@@ -1523,6 +1551,7 @@
         else if (it.type === "shape") dom = renderShapeElement(it, isSel, isEdit);
         else if (it.type === "connector") dom = renderConnectorElement(it, isSel, isEdit);
         if (dom) itemFrag.appendChild(dom);
+        if (it.type === "connector" && isSel && !isEdit && !it.locked) appendEndpointHandles(itemFrag, it);
       }
       itemsLayer.replaceChildren(itemFrag);
     }
@@ -1840,8 +1869,12 @@
     };
     titleInput.addEventListener("change", commitFields);
     textArea.addEventListener("change", commitFields);
-    titleInput.addEventListener("keydown", function (e) { e.stopPropagation(); });
-    textArea.addEventListener("keydown", function (e) { e.stopPropagation(); });
+    [titleInput, textArea].forEach(function (field) {
+      field.addEventListener("keydown", function (e) {
+        if (isSaveKey(e)) commitFields();
+        else e.stopPropagation();
+      });
+    });
 
     var footer = document.createElement("div");
     footer.className = "comment-popup-footer";
@@ -2074,6 +2107,64 @@
     return removed;
   }
 
+  // === Connector Editing ===
+  function beginConnectorDrag(item, endKeys, world) {
+    interaction = {
+      kind: "connector-drag",
+      itemId: item.id,
+      endKeys: endKeys,
+      startWorld: world,
+      origin: resolveConnectorEndpoints(item),
+      moved: false,
+      beforeJson: snapshotItemsJson()
+    };
+  }
+
+  function draggedEndpointPosition(act, endKey, world) {
+    return {
+      x: act.origin[endKey].x + world.x - act.startWorld.x,
+      y: act.origin[endKey].y + world.y - act.startWorld.y
+    };
+  }
+
+  function getSnapTargetRect(endpoint) {
+    if (endpoint.kind === "node") return getNodeRect(endpoint.id);
+    return endpoint.kind === "annotation" ? getItemWorldRect(findItemById(endpoint.id)) : null;
+  }
+
+  function updateConnectorDrag(act, world) {
+    var item = findItemById(act.itemId);
+    if (!item) return;
+    var scale = ensureState().viewport.scale || 1;
+    var distance = Math.hypot(world.x - act.startWorld.x, world.y - act.startWorld.y) * scale;
+    if (!act.moved && distance < 3) return;
+    act.moved = true;
+    act.endKeys.forEach(function (endKey) {
+      var pos = draggedEndpointPosition(act, endKey, world);
+      item.data[endKey] = normalizeEndpoint({ kind: "point", rx: 0, ry: 0, x: pos.x, y: pos.y });
+    });
+    renderAnnotations();
+
+    // Outline what a single dragged end would attach to
+    clearPreview();
+    if (act.endKeys.length === 1) {
+      var drop = draggedEndpointPosition(act, act.endKeys[0], world);
+      var rect = getSnapTargetRect(findSnapTarget(drop.x, drop.y, item.id));
+      if (rect) renderPreviewShape(rect.x, rect.y, rect.width, rect.height, "#2563eb", "transparent", true);
+    }
+  }
+
+  function finishConnectorDrag(act, world) {
+    var item = findItemById(act.itemId);
+    if (!item || !act.moved) return;
+    act.endKeys.forEach(function (endKey) {
+      var pos = draggedEndpointPosition(act, endKey, world);
+      item.data[endKey] = normalizeEndpoint(findSnapTarget(pos.x, pos.y, item.id));
+    });
+    commitHistory(act.beforeJson);
+    renderAnnotations();
+  }
+
   function finishCreation(item, shouldEdit) {
     setTool("select");
     if (shouldEdit) startInlineEdit(item.id);
@@ -2091,6 +2182,16 @@
     var tool = state.tool || "select";
 
     if (tool === "select") {
+      var endpointEl = e.target && e.target.closest ? e.target.closest(".ann-endpoint-handle") : null;
+      if (endpointEl) {
+        var connector = findItemById(endpointEl.getAttribute("data-connector-id"));
+        if (connector && !connector.locked) {
+          e.stopPropagation();
+          beginConnectorDrag(connector, [endpointEl.getAttribute("data-endpoint")], world);
+          return;
+        }
+      }
+
       var resizeEl = e.target && e.target.closest ? e.target.closest(".ann-resize-handle[data-resize-id]") : null;
       if (resizeEl) {
         var rId = resizeEl.getAttribute("data-resize-id");
@@ -2132,7 +2233,9 @@
             closeCommentPopup();
           }
 
-          if (!item.locked && item.type !== "connector" &&
+          if (!item.locked && item.type === "connector") {
+            beginConnectorDrag(item, ["start", "end"], world);
+          } else if (!item.locked &&
               !(item.type === "frame" && item.data.nodeIds && item.data.nodeIds.length > 0)) {
             var iRect = getItemWorldRect(item);
             interaction = {
@@ -2242,6 +2345,11 @@
       return;
     }
 
+    if (interaction.kind === "connector-drag") {
+      updateConnectorDrag(interaction, world);
+      return;
+    }
+
     if (interaction.kind === "resize") {
       var rItem = findItemById(interaction.itemId);
       if (!rItem) return;
@@ -2313,6 +2421,11 @@
         commitHistory(act.beforeJson);
         renderAnnotations();
       }
+      return;
+    }
+
+    if (act.kind === "connector-drag") {
+      finishConnectorDrag(act, world);
       return;
     }
 
@@ -2491,8 +2604,13 @@
     if (interaction) {
       e.preventDefault();
       e.stopPropagation();
+      var cancelled = interaction;
       interaction = null;
       clearPreview();
+      // Drags edit items live, so cancelling has to put the original positions back
+      if (["move", "resize", "connector-drag"].indexOf(cancelled.kind) !== -1) {
+        applyItemsSnapshot(cancelled.beforeJson);
+      }
       renderAnnotations();
       return;
     }

@@ -114,7 +114,8 @@ def built_sample_book(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.fixture(scope="session")
 def pw_browser() -> Iterator[Browser]:
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        # Show classic scrollbars as users on Windows see them
+        browser = p.chromium.launch(headless=True, ignore_default_args=["--hide-scrollbars"])
         try:
             yield browser
         finally:

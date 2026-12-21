@@ -4,9 +4,9 @@ from pathlib import Path
 from typing import Callable
 
 import pytest
-from playwright.sync_api import BrowserContext, Page
+from playwright.sync_api import Browser, BrowserContext, Frame, Page
 
-from conftest import copy_built_textbook, run_build_cli
+from conftest import copy_built_textbook, extract_script_json, run_build_cli
 
 
 def _nodes_overlap(rects: list[dict[str, float]]) -> bool:
@@ -572,7 +572,8 @@ def test_viewer_self_replicating_save_and_localstorage_autosave(
         tricky_text,
     )
 
-    # Trigger self-replicating download save via #btn-save
+    # Without a save dialog (Firefox, Safari) #btn-save falls back to a download
+    page.evaluate("() => { window.showSaveFilePicker = undefined; }")
     with page.expect_download() as dl_info:
         page.locator("#btn-save").click()
     download = dl_info.value
@@ -681,7 +682,7 @@ def test_viewer_bars_do_not_overlap(viewer_page: Page, size: tuple[int, int]) ->
     def overlap(first: str, second: str) -> bool:
         return _nodes_overlap([box(first), box(second)])
 
-    viewer_page.evaluate("() => window.StudyMap.canvas.setMode('interact', 'node-01')")
+    viewer_page.evaluate("() => window.StudyMap.canvas.setMode('interact')")
     viewer_page.locator("#btn-toggle-layers").click()
     viewer_page.locator("#btn-toggle-search").click()
     assert box("#toolbar")["height"] < 60
@@ -711,7 +712,7 @@ def test_viewer_interact_mode_never_picks_a_target(viewer_page: Page) -> None:
     view_before = page.evaluate(status)[2]
     page.keyboard.press("i")
     assert page.evaluate(status) == ["interact", None, view_before]
-    assert page.locator("#interact-prompt").is_visible()
+    assert page.locator("#interact-banner").is_visible()
     assert page.locator(".node-card.is-interacting").count() == 0
 
     # Dragging pans without selecting
@@ -729,7 +730,8 @@ def test_viewer_interact_mode_never_picks_a_target(viewer_page: Page) -> None:
     assert page.evaluate(status)[1] is None
     page.mouse.click(*center("node-01-01"))
     assert page.evaluate(status)[1] == "node-01-01"
-    assert page.locator("#interact-target").is_visible()
+    assert page.locator(".node-card.is-interacting").count() == 1
+    assert not page.locator("#interact-banner").is_visible()
     page.evaluate("() => window.StudyMap.canvas.fitAll()")
     page.mouse.click(*center("node-02-01"))
     assert page.evaluate(status)[1] == "node-02-01"
@@ -771,6 +773,144 @@ def test_viewer_tool_options_follow_tool_and_selection(viewer_page: Page) -> Non
     assert page.locator(".ann-item.is-selected").count() == 0
 
 
+_STUB_PICKER = """(outcome) => {
+    window.__saved = { calls: 0, options: null, html: null };
+    window.showSaveFilePicker = async (options) => {
+        window.__saved.calls += 1;
+        window.__saved.options = options;
+        if (outcome === 'cancel') throw new DOMException('cancelled', 'AbortError');
+        return {
+            name: 'index.html',
+            createWritable: async () => {
+                let pending = null;
+                return {
+                    write: async (blob) => {
+                        if (outcome === 'fail') throw new DOMException('denied', 'NotAllowedError');
+                        pending = await blob.text();
+                    },
+                    close: async () => { window.__saved.html = pending; },
+                };
+            },
+        };
+    };
+}"""
+
+
+@pytest.mark.parametrize("key", ["n", "c"])
+def test_viewer_save_writes_to_chosen_file_even_while_typing(viewer_page: Page, tmp_path: Path, key: str) -> None:
+    page = viewer_page
+    downloads: list[object] = []
+    page.on("download", lambda download: downloads.append(download))
+    page.evaluate(_STUB_PICKER, "ok")
+    page.keyboard.press(key)
+    page.mouse.click(460, 600)
+    page.wait_for_function("() => document.activeElement.tagName === 'TEXTAREA'")
+    page.keyboard.type("typed then saved")
+    page.keyboard.press("Control+s")
+    page.wait_for_function("() => window.__saved.html !== null")
+
+    saved = page.evaluate("() => window.__saved")
+    assert saved["calls"] == 1
+    assert saved["options"]["suggestedName"] == "index.html"
+    items = extract_script_json(saved["html"], "annotation-data")["items"]
+    assert [item["data"]["text"] for item in items] == ["typed then saved"]
+    page.wait_for_function("() => window.StudyMap.state.ui.dirty === false")
+    assert downloads == []
+
+
+@pytest.mark.parametrize(("outcome", "toasts"), [("cancel", 0), ("fail", 1)])
+def test_viewer_unfinished_save_keeps_changes_unsaved(viewer_page: Page, outcome: str, toasts: int) -> None:
+    page = viewer_page
+    downloads: list[object] = []
+    page.on("download", lambda download: downloads.append(download))
+    page.evaluate(_STUB_PICKER, outcome)
+    page.evaluate("() => window.StudyMap.annotations.createItem({ type: 'sticky', data: { text: 'x' } })")
+    assert page.evaluate("() => window.StudyMap.state.ui.dirty") is True
+
+    page.locator("#btn-save").click()
+    page.wait_for_timeout(200)
+    assert page.evaluate("() => [window.__saved.calls, window.__saved.html]") == [1, None]
+    assert page.evaluate("() => window.StudyMap.state.ui.dirty") is True
+    assert page.locator("#toast-container .toast").count() == toasts
+    assert downloads == []
+
+    # A second attempt is still possible
+    page.locator("#btn-save").click()
+    page.wait_for_function("() => window.__saved.calls === 2")
+
+
+def test_viewer_connector_can_be_moved_and_reattached(viewer_page: Page) -> None:
+    page = viewer_page
+
+    def ends() -> dict[str, dict]:
+        return page.evaluate(
+            """() => {
+                const { start, end } = window.StudyMap.state.annotations.items[0].data;
+                return { start, end };
+            }"""
+        )
+
+    def drag(origin: tuple[float, float], target: tuple[float, float], *, release: bool = True) -> None:
+        page.mouse.move(*origin)
+        page.mouse.down()
+        page.mouse.move(*target, steps=5)
+        if release:
+            page.mouse.up()
+
+    def handle(end_key: str) -> tuple[float, float]:
+        box = page.locator(f'.ann-endpoint-handle[data-endpoint="{end_key}"]').bounding_box()
+        assert box is not None
+        assert box["width"] >= 12  # grabbable even when zoomed out
+        return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+    def midpoint() -> tuple[float, float]:
+        (x1, y1), (x2, y2) = handle("start"), handle("end")
+        return (x1 + x2) / 2, (y1 + y2) / 2
+
+    # Draw from node-01 to an empty area; it is selected and editable right away
+    page.keyboard.press("l")
+    drag((300, 250), (400, 430))
+    created = ends()
+    assert (created["start"]["id"], created["end"]["kind"]) == ("node-01", "point")
+    scale = page.evaluate("() => window.StudyMap.state.viewport.scale")
+
+    # Drag one end onto another node, then undo
+    box = page.locator('.node-card[data-node-id="node-02-01"]').bounding_box()
+    assert box is not None
+    drag(handle("end"), (box["x"] + 60, box["y"] + 60))
+    attached = ends()
+    assert attached["end"]["id"] == "node-02-01"
+    assert attached["start"] == created["start"]
+    page.keyboard.press("Control+z")
+    assert ends() == created
+
+    # Drag the line itself after reselecting it: both ends move together
+    page.mouse.click(300, 700)
+    assert page.locator(".ann-endpoint-handle").count() == 0
+    page.mouse.click(350, 340)
+    x, y = midpoint()
+    drag((x, y), (x, y + 60))
+    moved = ends()
+    assert moved["start"]["id"] == "node-01"
+    assert moved["start"]["ry"] > created["start"]["ry"]
+    assert abs(moved["end"]["y"] - created["end"]["y"] - 60 / scale) < 2
+    assert abs(moved["end"]["x"] - created["end"]["x"]) < 2
+
+    # Escape during a drag restores the original position
+    x, y = handle("end")
+    drag((x, y), (x + 80, y), release=False)
+    assert ends() != moved
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    assert ends() == moved
+
+    # A locked connector stays where it is
+    page.evaluate("() => window.StudyMap.annotations.toggleLock(window.StudyMap.state.annotations.items[0].id)")
+    assert page.locator(".ann-endpoint-handle").count() == 0
+    drag((350, 400), (450, 500))
+    assert ends() == moved
+
+
 def test_viewer_pinch_zooms_more_than_wheel(viewer_page: Page) -> None:
     page = viewer_page
 
@@ -790,6 +930,52 @@ def test_viewer_pinch_zooms_more_than_wheel(viewer_page: Page) -> None:
     assert abs(zoom_ratio(-10, pinch=False) - 1.162) < 0.02
     assert abs(zoom_ratio(-10, pinch=True) - 1.492) < 0.02
     assert abs(zoom_ratio(10, pinch=True) - 0.670) < 0.02
+
+
+def test_viewer_pinch_inside_textbook_zooms_the_map(viewer_page: Page) -> None:
+    page = viewer_page
+    _ensure_close_lod_on_node(page, "node-01")
+    page.evaluate("() => window.StudyMap.canvas.setMode('interact', 'node-01')")
+    frame = page.frame(name="node-01")
+    assert frame is not None
+    # Runs after the page's own handlers; an unprevented pinch would zoom the whole browser
+    frame.evaluate(
+        """() => {
+            window.pinches = [];
+            window.addEventListener("wheel", (e) => window.pinches.push([e.ctrlKey, e.defaultPrevented]));
+        }"""
+    )
+    box = page.locator('.node-card[data-node-id="node-01"] iframe').bounding_box()
+    assert box is not None
+    x, y = box["x"] + box["width"] * 0.7, box["y"] + box["height"] * 0.6
+    page.mouse.move(x, y)
+
+    def wheel(delta: int, times: int) -> float:
+        before = page.evaluate("() => window.StudyMap.state.viewport.scale")
+        for _ in range(times):
+            page.mouse.wheel(0, delta)
+        page.wait_for_timeout(200)
+        return page.evaluate("() => window.StudyMap.state.viewport.scale") / before
+
+    def world_under_cursor() -> list[float]:
+        return page.evaluate(
+            "([x, y]) => { const p = window.StudyMap.canvas.screenToWorld(x, y); return [p.x, p.y]; }", [x, y]
+        )
+
+    anchor = world_under_cursor()
+    page.keyboard.down("Control")
+    assert abs(wheel(-10, 10) - 1.492) < 0.02
+    assert abs(wheel(10, 20) - 0.449) < 0.02
+    after = world_under_cursor()
+    assert abs(after[0] - anchor[0]) < 3 and abs(after[1] - anchor[1]) < 3
+    pinches = frame.evaluate("() => window.pinches")
+    assert pinches and all(pinch == [True, True] for pinch in pinches)
+    assert page.evaluate("() => window.StudyMap.state.activeInteractNodeId") == "node-01"
+
+    # A textbook that handles the pinch itself keeps it
+    frame.evaluate("() => document.body.addEventListener('wheel', (e) => e.preventDefault(), { passive: false })")
+    assert wheel(-10, 5) == 1
+    page.keyboard.up("Control")
 
 
 # Contains every single-letter shortcut
@@ -897,6 +1083,164 @@ def test_viewer_node_height_is_stable_and_unclipped(
     assert abs(height() - settled) <= 2
 
 
+@pytest.mark.parametrize("scale", [0.9, 1.25, 1.5])
+def test_viewer_pages_have_no_scrollbars_at_display_scale(
+    pw_browser: Browser, built_sample_book: Path, scale: float
+) -> None:
+    # A real scale factor rounds iframe sizes; an emulated one does not
+    browser = pw_browser.browser_type.launch(
+        ignore_default_args=["--hide-scrollbars"],
+        args=[f"--force-device-scale-factor={scale}", "--window-size=1400,900"],
+    )
+    try:
+        page = browser.new_context(no_viewport=True).new_page()
+        page.goto((built_sample_book / "index.html").resolve().as_uri())
+        assert abs(page.evaluate("() => window.devicePixelRatio") - scale) < 0.01
+        for node_id in ("node-01", "node-01-01", "node-01-01-01", "node-02-01", "node-02-01-01"):
+            _ensure_close_lod_on_node(page, node_id)
+            page.wait_for_timeout(250)
+            frame = page.frame(name=node_id)
+            assert frame is not None
+            bar_width, clipped = frame.evaluate(
+                """() => {
+                    const root = document.documentElement;
+                    return [window.innerWidth - root.clientWidth, root.scrollHeight - window.innerHeight];
+                }"""
+            )
+            assert (node_id, bar_width) == (node_id, 0)
+            assert clipped <= 1, node_id
+    finally:
+        browser.close()
+
+
+_STATEFUL_PAGE = """<!DOCTYPE html><html><head><title>state</title></head><body>
+<details><summary>More</summary><p>inside</p></details>
+<label><input type="checkbox" name="done" value="1">done</label>
+<select name="level"><option>a</option><option>b</option></select>
+<textarea name="memo"></textarea><input type="password" name="pw">
+<button id="count" type="button">0</button>
+<script>
+  const button = document.getElementById("count");
+  button.addEventListener("click", () => { button.textContent = Number(button.textContent) + 1; });
+  document.addEventListener("study-map:save-state", (e) => { e.detail.count = button.textContent; });
+  document.addEventListener("study-map:restore-state", (e) => { button.textContent = e.detail.count; });
+</script></body></html>"""
+_READ_STATEFUL_PAGE = """() => [document.querySelector("details").open, document.querySelector("[name=done]").checked,
+    document.querySelector("select").value, document.querySelector("textarea").value,
+    document.querySelector("[name=pw]").value, document.getElementById("count").textContent]"""
+
+
+def _interact(page: Page, node_id: str) -> Frame:
+    """Zoom in on a page, make it the interact target and wait until its state is restored."""
+    _ensure_close_lod_on_node(page, node_id)
+    page.evaluate("(id) => window.StudyMap.canvas.setMode('interact', id)", node_id)
+    page.wait_for_timeout(400)
+    frame = page.frame(name=node_id)
+    assert frame is not None
+    return frame
+
+
+def test_viewer_page_state_survives_lod_save_and_rebuild(
+    viewer_page: Page, viewer_context: BrowserContext, built_sample_book: Path, tmp_path: Path
+) -> None:
+    page = viewer_page
+    read_accordion = "() => Array.from(document.querySelectorAll('.accordion-btn'), (b) => b.ariaExpanded)"
+    read_quiz = """() => [document.querySelector('[name=q1]:checked')?.value,
+        Array.from(document.querySelectorAll('.quiz-feedback'), (f) => f.textContent.slice(0, 5)),
+        Array.from(document.querySelectorAll('.quiz-hint'), (h) => h.hidden),
+        document.getElementById('score-summary').textContent]"""
+
+    # Looking at pages changes nothing
+    accordion = _interact(page, "node-01-01-01")
+    closed_height = page.evaluate("() => window.StudyMap.state.tree.nodes['node-01-01-01'].height")
+    assert page.evaluate("() => [window.StudyMap.state.ui.dirty, window.StudyMap.state.pageStates]") == [False, {}]
+
+    accordion.locator(".accordion-btn").nth(1).click()
+    page.wait_for_timeout(300)
+    open_height = page.evaluate("() => window.StudyMap.state.tree.nodes['node-01-01-01'].height")
+    assert open_height > closed_height + 50
+    assert page.evaluate("() => window.StudyMap.state.ui.dirty") is True
+
+    quiz = _interact(page, "node-02-01-01")
+    quiz.locator("[name=q1][value=a]").check()
+    quiz.locator(".check-btn").nth(1).click()
+    quiz.locator(".hint-toggle").nth(2).click()
+    page.wait_for_timeout(300)
+    quiz_before = quiz.evaluate(read_quiz)
+    assert quiz_before[0] == "a" and quiz_before[1][1] != "" and quiz_before[2] == [True, True, False]
+
+    def assert_restored(target: Page) -> None:
+        assert _interact(target, "node-01-01-01").evaluate(read_accordion) == ["false", "true", "false"]
+        height = target.evaluate("() => window.StudyMap.state.tree.nodes['node-01-01-01'].height")
+        assert abs(height - open_height) <= 1
+        assert _interact(target, "node-02-01-01").evaluate(read_quiz) == quiz_before
+
+    # Zooming out below the LOD threshold unmounts every page
+    page.evaluate("() => { window.StudyMap.canvas.fitAll(); window.StudyMap.canvas.zoomAt(0.5); }")
+    page.wait_for_function("() => document.querySelectorAll('iframe.node-frame').length === 0")
+    assert_restored(page)
+
+    page.evaluate(_STUB_PICKER, "ok")
+    page.locator("#btn-save").click()
+    page.wait_for_function("() => window.__saved.html !== null")
+    saved_book = copy_built_textbook(built_sample_book, tmp_path / "saved")
+    saved_index = saved_book / "index.html"
+    saved_index.write_text(page.evaluate("() => window.__saved.html"), encoding="utf-8", newline="\n")
+    assert run_build_cli(saved_book).returncode == 0
+
+    reopened = viewer_context.new_page()
+    reopened.goto(saved_index.resolve().as_uri())
+    assert_restored(reopened)
+    assert reopened.evaluate("() => window.StudyMap.state.ui.dirty") is False
+
+    # Returning the page to its first state leaves nothing to save
+    reopened.frame(name="node-02-01-01").locator("#btn-reset-quiz").click()
+    reopened.wait_for_timeout(300)
+    assert list(reopened.evaluate("() => window.StudyMap.state.pageStates")) == ["node-01-01-01"]
+
+
+def test_viewer_page_state_covers_forms_and_custom_state(viewer_context: BrowserContext, tmp_path: Path) -> None:
+    (tmp_path / "01_page.html").write_text(_STATEFUL_PAGE, encoding="utf-8")
+    assert run_build_cli(tmp_path).returncode == 0
+    index = tmp_path / "index.html"
+    page = viewer_context.new_page()
+    page.goto(index.resolve().as_uri())
+    page.evaluate(_STUB_PICKER, "ok")
+    frame = _interact(page, "node-01")
+    memo = "<!--<script> </script> memo"
+    frame.locator("summary").click()
+    frame.locator("[name=done]").check()
+    frame.locator("select").select_option("b")
+    frame.locator("#count").click(click_count=3)
+    frame.locator("[name=pw]").fill("not-saved")
+    frame.locator("textarea").click()
+    page.keyboard.type(memo)
+    # Saving straight from the text field includes the last characters
+    page.keyboard.press("Control+s")
+    page.wait_for_function("() => window.__saved.html !== null")
+    saved_html = page.evaluate("() => window.__saved.html")
+    assert "not-saved" not in saved_html
+    expected = [True, True, "b", memo, "", "3"]
+
+    # Not written to disk yet: the browser's autosave offers the state after a reload
+    page.evaluate("() => window.StudyMap.persistence.autosaveLocal()")
+    page.reload()
+    page.locator("#autosave-banner").wait_for(state="visible")
+    assert _interact(page, "node-01").evaluate(_READ_STATEFUL_PAGE) == [False, False, "a", "", "", "0"]
+    page.locator("#btn-restore-autosave").click()
+    page.wait_for_timeout(400)
+    assert page.frame(name="node-01").evaluate(_READ_STATEFUL_PAGE) == expected
+
+    # The saved file and a rebuild of it both keep the state
+    index.write_text(saved_html, encoding="utf-8", newline="\n")
+    for _ in range(2):
+        page = viewer_context.new_page()
+        page.goto(index.resolve().as_uri())
+        assert _interact(page, "node-01").evaluate(_READ_STATEFUL_PAGE) == expected
+        page.close()
+        assert run_build_cli(tmp_path).returncode == 0
+
+
 def test_viewer_nested_vh_growth_is_bounded(viewer_context: BrowserContext, tmp_path: Path) -> None:
     (tmp_path / "01_page.html").write_text(
         "<!DOCTYPE html><html><head><title>p</title></head>"
@@ -914,3 +1258,7 @@ def test_viewer_nested_vh_growth_is_bounded(viewer_context: BrowserContext, tmp_
     settled = page.evaluate("() => window.StudyMap.state.tree.nodes['node-01'].height")
     page.wait_for_timeout(600)
     assert page.evaluate("() => window.StudyMap.state.tree.nodes['node-01'].height") == settled
+    # Growth stopped before everything fits, so the page must stay scrollable
+    frame = page.frame(name="node-01")
+    assert frame is not None
+    assert frame.evaluate("() => getComputedStyle(document.documentElement).overflowY") != "hidden"

@@ -286,6 +286,17 @@
           updateScore();
         });
       }
+
+      // Study Map に独自の状態を保存・復元する例: 「回答を確認」済みの問題
+      document.addEventListener("study-map:save-state", (event) => {
+        event.detail.checked = cards
+          .filter((card) => !card.querySelector(".quiz-feedback").hidden)
+          .map((card) => card.getAttribute("data-question"));
+      });
+      document.addEventListener("study-map:restore-state", (event) => {
+        const checked = event.detail.checked || [];
+        cards.filter((card) => checked.includes(card.getAttribute("data-question"))).forEach(evaluateCard);
+      });
     })();
   </script>
 <script src="./assets/resize_notifier.js"></script>

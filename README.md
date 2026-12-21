@@ -9,10 +9,11 @@ A fully offline toolkit that lays out local hierarchical HTML textbooks on a lef
 - **Hierarchy scanning & virtual parent synthesis**: Parses `NN_title.html` files (for example, `01_overview.html`, `01-01-01_interactive_accordion.html`) with numeric array sorting and automatically synthesizes missing ancestor nodes (such as `Section 02`).
 - **Incremental differential build & WebP thumbnails**: Uses Playwright Chromium to measure actual textbook dimensions and capture `thumbnails/*.webp`, rebuilding only changed pages via `.build_cache.json`.
 - **Three interaction modes**: Switch cleanly between Navigation mode (`H`), Textbook Interact mode (press `I` and click the page you want, or double-click a node, to operate accordions and quizzes), and Annotate mode (`V`).
-- **Seven Miro-style tools + eraser**: Create and edit sticky notes (`N`), text boxes (`T`), pen (`P`), highlighter, eraser, comment pins (`C`), shapes (`S`: rectangle, circle, callout), connectors (`L`: bezier or straight with labels), and frames (`F`).
+- **Seven Miro-style tools + eraser**: Create and edit sticky notes (`N`), text boxes (`T`), pen (`P`), highlighter, eraser, comment pins (`C`), shapes (`S`: rectangle, circle, callout), connectors (`L`: bezier or straight with labels; can be moved and reattached after placement), and frames (`F`).
 - **Organized tools & immediate typing**: Modes and save sit at the top, annotation tools on the left, and zoom controls below the minimap. Settings appear only when they apply to the active tool or selected item, and you can type into notes and comments as soon as you create them.
 - **Dynamic layout, anchor compensation & LOD**: Recomputes non-overlapping tree coordinates on `node-resize` events while compensating viewport pan to keep the active node stationary on screen and moving anchored annotations, connectors, and frames together. Switches to WebP thumbnails or lightweight placeholders when zoomed below `45%` or off-screen.
-- **Search, layers, Undo/Redo & self-replicating save**: Supports full-text search (`Ctrl+F`), layer management (visibility, lock, bring to front, send to back), Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), single-file `index.html` download save (`Ctrl+S`), `localStorage` autosave with restore prompt, and automatic inheritance of `#annotation-data` on rebuild.
+- **Saved textbook state**: Expanded sections, typed text, checkboxes, and selections are saved inside `index.html`, then restored when you reopen the file or return from a zoomed-out or off-screen view. With a few lines in the page, custom state such as quiz results is saved too.
+- **Search, layers, Undo/Redo & self-replicating save**: Supports full-text search (`Ctrl+F`), layer management (visibility, lock, bring to front, send to back), Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), single-file `index.html` save to a location you choose (`Ctrl+S`), `localStorage` autosave with restore prompt, and automatic inheritance of `#annotation-data` on rebuild.
 
 ## Requirements
 
@@ -61,6 +62,15 @@ No API keys or environment variables are required because this project uses no e
 ## Notes & Limitations
 
 - Textbook HTML filenames must match `^(\d{2}(?:-\d{2})*)_(.+)\.html$` (two-digit zero-padded hierarchical segments + `_` + slug, e.g., `01_overview.html`, `01-01_core_concepts.html`). Duplicate numeric prefixes or zero matching files fail the build.
-- `Ctrl+S` (or the Save button) downloads an updated `index.html` through the browser's download mechanism. Replace the original `index.html` in the textbook folder with the downloaded file to persist changes on disk.
+- `Ctrl+S` (or the Save button) opens a dialog for choosing where to save. Select the original `index.html` in the textbook folder to overwrite it (pages are loaded through relative paths, so they will not appear if you save to a different folder). Browsers without this dialog, such as Firefox and Safari, download the file instead; move it into the textbook folder.
+- Textbook state, including typed text and answers, is stored in `index.html` and in the browser autosave. Keep this in mind when sharing the file. Password and file inputs are never recorded.
+- To save a page's own state, handle these two events in the textbook HTML and pass JSON-compatible values through `event.detail` (see `sample-textbook/02-01-01_quiz.html`).
+
+  ```html
+  <script>
+    document.addEventListener("study-map:save-state", (event) => { event.detail.score = score; });
+    document.addEventListener("study-map:restore-state", (event) => { showScore(event.detail.score); });
+  </script>
+  ```
 - `localStorage` autosave records are keyed by `window.location.pathname`. Moving `index.html` to a different path accesses a separate autosave entry.
 - Do not commit API keys, credentials, or machine-specific local absolute paths into the repository.

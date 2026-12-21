@@ -5,6 +5,7 @@
   var StudyMap = global.StudyMap = global.StudyMap || {};
   var AUTOSAVE_KEY_PREFIX = "study_map_autosave_v1_";
   var AUTOSAVE_DEBOUNCE_MS = 400;
+  var SAVE_FILE_NAME = "index.html";
   var ANNOTATION_SCRIPT_RE = /<script\b[^>]*\bid=["']annotation-data["'][^>]*>[\s\S]*?<\/script>/i;
 
   var cleanTemplateHtml = "";
@@ -12,6 +13,7 @@
   var pendingRestoreData = null;
   var autosaveTimer = null;
   var initialized = false;
+  var isSaving = false;
 
   // === Helpers & Parsing ===
   function ensureState() {
@@ -24,6 +26,7 @@
     if (!Array.isArray(state.annotations.items)) {
       state.annotations.items = [];
     }
+    state.pageStates = state.pageStates || {};
     state.history = state.history || { undoStack: [], redoStack: [], maxDepth: 100 };
     state.ui = state.ui || { dirty: false };
     return state;
@@ -33,10 +36,13 @@
     return JSON.parse(JSON.stringify(obj));
   }
 
+  function emptyPayload() {
+    return { version: 1, updatedAt: new Date(0).toISOString(), items: [], pageStates: {} };
+  }
+
   function normalizePayload(raw) {
-    var fallbackTime = new Date(0).toISOString();
     if (!raw || typeof raw !== "object" || !Array.isArray(raw.items)) {
-      return { version: 1, updatedAt: fallbackTime, items: [] };
+      return emptyPayload();
     }
     var normalizer = StudyMap.annotations && typeof StudyMap.annotations.normalizeItem === "function"
       ? StudyMap.annotations.normalizeItem
@@ -46,22 +52,34 @@
     });
     return {
       version: 1,
-      updatedAt: typeof raw.updatedAt === "string" && raw.updatedAt ? raw.updatedAt : fallbackTime,
-      items: items
+      updatedAt: typeof raw.updatedAt === "string" && raw.updatedAt ? raw.updatedAt : new Date(0).toISOString(),
+      items: items,
+      pageStates: StudyMap.pages.normalizePageStates(raw.pageStates)
     };
+  }
+
+  function applyPayload(payload) {
+    var state = ensureState();
+    var data = cloneJson(payload);
+    state.annotations = { version: data.version, updatedAt: data.updatedAt, items: data.items };
+    state.pageStates = data.pageStates;
+  }
+
+  function getContentJson(payload) {
+    return JSON.stringify([payload.items, payload.pageStates]);
   }
 
   function parseEmbeddedAnnotationScript() {
     var el = document.getElementById("annotation-data");
     if (!el) {
-      return { version: 1, updatedAt: new Date(0).toISOString(), items: [] };
+      return emptyPayload();
     }
     try {
       var rawText = (el.textContent || "").replace(/<\\\//g, "</");
       var parsed = JSON.parse(rawText);
       return normalizePayload(parsed);
     } catch (_) {
-      return { version: 1, updatedAt: new Date(0).toISOString(), items: [] };
+      return emptyPayload();
     }
   }
 
@@ -87,9 +105,8 @@
       cleanTemplateHtml = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
     }
     embeddedBaseline = parseEmbeddedAnnotationScript();
-    var state = ensureState();
-    if (state.annotations.items.length === 0 && embeddedBaseline.items.length > 0) {
-      state.annotations = cloneJson(embeddedBaseline);
+    if (ensureState().annotations.items.length === 0) {
+      applyPayload(embeddedBaseline);
     }
     return cleanTemplateHtml;
   }
@@ -101,18 +118,19 @@
       updatedAt: typeof state.annotations.updatedAt === "string" && state.annotations.updatedAt
         ? state.annotations.updatedAt
         : new Date().toISOString(),
-      items: cloneJson(state.annotations.items || [])
+      items: cloneJson(state.annotations.items || []),
+      pageStates: StudyMap.pages.normalizePageStates(state.pageStates)
     };
   }
 
-  // === Self-Replicating HTML Download ===
-  function saveHtmlDownload() {
-    var state = ensureState();
-    var nowIso = new Date().toISOString();
-    state.annotations.updatedAt = nowIso;
+  // === Self-Replicating HTML Save ===
+  function buildOutput() {
+    ensureState().annotations.updatedAt = new Date().toISOString();
 
     var payload = serializeAnnotations();
-    var safeJson = JSON.stringify(payload).replace(/<\//g, "<\\/");
+    // An HTML comment opener in the data could keep the closing script tag from being recognized.
+    // It is not spelled out here because this file is itself inlined into a script element.
+    var safeJson = JSON.stringify(payload).replace(/<\//g, "<\\/").replace(/<(?=!--)/g, "\\u003c");
     var template = cleanTemplateHtml || ("<!DOCTYPE html>\n" + document.documentElement.outerHTML);
     var scriptTag = '<script id="annotation-data" type="application/json">\n' + safeJson + '\n<' + '/script>';
 
@@ -129,11 +147,14 @@
       outputHtml = template + "\n" + scriptTag + "\n";
     }
 
-    var blob = new Blob([outputHtml], { type: "text/html;charset=utf-8" });
+    return { payload: payload, blob: new Blob([outputHtml], { type: "text/html;charset=utf-8" }) };
+  }
+
+  function downloadBlob(blob) {
     var url = URL.createObjectURL(blob);
     var link = document.createElement("a");
     link.href = url;
-    link.download = "index.html";
+    link.download = SAVE_FILE_NAME;
     link.style.display = "none";
     document.body.appendChild(link);
     link.click();
@@ -141,13 +162,52 @@
     setTimeout(function () {
       URL.revokeObjectURL(url);
     }, 1500);
+  }
 
+  function markSaved(payload, message) {
     embeddedBaseline = cloneJson(payload);
     writeAutosaveRecord(payload, embeddedBaseline.updatedAt);
-    state.ui.dirty = false;
+    ensureState().ui.dirty = false;
     hideAutosaveBanner();
-    showToast("index.html を保存しました");
-    return outputHtml;
+    showToast(message);
+  }
+
+  // Resolves to a file handle, "cancelled", or null when the browser has no usable save dialog
+  async function pickSaveFile() {
+    if (typeof global.showSaveFilePicker !== "function") return null;
+    try {
+      return await global.showSaveFilePicker({
+        id: "study-map-save",
+        suggestedName: SAVE_FILE_NAME,
+        types: [{ description: "HTML", accept: { "text/html": [".html"] } }]
+      });
+    } catch (err) {
+      return err && err.name === "AbortError" ? "cancelled" : null;
+    }
+  }
+
+  async function saveHtml() {
+    if (isSaving) return;
+    isSaving = true;
+    try {
+      var handle = await pickSaveFile();
+      if (handle === "cancelled") return;
+
+      var output = buildOutput();
+      if (!handle) {
+        downloadBlob(output.blob);
+        markSaved(output.payload, "ダウンロードフォルダに保存しました");
+        return;
+      }
+      var writable = await handle.createWritable();
+      await writable.write(output.blob);
+      await writable.close();
+      markSaved(output.payload, handle.name + " を保存しました");
+    } catch (_) {
+      showToast("保存できませんでした。別の場所を選んでください");
+    } finally {
+      isSaving = false;
+    }
   }
 
   // === localStorage Autosave & Restore ===
@@ -208,9 +268,7 @@
       if (!record || !record.data || !Array.isArray(record.data.items)) return;
 
       var normalizedSaved = normalizePayload(record.data);
-      var savedItemsJson = JSON.stringify(normalizedSaved.items);
-      var embeddedItemsJson = JSON.stringify(embeddedBaseline.items);
-      if (savedItemsJson === embeddedItemsJson) return;
+      if (getContentJson(normalizedSaved) === getContentJson(embeddedBaseline)) return;
 
       var savedTs = Date.parse(record.updatedAt || normalizedSaved.updatedAt || 0) || 0;
       var embeddedTs = Date.parse(embeddedBaseline.updatedAt || 0) || 0;
@@ -252,13 +310,14 @@
       state.history.redoStack = [];
     }
 
-    state.annotations = cloneJson(dataToRestore);
+    applyPayload(dataToRestore);
     state.ui.dirty = true;
     pendingRestoreData = null;
     hideAutosaveBanner();
     if (StudyMap.annotations && typeof StudyMap.annotations.renderAnnotations === "function") {
       StudyMap.annotations.renderAnnotations();
     }
+    StudyMap.layout.reloadPages();
     showToast("自動保存データを復元しました");
     return true;
   }
@@ -278,7 +337,7 @@
     var saveBtn = document.getElementById("btn-save");
     if (saveBtn) {
       saveBtn.addEventListener("click", function () {
-        saveHtmlDownload();
+        saveHtml();
       });
     }
 
@@ -300,14 +359,15 @@
       if (e.defaultPrevented) return;
       if ((e.ctrlKey || e.metaKey) && (e.key || "").toLowerCase() === "s") {
         e.preventDefault();
-        saveHtmlDownload();
+        saveHtml();
       }
     }, false);
 
     if (StudyMap.bus && typeof StudyMap.bus.on === "function") {
       StudyMap.bus.on("annotations:changed", scheduleAutosave);
-      StudyMap.bus.on("shortcut:save", saveHtmlDownload);
-      StudyMap.bus.on("save:requested", saveHtmlDownload);
+      StudyMap.bus.on("pages:changed", scheduleAutosave);
+      StudyMap.bus.on("shortcut:save", saveHtml);
+      StudyMap.bus.on("save:requested", saveHtml);
     }
   }
 
@@ -328,7 +388,7 @@
     init: init,
     captureCleanTemplate: captureCleanTemplate,
     serializeAnnotations: serializeAnnotations,
-    saveHtmlDownload: saveHtmlDownload,
+    saveHtml: saveHtml,
     autosaveLocal: autosaveLocal,
     restoreLocal: restoreLocal,
     dismissAutosave: dismissAutosave,
@@ -344,6 +404,9 @@
     }
     if (sm.canvas && typeof sm.canvas.init === "function") {
       sm.canvas.init();
+    }
+    if (sm.pages && typeof sm.pages.init === "function") {
+      sm.pages.init();
     }
     if (sm.layout && typeof sm.layout.init === "function") {
       sm.layout.init();

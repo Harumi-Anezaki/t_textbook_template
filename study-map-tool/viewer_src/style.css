@@ -522,13 +522,6 @@ img.node-thumb {
   font-size: 12px;
 }
 
-#interact-target {
-  max-width: 420px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .interact-dot {
   width: 8px;
   height: 8px;
@@ -920,6 +913,32 @@ img.node-thumb {
 .ann-connector .ann-connector-hit {
   pointer-events: visibleStroke;
   cursor: pointer;
+}
+
+.ann-connector.is-selected {
+  outline: none;
+}
+
+.ann-connector.is-selected .ann-connector-hit {
+  stroke: rgba(37, 99, 235, 0.16);
+}
+
+/* Handles keep the same on-screen size at every zoom level */
+.ann-endpoint-handle {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: var(--shadow-sm);
+  transform: translate(-50%, -50%) scale(var(--inverse-scale, 1));
+  cursor: grab;
+}
+
+#app:not([data-mode="annotate"]) .ann-endpoint-handle,
+#app:not([data-tool="select"]) .ann-endpoint-handle {
+  display: none;
 }
 
 .ann-connector-label {

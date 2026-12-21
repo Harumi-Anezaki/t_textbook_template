@@ -482,6 +482,14 @@
     });
   }
 
+  // Mounted pages load again and receive their current saved state
+  function reloadPages() {
+    cardById.forEach(function (entry) {
+      if (entry.mediaKind === "iframe") entry.mediaKind = "none";
+    });
+    renderTreeNodes();
+  }
+
   // === Cross-Frame ResizeObserver Listener & Viewport Anchor Compensation ===
   function resolveNodeFromResizeEvent(event) {
     const data = event && event.data;
@@ -515,7 +523,7 @@
     const baseW = node.baseWidth || node.width || 960;
     const nextWidth = Number.isFinite(rawW) ? Math.max(baseW, Math.ceil(rawW)) : node.width;
 
-    if (Math.abs(nextHeight - node.height) < 2 && Math.abs(nextWidth - node.width) < 2) {
+    if (Math.abs(nextHeight - node.height) < 1 && Math.abs(nextWidth - node.width) < 1) {
       return;
     }
 
@@ -567,6 +575,7 @@
     computeLayout: computeLayout,
     getNodeRect: getNodeRect,
     findAnchorNodeAt: findAnchorNodeAt,
-    renderTreeNodes: renderTreeNodes
+    renderTreeNodes: renderTreeNodes,
+    reloadPages: reloadPages
   };
 })(window);

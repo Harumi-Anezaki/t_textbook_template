@@ -58,7 +58,7 @@ python ./study-map-tool/build.py <target_dir> [--force]
 | モード | `state.mode` | 切替方法 | 挙動 |
 | --- | --- | --- | --- |
 | ナビゲーション（初期値） | `"nav"` | `H` / ツールバー「移動」 / 操作終了・`Esc` | 全 `iframe` とアノテーション層を `pointer-events: none` とし、ドラッグでパン・ホイールでズーム。 |
-| 教材操作 | `"interact"` | `I` / ツールバー「教材操作」 / ノードカードのダブルクリック | `I` とツールバーでは対象を自動選択せず、視点も動かさない。クリックした教材だけが対象になる（別の教材をクリックすると切替、仮想ノードは対象外、ドラッグは移動）。ダブルクリックではその教材を直接対象にする。対象ノードの `iframe` のみ `pointer-events: auto` とし、ハイライト枠と `#interact-banner` を表示。教材内のアコーディオン・クイズ・テキスト選択が可能。 |
+| 教材操作 | `"interact"` | `I` / ツールバー「教材操作」 / ノードカードのダブルクリック | `I` とツールバーでは対象を自動選択せず、視点も動かさない。クリックした教材だけが対象になる（別の教材をクリックすると切替、仮想ノードは対象外、ドラッグは移動）。ダブルクリックではその教材を直接対象にする。対象ノードの `iframe` のみ `pointer-events: auto` とし、青いハイライト枠を表示する。`#interact-banner`（案内と終了ボタン）は対象が未選択の間だけ表示する。教材内のアコーディオン・クイズ・テキスト選択が可能。 |
 | 書き込み | `"annotate"` | `V` / ツールバー「書き込み」 / 各ツールショートカット・ボタン | 最前面のアノテーション層を有効化。中ボタンドラッグ・`Space + ドラッグ`・ホイールでキャンバス移動・ズーム可。 |
 
 ### 3.2 Miro 風アノテーション要素・機能一覧
@@ -72,7 +72,7 @@ python ./study-map-tool/build.py <target_dir> [--force]
 | 消しゴム (`eraser`) | ツールレール「消しゴム」 | ロックされていない `freehand` ストローク上をクリックまたはドラッグして消去。1回のドラッグ消去は1件の Undo スナップショットとして記録。 |
 | コメント (`comment`) | `C` | ピンアイコンを配置。クリック／ダブルクリックで `#comment-popup` を開閉し、タイトル・詳細メモ・解決済み状態を編集。 |
 | 図形 (`shape`) | `S` | `rect`（四角形）・`circle`（円・楕円）・`callout`（吹き出し）を配置。枠色・塗色・線幅・内部テキストを編集可能。 |
-| コネクタ／矢印 (`connector`) | `L` | ドラッグ始点・終点をノードまたは他アノテーション（`kind: "node"` / `"annotation"`、正規化相対位置 `rx, ry`）または自由座標（`kind: "point"`）へ接続。ベジェ曲線／直線切替、ダブルクリックで中央ラベル編集。接続先の移動・リサイズに自動追従。 |
+| コネクタ／矢印 (`connector`) | `L` | ドラッグ始点・終点をノードまたは他アノテーション（`kind: "node"` / `"annotation"`、正規化相対位置 `rx, ry`）または自由座標（`kind: "point"`）へ接続。ベジェ曲線／直線切替、ダブルクリックで中央ラベル編集。接続先の移動・リサイズに自動追従。選択ツールで選択すると両端にハンドルを表示し、ドラッグで接続先の変更や自由座標への移動ができる。線のドラッグでは全体を移動し、離した位置で両端を接続し直す。ロック中は動かせない。 |
 | フレーム (`frame`) | `F` | ドラッグ矩形内のノードを `nodeIds` として自動取り込み（外接矩形＋`padding: 40`＋上部ヘッダ `44px` に追従）。空ドラッグ時は自由座標フレームを作成。フレーム一覧パネル（`#frame-panel`）からワンクリックでズーム移動。 |
 
 - **作成後の入力**: 付箋・テキスト・図形・フレームは作成直後に編集欄を開き、コメントは本文欄にフォーカスする。ペン・蛍光ペン・消しゴム以外は、作成後に選択ツールへ戻る。
@@ -92,13 +92,14 @@ python ./study-map-tool/build.py <target_dir> [--force]
   - `Ctrl+Z` / `Cmd+Z`: Undo（履歴上限 `100`）
   - `Ctrl+Y` / `Ctrl+Shift+Z` / `Cmd+Shift+Z`: Redo
   - `Ctrl+F` / `Cmd+F`: 検索バー（`#search-bar`）を開いてフォーカス・全選択（閉じるときは `Escape` または `#search-close`）
-  - `Ctrl+S` / `Cmd+S`: 自己複製 `index.html` ダウンロード保存
+  - `Ctrl+S` / `Cmd+S`: 自己複製 `index.html` の保存。保存先を選ぶ画面を開く（文字の編集中は、入力内容を確定してから保存する）
   - `0`: 全体表示フィット（`#btn-fit-all`）
-  - `Escape`: 描画キャンセル → 編集中確定/キャンセル → コメントポップアップ閉じ → 検索バー閉じ → 選択解除 → ナビゲーションモードへ戻る
+  - `Escape`: 描画・移動・リサイズのキャンセル（元の位置に戻す） → 編集中確定/キャンセル → コメントポップアップ閉じ → 検索バー閉じ → 選択解除 → ナビゲーションモードへ戻る
   - `Space + ドラッグ` / 中ボタンドラッグ: どのモードでもキャンバスをパン
   - マウスホイール: カーソル位置中心でズーム（倍率 `0.1` 〜 `3.0`）
   - トラックパッドのピンチ（`Ctrl + ホイール`）: 同じくカーソル位置中心でズーム。1 回の操作で大きく変わるよう、感度を通常のホイールの約 2.7 倍にする
-- **クロスフレーム・ショートカット転送**: `resize_notifier.js` が教材 `<iframe>` 内の `Escape`, 修飾なし `H`, `Ctrl/Cmd+S`, `Ctrl/Cmd+F` を `postMessage({ type: "viewer-shortcut", ... })` で親ビューアへ転送する。
+- **クロスフレーム・ショートカット転送**: `resize_notifier.js` が教材 `<iframe>` 内の `Escape`, 修飾なし `H`, `Ctrl/Cmd+S`, `Ctrl/Cmd+F` を `postMessage({ type: "viewer-shortcut", ... })` で親ビューアへ転送する。教材内の入力欄を編集中は `Ctrl/Cmd+S` だけを転送する。
+- **クロスフレーム・ピンチ転送**: 教材操作モードで教材上をピンチ（`Ctrl + ホイール`）すると、`resize_notifier.js` がブラウザ全体のズームを止め、`postMessage({ type: "viewer-pinch", ... })` で親ビューアへ転送する。ビューアは教材の外でのピンチと同じ感度で、カーソル位置を中心にズームする。教材側がピンチを自分で処理した場合（`preventDefault()` 済み）は転送しない。
 - **検索 (`Ctrl+F`)**: ノードタイトル・付箋・テキスト・コメント（タイトル/本文）・図形テキスト・コネクタラベル・フレーム名を検索し、`focusWorldRect` でスムーズに移動。
 - **レイヤー管理 (`#layer-panel`)**: `zIndex` 降順で全アノテーションを表示し、表示/非表示（`visible`）、ロック（`locked`）、最前面（`bringToFront`）、最背面（`sendToBack`）を HTML/SVG 混在で制御。
 - **ミニマップ (`#minimap-canvas`)**: 全体ノード・エッジ・アノテーション・現在表示枠を描画し、クリック／ドラッグで視点移動。
@@ -106,13 +107,25 @@ python ./study-map-tool/build.py <target_dir> [--force]
 ### 3.4 動的レイアウト・アンカー補正・LOD・カリング
 - **動的ツリーレイアウト (`layout_engine.js`)**:
   - 左から右への階層ツリー配置（列間 `COLUMN_GAP = 140px`、兄弟サブツリー間 `SIBLING_GAP = 80px`、開始原点 `(60, 60)`）により、ノード高さに関わらず重なりゼロを保証。
-  - `resize_notifier.js` は `document.body` の `getBoundingClientRect` / `scrollWidth` / `scrollHeight` / `offsetHeight` を `ResizeObserver` と `MutationObserver` 等で監視し、`body` の外側余白を含めた寸法で `node-resize` を送信する。計測中だけ `html` / `body` の `height`・`min-height` を内容基準に置き換えるため、`100vh` / `100%` 指定や DOCTYPE なしの教材でも高さが内容に一致する。`body` 内の要素が `100vh` に依存して高さが伸び続ける場合は、内容の変化がないまま 5 回続いた時点で送信を止める。
+  - `resize_notifier.js` は `document.body` の `getBoundingClientRect` / `scrollWidth` / `scrollHeight` / `offsetHeight` を `ResizeObserver` と `MutationObserver` 等で監視し、`body` の外側余白を含めた寸法で `node-resize` を送信する。計測中だけ `html` / `body` の `height`・`min-height` を内容基準に置き換えるため、`100vh` / `100%` 指定や DOCTYPE なしの教材でも高さが内容に一致する。`body` 内の要素が `100vh` に依存して高さが伸び続ける場合は、内容の変化がないまま 5 回続いた時点で送信を止める。表示枠が内容に追従するため、ビューア内の教材にはスクロールバーを表示しない（表示倍率やズームの端数による 1px の不足でも出さない）。送信を止めた教材だけはスクロールできる。
   - `node-resize` 受信時は即座に `computeLayout()` を再計算し、トリガーとなったノードの画面上位置がズレないよう `state.viewport.panX -= (newX - oldX) * scale` / `panY -= (newY - oldY) * scale` でアンカー補正する。
 - **アノテーションアンカー構造**:
   - `sticky`, `text`, `freehand`, `comment`, `shape` は配置・移動時に周囲 `40px` 以内のノード（実ノード優先）を `anchorNodeId` として紐づけ、左上からの相対座標 `(dx, dy)` で保持する。
 - **LOD ＋ ビューポートカリング**:
   - 画面外ノード（可視矩形＋余白 `240px` 外）は `iframe` / `<img>` をアンマウントし `.is-culled` プレースホルダー化。
   - 可視範囲内で `scale < 0.45`（`lodThreshold`）なら `thumbnails/node-*.webp` の `<img>` を表示、`scale >= 0.45` なら実寸 `<iframe>` をマウントする。
+
+### 3.5 教材の操作状態の保存・復元 (`page_state.js`, `resize_notifier.js`)
+- **対象**: `<details>` と `aria-expanded` を持つボタンの開閉、テキスト入力欄（`<input>` / `<textarea>`）、チェックボックス、ラジオボタン、`<select>`。
+- **対象外**: パスワード・ファイル選択・非表示・ボタン型の `<input>`、`aria-haspopup` を持つメニュー、別ページへのリンク、`contenteditable`。
+- **保持**: 読み込み直後の状態との差分だけを `state.pageStates[nodeId]` に保持する。利用者が教材を操作するまでは記録しない。初期状態へ戻すと記録も消える。Undo/Redo の対象外。
+- **通信**: 教材は読み込み完了後に `page-ready` を送り、ビューアは `page-restore` で保存済みの状態を返す。以後の変化は `page-state` で送る。ビューアは、送信元がマウント中の教材 `<iframe>` の場合だけ受け付ける。復元が終わるまで（最長 1 秒）`node-resize` は送らない。
+- **復元時期**: 保存した `index.html` を開いたとき、LOD・カリングで外れた `<iframe>` を再マウントしたとき、自動保存データを復元したとき。
+- **復元方法**: 開閉ボタンはクリックして教材側の処理を動かし、入力欄は値を設定して `input` / `change` を発行する。要素は `id`、なければ `name`・`aria-controls`・`<summary>` の文字と出現順で特定するため、教材の編集で一致しなくなった項目は復元しない。
+- **教材独自の状態**: 教材は `document` で次の 2 つのイベントを受け取る。独自の状態は、上記の復元が終わった後に渡す。
+  - `study-map:save-state`: `event.detail` に JSON 化できる値を書き込む。操作のたびに呼ばれるため、副作用のない処理にする。
+  - `study-map:restore-state`: 保存した値を `event.detail` から読み、画面に反映する。
+- `scale < 0.45` で表示する WebP サムネイルは、操作状態を反映しない初期状態の画像とする。
 
 ---
 
@@ -121,9 +134,9 @@ python ./study-map-tool/build.py <target_dir> [--force]
 | 種別 | キー／ID／ファイル名 | 用途 | 形式・挙動 |
 | --- | --- | --- | --- |
 | ツリー埋め込みJSON | `<script id="tree-data">` | `build.py` が生成するノード階層・サイズ情報 | `version: 1`, `generatedAt`, `rootIds`, `nodes` |
-| アノテーション埋め込みJSON | `<script id="annotation-data">` | 書き込みデータ正本（再ビルド時・自己複製保存時に保持） | `version: 1`, `updatedAt`, `items`（`</` は `<\/` にエスケープ） |
+| アノテーション埋め込みJSON | `<script id="annotation-data">` | 書き込みと教材の操作状態の正本（再ビルド時・自己複製保存時に保持） | `version: 1`, `updatedAt`, `items`, `pageStates`（ノード ID ごとの `controls` / `custom`。ない場合は空として扱う）。`</` は `<\/`、`<!--` は `\u003c!--` にエスケープ |
 | 差分ビルドキャッシュ | `<target_dir>/.build_cache.json` | 共通アセットハッシュとページ別計測結果・HTMLハッシュ | `version: 1`, `sharedHashes`, `pages` |
-| 自己複製ダウンロード | `index.html`（ブラウザダウンロード） | `captureCleanTemplate()` で初期DOMを保持し、動的DOMを含まない純粋な `index.html` を Blob 出力 | 保存時に `ui.dirty = false` とし、`localStorage` 基準時刻も更新 |
+| 自己複製保存 | `index.html`（保存先はユーザーが選択） | `captureCleanTemplate()` で初期DOMを保持し、動的DOMを含まない純粋な `index.html` を出力 | `showSaveFilePicker` で選ばれたファイルへ直接書き込む。非対応ブラウザではダウンロードする。キャンセル・失敗時は保存済みにしない。保存時に `ui.dirty = false` とし、`localStorage` 基準時刻も更新 |
 | `localStorage` 自動保存 | `study_map_autosave_v1_<encoded_pathname>` | 不意のタブ閉じ対策の自動一時保存（`400ms` デバウンス） | `{ updatedAt, embeddedUpdatedAt, data }`。埋め込みデータより新しい差分がある起動時に `#autosave-banner` で復元通知 |
 
 ---

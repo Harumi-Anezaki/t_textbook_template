@@ -70,6 +70,7 @@
       rootIds: [],
       nodes: {}
     },
+    pageStates: {},
     annotations: {
       version: 1,
       updatedAt: "",
@@ -214,6 +215,7 @@
         "px) scale(" +
         state.viewport.scale +
         ")";
+      dom.world.style.setProperty("--inverse-scale", String(1 / state.viewport.scale));
     }
     if (dom.zoomLabel) {
       dom.zoomLabel.textContent = Math.round(state.viewport.scale * 100) + "%";
@@ -257,6 +259,27 @@
     state.viewport.panY = sy - wy * newScale;
     renderViewport();
     renderMinimap();
+  }
+
+  function pinchAt(deltaY, clientX, clientY) {
+    const delta = clamp(deltaY, -PINCH_MAX_DELTA, PINCH_MAX_DELTA);
+    zoomAt(Math.exp(-delta * PINCH_ZOOM_RATE), clientX, clientY);
+  }
+
+  // A pinch inside a textbook iframe is forwarded with coordinates local to that iframe
+  function handleFramePinch(event) {
+    const data = event.data;
+    const x = Number(data.clientX);
+    const y = Number(data.clientY);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !dom.treeNodesLayer) return;
+    const frames = Array.from(dom.treeNodesLayer.querySelectorAll("iframe.node-frame"));
+    const frame = frames.find(function (item) {
+      return item.contentWindow === event.source;
+    });
+    if (!frame) return;
+    const rect = frame.getBoundingClientRect();
+    const scale = state.viewport.scale;
+    pinchAt(Number(data.deltaY), rect.left + x * scale, rect.top + y * scale);
   }
 
   function focusWorldRect(rect, padding) {
@@ -527,10 +550,7 @@
     }
     if (dom.interactBanner) {
       const target = state.tree.nodes[state.activeInteractNodeId];
-      dom.interactBanner.classList.toggle("is-hidden", state.mode !== "interact");
-      if (dom.interactPrompt) dom.interactPrompt.classList.toggle("is-hidden", Boolean(target));
-      if (dom.interactTarget) dom.interactTarget.classList.toggle("is-hidden", !target);
-      if (target && dom.interactNodeLabel) dom.interactNodeLabel.textContent = target.title;
+      dom.interactBanner.classList.toggle("is-hidden", state.mode !== "interact" || Boolean(target));
     }
   }
 
@@ -681,8 +701,8 @@
 
     if (ctrlOrMeta && lower === "s") {
       if (originalEvent) originalEvent.preventDefault();
-      if (StudyMap.persistence && typeof StudyMap.persistence.saveHtmlDownload === "function") {
-        StudyMap.persistence.saveHtmlDownload();
+      if (StudyMap.persistence && typeof StudyMap.persistence.saveHtml === "function") {
+        StudyMap.persistence.saveHtml();
       }
       return;
     }
@@ -816,10 +836,11 @@
         "wheel",
         function (e) {
           e.preventDefault();
-          const factor = e.ctrlKey
-            ? Math.exp(-clamp(e.deltaY, -PINCH_MAX_DELTA, PINCH_MAX_DELTA) * PINCH_ZOOM_RATE)
-            : Math.exp(-e.deltaY * WHEEL_ZOOM_RATE);
-          zoomAt(factor, e.clientX, e.clientY);
+          if (e.ctrlKey) {
+            pinchAt(e.deltaY, e.clientX, e.clientY);
+          } else {
+            zoomAt(Math.exp(-e.deltaY * WHEEL_ZOOM_RATE), e.clientX, e.clientY);
+          }
         },
         { passive: false }
       );
@@ -972,8 +993,12 @@
 
     global.addEventListener("message", function (event) {
       const data = event && event.data;
-      if (!data || data.type !== "viewer-shortcut") return;
-      handleShortcut(data, null);
+      if (!data) return;
+      if (data.type === "viewer-shortcut") {
+        handleShortcut(data, null);
+      } else if (data.type === "viewer-pinch") {
+        handleFramePinch(event);
+      }
     });
 
     global.addEventListener("resize", function () {
@@ -1007,9 +1032,6 @@
     dom.btnZoomIn = doc.getElementById("btn-zoom-in");
     dom.btnZoomOut = doc.getElementById("btn-zoom-out");
     dom.interactBanner = doc.getElementById("interact-banner");
-    dom.interactPrompt = doc.getElementById("interact-prompt");
-    dom.interactTarget = doc.getElementById("interact-target");
-    dom.interactNodeLabel = doc.getElementById("interact-node-label");
     dom.btnExitInteract = doc.getElementById("btn-exit-interact");
     dom.btnFitAll = doc.getElementById("btn-fit-all");
     dom.btnToggleLayers = doc.getElementById("btn-toggle-layers");

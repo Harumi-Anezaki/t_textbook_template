@@ -58,7 +58,8 @@ def sha256_file(path: Path) -> str:
 
 
 def safe_script_json(obj: Any) -> str:
-    return json.dumps(obj, ensure_ascii=False).replace("</", "<\\/")
+    # "<!--" followed by "<script" would keep the closing script tag from being recognized
+    return json.dumps(obj, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "\\u003c!--")
 
 
 def extract_title(html_text: str, slug: str) -> str:
@@ -342,6 +343,7 @@ def default_annotation_data() -> dict[str, Any]:
         "version": 1,
         "updatedAt": utc_now_iso(),
         "items": [],
+        "pageStates": {},
     }
 
 
@@ -384,10 +386,12 @@ def extract_existing_annotations(index_path: Path) -> dict[str, Any]:
     if not isinstance(updated_at, str) or not updated_at.strip():
         updated_at = utc_now_iso()
 
+    page_states = parsed.get("pageStates")
     return {
         "version": 1,
         "updatedAt": updated_at,
         "items": parsed["items"],
+        "pageStates": page_states if isinstance(page_states, dict) else {},
     }
 
 
@@ -402,6 +406,7 @@ def bundle_viewer_html(
         "core_canvas.js",
         "layout_engine.js",
         "annotation_engine.js",
+        "page_state.js",
         "persistence.js",
     ]
     contents: dict[str, str] = {}
@@ -427,6 +432,7 @@ def bundle_viewer_html(
             contents["core_canvas.js"],
             contents["layout_engine.js"],
             contents["annotation_engine.js"],
+            contents["page_state.js"],
             contents["persistence.js"],
         ]
     )

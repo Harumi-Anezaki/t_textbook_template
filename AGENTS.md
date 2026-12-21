@@ -33,13 +33,14 @@
 │   ├── requirements.txt                # playwright, Pillow, pytest
 │   ├── build.py                        # 教材スキャン・計測撮影・差分キャッシュ・単一HTMLバンドラ
 │   ├── default_common.css              # 教材用デフォルト共通CSS（オフライン完結）
-│   ├── resize_notifier.js              # 教材iframeから親ビューアへのリサイズ／ショートカット通知
+│   ├── resize_notifier.js              # 教材iframe側の通知（リサイズ／ショートカット／ピンチ）と操作状態の読み書き
 │   ├── viewer_src/
 │   │   ├── template.html               # ビューアベースHTML（ツールバー・パネル・ミニマップ等）
 │   │   ├── style.css                   # ビューアUI・ノードカード・アノテーションCSS
 │   │   ├── core_canvas.js              # 無限キャンバス操作・モード管理・ミニマップ・ショートカット
 │   │   ├── layout_engine.js            # 左→右ツリー座標計算・LOD/カリング・アンカー視点補正
 │   │   ├── annotation_engine.js        # 7種Miro風ツール＋消去・検索・レイヤー・Undo/Redo
+│   │   ├── page_state.js               # 教材ごとの操作状態（開閉・入力・選択）の保持と受け渡し
 │   │   └── persistence.js              # 単一ブート入口・自己複製保存・localStorage自動保存
 │   └── tests/
 │       ├── conftest.py                 # pytest フィクスチャ・分離コピー・Playwright設定
