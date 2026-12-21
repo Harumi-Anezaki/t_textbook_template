@@ -127,8 +127,7 @@ python ./study-map-tool/build.py <target_dir> [--force] [--allow-missing-parents
 - **LOD ＋ ビューポートカリング**:
   - 画面外ノード（可視矩形＋余白 `240px` 外）は `iframe` / `<img>` をアンマウントし `.is-culled` プレースホルダー化。
   - 可視範囲内で `scale < 0.45`（`lodThreshold`）なら `thumbnails/node-*.webp` の `<img>` を表示、`scale >= 0.45` なら実寸 `<iframe>` をマウントする。
-  - 開閉などでビルド時から大きさが `8px` を超えて変わった教材は、画像では正しく表せないため、`scale >= 0.15`（`resizedLodThreshold`）まで実寸 `<iframe>` を表示する。
-  - `<img>` は縦横比を保って上端に合わせる。枠のほうが高い場合、下側は空白になる。
+  - `<img>` はビルド時の見た目を縦横比を保って枠の中央に表示する。開閉などで枠が高くなった教材では、上下が均等に空白になる。
 
 ### 3.5 教材の操作状態の保存・復元 (`page_state.js`, `resize_notifier.js`)
 - **対象**: `<details>` と `aria-expanded` を持つボタンの開閉、テキスト入力欄（`<input>` / `<textarea>`）、チェックボックス、ラジオボタン、`<select>`。
@@ -140,7 +139,7 @@ python ./study-map-tool/build.py <target_dir> [--force] [--allow-missing-parents
 - **教材独自の状態**: 教材は `document` で次の 2 つのイベントを受け取る。独自の状態は、上記の復元が終わった後に渡す。
   - `study-map:save-state`: `event.detail` に JSON 化できる値を書き込む。操作のたびに呼ばれるため、副作用のない処理にする。
   - `study-map:restore-state`: 保存した値を `event.detail` から読み、画面に反映する。
-- 縮小時の WebP サムネイルは、操作状態を反映しない初期状態の画像とする。大きさが変わった教材だけは、3.4 の規則により `scale >= 0.15` で実物を表示する。
+- `scale < 0.45` で表示する WebP サムネイルは、操作状態を反映しない初期状態の画像とする。
 
 ---
 

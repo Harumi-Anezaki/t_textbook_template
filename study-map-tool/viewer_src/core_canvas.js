@@ -64,8 +64,7 @@
       scale: 0.75,
       minScale: 0.01,
       maxScale: 3.0,
-      lodThreshold: 0.45,
-      resizedLodThreshold: 0.15
+      lodThreshold: 0.45
     },
     tree: {
       rootIds: [],

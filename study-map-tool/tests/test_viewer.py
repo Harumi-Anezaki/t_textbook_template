@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import io
 from pathlib import Path
 from typing import Callable
 
+from PIL import Image
 import pytest
 from playwright.sync_api import Browser, BrowserContext, Frame, Page
 
@@ -1276,8 +1278,8 @@ def test_viewer_page_state_survives_lod_save_and_rebuild(
         assert abs(height - open_height) <= 1
         assert _interact(target, "node-02-01-01").evaluate(read_quiz) == quiz_before
 
-    # Zooming far out unmounts every page
-    page.evaluate("() => { window.StudyMap.canvas.fitAll(); window.StudyMap.canvas.zoomAt(0.2); }")
+    # Zooming out below the LOD threshold unmounts every page
+    page.evaluate("() => { window.StudyMap.canvas.fitAll(); window.StudyMap.canvas.zoomAt(0.5); }")
     page.wait_for_function("() => document.querySelectorAll('iframe.node-frame').length === 0")
     assert_restored(page)
 
@@ -1300,44 +1302,30 @@ def test_viewer_page_state_survives_lod_save_and_rebuild(
     assert list(reopened.evaluate("() => window.StudyMap.state.pageStates")) == ["node-01-01-01"]
 
 
-def test_viewer_resized_page_looks_right_when_zoomed_out(viewer_page: Page) -> None:
+def test_viewer_resized_page_centers_its_image_when_zoomed_out(viewer_page: Page) -> None:
     page = viewer_page
     node_id = "node-01-01-01"
-    card = page.locator(f'.node-card[data-node-id="{node_id}"]')
-    zoom_to = """(scale) => {
-        const c = window.StudyMap.canvas;
-        c.zoomAt(scale / window.StudyMap.state.viewport.scale);
-    }"""
     _interact(page, node_id).locator(".accordion-btn").nth(1).click()
     page.wait_for_timeout(300)
-
-    # The build-time image shows the closed page, so the resized page itself stays visible
-    page.evaluate(zoom_to, 0.3)
-    page.wait_for_timeout(200)
-    assert card.locator("iframe.node-frame").count() == 1
-    assert page.locator("iframe.node-frame").count() == 1
-
-    # Far away an image is enough, but it must not be stretched over the taller card
-    page.evaluate(zoom_to, 0.1)
-    image = card.locator("img.node-thumb")
+    page.evaluate("() => window.StudyMap.canvas.zoomAt(0.4 / window.StudyMap.state.viewport.scale)")
+    image = page.locator(f'.node-card[data-node-id="{node_id}"] img.node-thumb')
     image.wait_for(state="attached")
     page.wait_for_function("(img) => img.complete && img.naturalWidth > 0", arg=image.element_handle())
     assert page.locator("iframe.node-frame").count() == 0
-    fit, top_gap, stretch = image.evaluate(
-        """(img) => {
-            const box = img.getBoundingClientRect();
-            const top = img.parentElement.getBoundingClientRect().top;
-            return [getComputedStyle(img).objectFit, box.top - top,
-                (box.height / box.width) / (img.naturalHeight / img.naturalWidth)];
-        }"""
-    )
-    assert abs(top_gap) < 1 and abs(stretch - 1) < 0.02, (fit, top_gap, stretch)
 
-    # Back at its original size, the image is right again
-    _interact(page, node_id).locator(".accordion-btn").nth(1).click()
-    page.wait_for_timeout(300)
-    page.evaluate(zoom_to, 0.3)
-    page.wait_for_function("() => document.querySelectorAll('iframe.node-frame').length === 0")
+    # Color the empty part, then measure it; the outermost rows are blended with the card edge
+    image.evaluate("(img) => { img.style.background = 'rgb(255, 0, 255)'; }")
+    box = image.bounding_box()
+    natural = image.evaluate("(img) => img.naturalHeight / img.naturalWidth")
+    assert box is not None and box["height"] > box["width"] * natural + 40
+    pixels = Image.open(io.BytesIO(page.screenshot(clip=box))).convert("RGB")
+    edge = 2
+    column = [
+        pixels.getpixel((pixels.width // 2, y)) == (255, 0, 255) for y in range(edge, pixels.height - edge)
+    ]
+    top, bottom = column.index(False) + edge, column[::-1].index(False) + edge
+    assert abs(top - bottom) <= 2 and top > 15
+    assert abs((pixels.height - top - bottom) - box["width"] * natural) <= 3
 
 
 def test_viewer_page_state_covers_forms_and_custom_state(viewer_context: BrowserContext, tmp_path: Path) -> None:
@@ -1403,7 +1391,7 @@ def test_viewer_page_state_works_with_guide_template(viewer_context: BrowserCont
     expected = [True, "a", "\u4e0d\u6b63\u89e3\u3002", "block"]
     assert frame.evaluate(read) == expected
 
-    page.evaluate("() => { window.StudyMap.canvas.setMode('nav'); window.StudyMap.canvas.zoomAt(0.1); }")
+    page.evaluate("() => { window.StudyMap.canvas.setMode('nav'); window.StudyMap.canvas.zoomAt(0.2); }")
     page.wait_for_function("() => document.querySelectorAll('iframe.node-frame').length === 0")
     assert _interact(page, "node-01").evaluate(read) == expected
     assert errors == []

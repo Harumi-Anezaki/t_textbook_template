@@ -11,7 +11,6 @@
   const ORIGIN_Y = 60;
   const CULL_MARGIN = 240;
   const ANCHOR_MARGIN = 40;
-  const THUMB_SIZE_TOLERANCE = 8;
 
   const dom = {
     edgesLayer: null,
@@ -87,7 +86,6 @@
         parentId: src.parentId || null,
         childrenIds: Array.isArray(src.childrenIds) ? src.childrenIds.slice() : [],
         baseWidth: width,
-        baseHeight: height,
         width: width,
         height: height,
         x: 0,
@@ -430,14 +428,6 @@
     entry.mediaKind = kind;
   }
 
-  // The thumbnail shows the page as built; after a resize only the page itself looks right
-  function isResizedSinceBuild(node) {
-    return (
-      Math.abs(node.height - node.baseHeight) > THUMB_SIZE_TOLERANCE ||
-      Math.abs(node.width - node.baseWidth) > THUMB_SIZE_TOLERANCE
-    );
-  }
-
   function renderTreeNodes() {
     if (!dom.nodesLayer) return;
     renderTreeEdges();
@@ -448,7 +438,7 @@
       StudyMap.canvas && typeof StudyMap.canvas.getVisibleWorldRect === "function"
         ? StudyMap.canvas.getVisibleWorldRect(CULL_MARGIN)
         : { x: -10000, y: -10000, width: 20000, height: 20000 };
-    const scale = state.viewport.scale;
+    const isCloseLod = state.viewport.scale >= state.viewport.lodThreshold;
 
     // Remove cards for deleted nodes if any
     cardById.forEach(function (entry, id) {
@@ -498,10 +488,7 @@
       }
 
       card.classList.remove("is-culled");
-      const threshold = isResizedSinceBuild(node)
-        ? state.viewport.resizedLodThreshold
-        : state.viewport.lodThreshold;
-      if (scale >= threshold) {
+      if (isCloseLod) {
         setCardMedia(entry, node, "iframe");
       } else {
         setCardMedia(entry, node, node.thumbnail ? "thumb" : "culled");

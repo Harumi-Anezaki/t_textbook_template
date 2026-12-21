@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from conftest import extract_script_json, run_build_cli
+import annotation_data
 import page_numbers
 
 
@@ -132,7 +133,7 @@ def test_backups_keep_notes_and_show_notes_reads_them(tmp_path: Path) -> None:
         (backups / f"index_202001{day}-000000.html").write_text(str(day), encoding="utf-8")
     proc = run_build_cli(book)
     assert proc.returncode == 0 and "Corrupt" in proc.stderr
-    kept = sorted(path.name for path in backups.iterdir())
-    assert len(kept) == 10
-    assert (backups / kept[-1]).read_text(encoding="utf-8") == broken
-    assert (backups / kept[-2]).read_bytes() == original
+    kept = annotation_data.list_backups(book)
+    assert len(kept) == len(list(backups.iterdir())) == 10
+    assert kept[-1].read_text(encoding="utf-8") == broken
+    assert kept[-2].read_bytes() == original
