@@ -669,17 +669,176 @@ def test_viewer_panel_buttons_toggle_once_per_click(viewer_page: Page, button: s
     assert viewer_page.evaluate(has_active, button) is False
 
 
-@pytest.mark.parametrize("width", [900, 1280, 1920])
-def test_viewer_bars_do_not_overlap_toolbar(viewer_page: Page, width: int) -> None:
-    viewer_page.set_viewport_size({"width": width, "height": 800})
+@pytest.mark.parametrize("size", [(900, 600), (1280, 800), (1920, 1080)])
+def test_viewer_bars_do_not_overlap(viewer_page: Page, size: tuple[int, int]) -> None:
+    viewer_page.set_viewport_size({"width": size[0], "height": size[1]})
+
+    def box(selector: str) -> dict[str, float]:
+        found = viewer_page.locator(selector).bounding_box()
+        assert found is not None, selector
+        return found
+
+    def overlap(first: str, second: str) -> bool:
+        return _nodes_overlap([box(first), box(second)])
+
     viewer_page.evaluate("() => window.StudyMap.canvas.setMode('interact', 'node-01')")
-    viewer_page.wait_for_timeout(100)
-    toolbar = viewer_page.locator("#toolbar").bounding_box()
-    options = viewer_page.locator("#tool-options-bar").bounding_box()
-    banner = viewer_page.locator("#interact-banner").bounding_box()
-    assert toolbar is not None and options is not None and banner is not None
-    assert options["y"] >= toolbar["y"] + toolbar["height"]
-    assert banner["y"] >= toolbar["y"] + toolbar["height"]
+    viewer_page.locator("#btn-toggle-layers").click()
+    viewer_page.locator("#btn-toggle-search").click()
+    assert box("#toolbar")["height"] < 60
+    for selector in ("#tool-rail", "#interact-banner", "#layer-panel", "#search-bar"):
+        assert not overlap("#toolbar", selector), selector
+    for selector in ("#interact-banner", "#layer-panel", "#minimap"):
+        assert not overlap("#tool-rail", selector), selector
+    assert not overlap("#interact-banner", "#layer-panel")
+
+    viewer_page.locator('button[data-tool="shape"]').click()
+    assert not overlap("#toolbar", "#tool-options-bar")
+    assert not overlap("#tool-rail", "#tool-options-bar")
+
+
+def test_viewer_interact_mode_never_picks_a_target(viewer_page: Page) -> None:
+    page = viewer_page
+    status = """() => [window.StudyMap.state.mode, window.StudyMap.state.activeInteractNodeId,
+        JSON.stringify(window.StudyMap.state.viewport)]"""
+
+    def center(node_id: str) -> tuple[float, float]:
+        found = page.locator(f'.node-card[data-node-id="{node_id}"]').bounding_box()
+        assert found is not None
+        return found["x"] + found["width"] / 2, found["y"] + found["height"] / 2
+
+    # Hovering a node and entering the mode selects nothing and keeps the view
+    page.mouse.move(*center("node-01-01"))
+    view_before = page.evaluate(status)[2]
+    page.keyboard.press("i")
+    assert page.evaluate(status) == ["interact", None, view_before]
+    assert page.locator("#interact-prompt").is_visible()
+    assert page.locator(".node-card.is-interacting").count() == 0
+
+    # Dragging pans without selecting
+    x, y = center("node-01-01")
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x - 40, y + 20, steps=4)
+    page.mouse.up()
+    mode, target, view_after = page.evaluate(status)
+    assert (mode, target) == ("interact", None)
+    assert view_after != view_before
+
+    # Only a click selects, and the virtual node is never selectable
+    page.mouse.click(*center("node-02"))
+    assert page.evaluate(status)[1] is None
+    page.mouse.click(*center("node-01-01"))
+    assert page.evaluate(status)[1] == "node-01-01"
+    assert page.locator("#interact-target").is_visible()
+    page.evaluate("() => window.StudyMap.canvas.fitAll()")
+    page.mouse.click(*center("node-02-01"))
+    assert page.evaluate(status)[1] == "node-02-01"
+
+    # Leaving and re-entering starts without a target again
+    page.keyboard.press("h")
+    page.keyboard.press("i")
+    assert page.evaluate(status)[1] is None
+
+
+def test_viewer_tool_options_follow_tool_and_selection(viewer_page: Page) -> None:
+    page = viewer_page
+
+    def visible_options() -> list[str]:
+        return page.evaluate(
+            """() => [...document.querySelectorAll('#tool-options-bar [id^="opt-"]')]
+                .filter(el => el.offsetParent !== null).map(el => el.id)"""
+        )
+
+    assert visible_options() == []
+    assert page.locator("#tool-rail .is-active").count() == 0
+    page.locator('button[data-tool="pen"]').click()
+    assert visible_options() == ["opt-pen-color", "opt-pen-width"]
+    page.locator('button[data-tool="eraser"]').click()
+    assert not page.locator("#tool-options-bar").is_visible()
+
+    page.keyboard.press("v")
+    assert visible_options() == []
+    page.evaluate(
+        """() => window.StudyMap.annotations.createItem(
+            { type: 'shape', data: { shapeType: 'circle', strokeColor: '#ff0000' } })"""
+    )
+    assert visible_options() == ["opt-shape-type", "opt-shape-stroke", "opt-shape-fill"]
+    assert page.locator("#opt-shape-type").input_value() == "circle"
+    assert page.locator("#opt-shape-stroke").input_value() == "#ff0000"
+
+    page.keyboard.press("Escape")
+    assert visible_options() == []
+    assert page.locator(".ann-item.is-selected").count() == 0
+
+
+def test_viewer_pinch_zooms_more_than_wheel(viewer_page: Page) -> None:
+    page = viewer_page
+
+    def zoom_ratio(delta: int, pinch: bool) -> float:
+        page.evaluate("() => window.StudyMap.canvas.fitAll()")
+        before = page.evaluate("() => window.StudyMap.state.viewport.scale")
+        page.mouse.move(640, 400)
+        if pinch:
+            page.keyboard.down("Control")
+        for _ in range(10):
+            page.mouse.wheel(0, delta)
+        if pinch:
+            page.keyboard.up("Control")
+        page.wait_for_timeout(150)
+        return page.evaluate("() => window.StudyMap.state.viewport.scale") / before
+
+    assert abs(zoom_ratio(-10, pinch=False) - 1.162) < 0.02
+    assert abs(zoom_ratio(-10, pinch=True) - 1.492) < 0.02
+    assert abs(zoom_ratio(10, pinch=True) - 0.670) < 0.02
+
+
+# Contains every single-letter shortcut
+_TYPED = "hi vn tpc slf 0"
+
+
+@pytest.mark.parametrize(
+    ("key", "item_type", "field"),
+    [
+        ("n", "sticky", "text"),
+        ("t", "text", "text"),
+        ("s", "shape", "text"),
+        ("c", "comment", "text"),
+        ("f", "frame", "title"),
+    ],
+)
+def test_viewer_typing_after_creation_is_not_a_shortcut(
+    viewer_page: Page, key: str, item_type: str, field: str
+) -> None:
+    page = viewer_page
+    page.keyboard.press(key)
+    page.mouse.click(460, 600)
+    page.wait_for_function("() => /INPUT|TEXTAREA/.test(document.activeElement.tagName)")
+    page.keyboard.type(_TYPED)
+    assert page.evaluate("() => window.StudyMap.state.mode") == "annotate"
+
+    page.mouse.click(300, 680)
+    items = page.evaluate("() => window.StudyMap.state.annotations.items")
+    assert [(item["type"], item["data"][field]) for item in items] == [(item_type, _TYPED)]
+    assert page.evaluate("() => window.StudyMap.state.tool") == "select"
+
+
+def test_viewer_open_text_inputs_survive_rerender_and_escape(viewer_page: Page) -> None:
+    page = viewer_page
+    page.keyboard.press("n")
+    page.mouse.click(460, 600)
+    page.keyboard.type("before ")
+    page.evaluate("() => window.StudyMap.bus.emit('layout:updated', {})")
+    page.keyboard.type("hint")
+    page.mouse.click(300, 680)
+    assert page.evaluate("() => window.StudyMap.state.annotations.items[0].data.text") == "before hint"
+
+    page.keyboard.press("c")
+    page.mouse.click(900, 300)
+    page.wait_for_function("() => document.activeElement.matches('.comment-popup-text')")
+    page.keyboard.type("keep this")
+    page.keyboard.press("Escape")
+    assert not page.locator("#comment-popup").is_visible()
+    assert page.evaluate("() => window.StudyMap.state.annotations.items[1].data.text") == "keep this"
 
 
 _LINES = "<p>line</p>" * 30

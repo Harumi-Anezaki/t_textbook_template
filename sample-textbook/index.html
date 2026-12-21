@@ -77,6 +77,18 @@ html, body {
   cursor: grab;
 }
 
+#app[data-mode="interact"] #canvas-viewport {
+  cursor: grab;
+}
+
+#app[data-mode="interact"] .node-card:not(.is-virtual) {
+  cursor: pointer;
+}
+
+#app[data-mode="interact"] .node-card:not(.is-virtual):hover {
+  border-color: var(--accent);
+}
+
 #app.is-panning #canvas-viewport,
 #app.is-space-panning #canvas-viewport {
   cursor: grabbing !important;
@@ -295,9 +307,17 @@ img.node-thumb {
   font-size: 12px;
 }
 
-/* === Top Toolbar & Tool Options Bar === */
-#toolbar {
+/* === Top Toolbar, Tool Rail & Tool Options Bar === */
+#toolbar,
+#tool-rail,
+#tool-options-bar {
   position: fixed;
+  background: rgba(255, 255, 255, 0.97);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-md);
+}
+
+#toolbar {
   top: 10px;
   left: 50%;
   transform: translateX(-50%);
@@ -305,21 +325,24 @@ img.node-thumb {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   width: max-content;
   max-width: calc(100vw - 24px);
-  padding: 6px 8px;
-  background: rgba(255, 255, 255, 0.96);
-  border: 1px solid var(--border-subtle);
+  padding: 5px 6px;
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
-  backdrop-filter: blur(8px);
 }
 
 .toolbar-group {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
+}
+
+.mode-switch {
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
 }
 
 .toolbar-sep {
@@ -329,83 +352,128 @@ img.node-thumb {
   background: var(--border-subtle);
 }
 
-.toolbar-btn {
+.toolbar-btn,
+.rail-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid transparent;
+  justify-content: center;
+  border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-primary);
+  color: var(--text-secondary);
   font-family: inherit;
-  font-size: 12px;
-  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
 }
 
-.toolbar-btn svg {
-  width: 14px;
-  height: 14px;
-  fill: currentColor;
+.toolbar-btn {
+  gap: 6px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0 10px;
+  font-size: 13px;
 }
 
-.toolbar-btn:hover {
+.toolbar-btn svg,
+.rail-btn svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.toolbar-btn:hover,
+.rail-btn:hover {
   background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
-.toolbar-btn.is-active {
+.toolbar-btn:focus-visible,
+.rail-btn:focus-visible,
+.zoom-controls button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.toolbar-btn.is-active,
+.rail-btn.is-active {
   background: var(--accent-soft);
-  border-color: var(--accent);
   color: var(--accent);
   font-weight: 600;
 }
 
-.toolbar-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.toolbar-btn-primary {
+.mode-switch .toolbar-btn.is-active,
+.toolbar-btn-primary,
+.toolbar-btn-primary:hover {
   background: var(--accent);
   color: var(--accent-contrast);
 }
 
-.toolbar-btn-primary:hover {
-  background: #1d4ed8;
+.toolbar-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
-.zoom-badge {
-  min-width: 44px;
-  text-align: center;
-  font-family: var(--font-mono);
+#tool-rail {
+  top: 50%;
+  left: 12px;
+  transform: translateY(-50%);
+  z-index: 47;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px;
+  border-radius: var(--radius-lg);
+}
+
+.rail-btn {
+  flex-direction: column;
+  gap: 2px;
+  width: 54px;
+  height: 44px;
   font-size: 11px;
-  color: var(--text-secondary);
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface-muted);
-  border: 1px solid var(--border-subtle);
+}
+
+.rail-sep {
+  height: 1px;
+  margin: 3px 6px;
+  background: var(--border-subtle);
 }
 
 #tool-options-bar {
-  position: fixed;
-  top: calc(var(--toolbar-bottom, 50px) + 8px);
+  top: calc(var(--toolbar-bottom, 56px) + 8px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 48;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 14px;
   width: max-content;
-  max-width: calc(100vw - 24px);
-  padding: 5px 12px;
-  background: rgba(255, 255, 255, 0.94);
-  border: 1px solid var(--border-subtle);
+  max-width: calc(100vw - 176px);
+  padding: 6px 12px;
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
+}
+
+@media (max-width: 800px) {
+  .toolbar-btn span {
+    display: none;
+  }
+}
+
+@media (max-height: 640px) {
+  .rail-btn {
+    width: 36px;
+    height: 32px;
+  }
+
+  .rail-btn span {
+    display: none;
+  }
 }
 
 .opt-field {
@@ -444,9 +512,9 @@ img.node-thumb {
 /* === Interact Banner === */
 #interact-banner {
   position: fixed;
-  top: calc(var(--toolbar-bottom, 50px) + 54px);
+  top: calc(var(--toolbar-bottom, 56px) + 8px);
   width: max-content;
-  max-width: calc(100vw - 24px);
+  max-width: calc(100vw - 176px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 49;
@@ -461,6 +529,13 @@ img.node-thumb {
   font-size: 12px;
 }
 
+#interact-target {
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .interact-dot {
   width: 8px;
   height: 8px;
@@ -469,6 +544,7 @@ img.node-thumb {
 }
 
 #btn-exit-interact {
+  flex-shrink: 0;
   padding: 3px 10px;
   border: 1px solid rgba(255, 255, 255, 0.4);
   border-radius: var(--radius-sm);
@@ -576,7 +652,7 @@ img.node-thumb {
 
 .side-panel {
   top: calc(var(--toolbar-bottom, 50px) + 54px);
-  left: 16px;
+  left: 92px;
   width: 268px;
   max-height: calc(100vh - 180px);
   display: flex;
@@ -584,7 +660,7 @@ img.node-thumb {
 }
 
 #frame-panel {
-  left: 296px;
+  left: 372px;
 }
 
 .panel-header {
@@ -663,6 +739,42 @@ img.node-thumb {
   height: 130px;
   border-radius: 6px;
   cursor: crosshair;
+}
+
+.zoom-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 4px;
+}
+
+.zoom-controls button {
+  height: 28px;
+  min-width: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.zoom-controls button:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+#zoom-label {
+  min-width: 42px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+#btn-fit-all {
+  margin-left: auto;
 }
 
 /* === Annotations (M2B Compatibility Styles) === */
@@ -953,7 +1065,7 @@ img.node-thumb {
 
 #toast-container {
   position: fixed;
-  left: 16px;
+  left: 92px;
   bottom: 16px;
   z-index: 75;
   display: flex;
@@ -986,101 +1098,148 @@ img.node-thumb {
       </div>
     </main>
 
-    <header id="toolbar" role="toolbar" aria-label="Main toolbar">
-      <div class="toolbar-group" aria-label="Modes">
-        <button type="button" class="toolbar-btn is-active" data-mode="nav" title="Navigation mode (H)">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l2.5 3h-1.7v4h4V7.3L18 10l-3.2 2.7V11h-4v4h1.7L10 18l-2.5-3h1.7v-4h-4v1.7L2 10l3.2-2.7V9h4V5H7.5L10 2z"/></svg>
-          <span>移動 (H)</span>
+    <header id="toolbar" role="toolbar" aria-label="操作モードと管理">
+      <div class="toolbar-group mode-switch" role="group" aria-label="操作モード">
+        <button type="button" data-mode="nav" class="toolbar-btn is-active" title="移動モード (H)" aria-label="移動">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14M8 5l2-2 2 2M8 15l2 2 2-2M5 8l-2 2 2 2M15 8l2 2-2 2"/></svg>
+          <span>移動</span>
         </button>
-        <button type="button" class="toolbar-btn" data-mode="interact" title="Interact with textbook (I / Double-click)">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 2l9 7.5-4.4.8 2.4 5.2-1.9.9-2.4-5.2L6 14.5V2z"/></svg>
-          <span>教材操作 (I)</span>
+        <button type="button" data-mode="interact" class="toolbar-btn" title="教材操作モード (I)：操作する教材をクリックして選ぶ" aria-label="教材操作">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5.5C8 4 5.5 3.8 3 4v11.5c2.5-.2 5 0 7 1.5 2-1.5 4.5-1.7 7-1.5V4c-2.5-.2-5 0-7 1.5zM10 5.5V17"/></svg>
+          <span>教材操作</span>
         </button>
-        <button type="button" class="toolbar-btn" data-mode="annotate" title="Annotation mode (V)">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M14.7 2.3a1 1 0 0 1 1.4 0l1.6 1.6a1 1 0 0 1 0 1.4l-9.9 9.9-3.5.7.7-3.5 9.7-10.1z"/></svg>
-          <span>書込 (V)</span>
+        <button type="button" data-mode="annotate" class="toolbar-btn" title="書き込みモード (V)" aria-label="書き込み">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16l.8-3.8L13 4l3 3-8.2 8.2zM11.5 5.5l3 3"/></svg>
+          <span>書き込み</span>
         </button>
       </div>
-
       <div class="toolbar-sep" aria-hidden="true"></div>
-
-      <div class="toolbar-group" aria-label="Annotation tools">
-        <button type="button" class="toolbar-btn is-active" data-tool="select" title="Select (V)">選択</button>
-        <button type="button" class="toolbar-btn" data-tool="sticky" title="Sticky note (N)">付箋 (N)</button>
-        <button type="button" class="toolbar-btn" data-tool="text" title="Text box (T)">テキスト (T)</button>
-        <button type="button" class="toolbar-btn" data-tool="pen" title="Pen (P)">ペン (P)</button>
-        <button type="button" class="toolbar-btn" data-tool="highlighter" title="Highlighter">蛍光</button>
-        <button type="button" class="toolbar-btn" data-tool="eraser" title="Eraser">消去</button>
-        <button type="button" class="toolbar-btn" data-tool="comment" title="Comment pin (C)">コメント (C)</button>
-        <button type="button" class="toolbar-btn" data-tool="shape" title="Shape (S)">図形 (S)</button>
-        <button type="button" class="toolbar-btn" data-tool="connector" title="Connector (L)">接続線 (L)</button>
-        <button type="button" class="toolbar-btn" data-tool="frame" title="Frame (F)">フレーム (F)</button>
+      <div class="toolbar-group" role="group" aria-label="履歴">
+        <button type="button" id="btn-undo" class="toolbar-btn" title="戻す (Ctrl+Z)" aria-label="戻す">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4L3 8l4 4M3 8h9a4 4 0 0 1 0 8H8"/></svg>
+        </button>
+        <button type="button" id="btn-redo" class="toolbar-btn" title="やり直し (Ctrl+Y)" aria-label="やり直し">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13 4l4 4-4 4M17 8H8a4 4 0 0 0 0 8h4"/></svg>
+        </button>
       </div>
-
       <div class="toolbar-sep" aria-hidden="true"></div>
-
-      <div class="toolbar-group" aria-label="Actions">
-        <button type="button" id="btn-undo" class="toolbar-btn" title="Undo (Ctrl+Z)">戻す</button>
-        <button type="button" id="btn-redo" class="toolbar-btn" title="Redo (Ctrl+Y)">やり直し</button>
-        <button type="button" id="btn-fit-all" class="toolbar-btn" title="Fit all (0)">全体表示 (0)</button>
-        <span id="zoom-label" class="zoom-badge" title="Current zoom">75%</span>
-        <button type="button" id="btn-toggle-search" class="toolbar-btn" title="Search (Ctrl+F)">検索</button>
-        <button type="button" id="btn-toggle-layers" class="toolbar-btn" title="Layers panel">レイヤー</button>
-        <button type="button" id="btn-toggle-frames" class="toolbar-btn" title="Frames panel">フレーム一覧</button>
-        <button type="button" id="btn-save" class="toolbar-btn toolbar-btn-primary" title="Save index.html (Ctrl+S)">保存</button>
+      <div class="toolbar-group" role="group" aria-label="検索とパネル">
+        <button type="button" id="btn-toggle-search" class="toolbar-btn" title="検索 (Ctrl+F)" aria-label="検索">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M14 9A5 5 0 1 1 4 9a5 5 0 0 1 10 0zM12.6 12.6L17 17"/></svg>
+          <span>検索</span>
+        </button>
+        <button type="button" id="btn-toggle-layers" class="toolbar-btn" title="レイヤー一覧" aria-label="レイヤー">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3l7 4-7 4-7-4zM3 11l7 4 7-4"/></svg>
+          <span>レイヤー</span>
+        </button>
+        <button type="button" id="btn-toggle-frames" class="toolbar-btn" title="フレーム一覧" aria-label="フレーム">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h14v5H3zM3 12h14v4H3z"/></svg>
+          <span>フレーム</span>
+        </button>
       </div>
+      <div class="toolbar-sep" aria-hidden="true"></div>
+        <button type="button" id="btn-save" class="toolbar-btn toolbar-btn-primary" title="index.html を保存 (Ctrl+S)" aria-label="保存">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9M6.5 8.5L10 12l3.5-3.5M4 16h12"/></svg>
+          <span>保存</span>
+        </button>
     </header>
 
-    <div id="tool-options-bar" aria-label="Tool options">
-      <label class="opt-field">
-        <span>付箋色</span>
+    <nav id="tool-rail" aria-label="書き込みツール">
+        <button type="button" data-tool="select" class="rail-btn" title="選択 (V)" aria-label="選択">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3l11 7-4.8 1L8.5 16z"/></svg>
+          <span>選択</span>
+        </button>
+        <div class="rail-sep" aria-hidden="true"></div>
+        <button type="button" data-tool="sticky" class="rail-btn" title="付箋 (N)" aria-label="付箋">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12v8l-4 4H4zM16 12h-4v4"/></svg>
+          <span>付箋</span>
+        </button>
+        <button type="button" data-tool="text" class="rail-btn" title="文字 (T)" aria-label="文字">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 6V4h10v2M10 4v12M8 16h4"/></svg>
+          <span>文字</span>
+        </button>
+        <button type="button" data-tool="shape" class="rail-btn" title="図形 (S)" aria-label="図形">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h9v9H3zM9 13.5a4 4 0 1 0 5-5"/></svg>
+          <span>図形</span>
+        </button>
+        <button type="button" data-tool="connector" class="rail-btn" title="接続線 (L)" aria-label="接続線">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16c0-9 10-3 11-11M11.5 7.5L15 4l2.5 4"/></svg>
+          <span>接続線</span>
+        </button>
+        <button type="button" data-tool="comment" class="rail-btn" title="コメント (C)" aria-label="コメント">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12v9H9l-4 3.5V13H4z"/></svg>
+          <span>コメント</span>
+        </button>
+        <button type="button" data-tool="frame" class="rail-btn" title="フレーム (F)" aria-label="フレーム">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 2v16M14 2v16M2 6h16M2 14h16"/></svg>
+          <span>フレーム</span>
+        </button>
+        <div class="rail-sep" aria-hidden="true"></div>
+        <button type="button" data-tool="pen" class="rail-btn" title="ペン (P)" aria-label="ペン">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 13c2-6 4-8 5-6s-2 7 0 7 3-6 5-6 0 5 4 4"/></svg>
+          <span>ペン</span>
+        </button>
+        <button type="button" data-tool="highlighter" class="rail-btn" title="蛍光ペン" aria-label="蛍光ペン">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 11l5.5-7L16 7l-5 7H8zM8 13l-2 2.5h3M4 18h12"/></svg>
+          <span>蛍光ペン</span>
+        </button>
+        <button type="button" data-tool="eraser" class="rail-btn" title="消しゴム" aria-label="消しゴム">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 16l-4.5-4L11 4l5.5 4.5L10 16zM7.3 8l5.5 4.7M8 16h9"/></svg>
+          <span>消しゴム</span>
+        </button>
+    </nav>
+
+    <div id="tool-options-bar" class="is-hidden" aria-label="ツールの設定">
+      <label class="opt-field is-hidden">
+        <span>付箋の色</span>
         <input type="color" id="opt-sticky-color" value="#fef08a">
       </label>
-      <label class="opt-field">
+      <label class="opt-field is-hidden">
         <span>文字サイズ</span>
         <input type="number" id="opt-font-size" min="10" max="72" step="1" value="15">
       </label>
-      <label class="opt-field">
-        <span>ペン色</span>
+      <label class="opt-field is-hidden">
+        <span>色</span>
         <input type="color" id="opt-pen-color" value="#ef4444">
       </label>
-      <label class="opt-field">
-        <span>線幅</span>
+      <label class="opt-field is-hidden">
+        <span>太さ</span>
         <input type="number" id="opt-pen-width" min="1" max="40" step="1" value="3">
       </label>
-      <label class="opt-field">
-        <span>図形</span>
+      <label class="opt-field is-hidden">
+        <span>形</span>
         <select id="opt-shape-type">
           <option value="rect">四角形</option>
           <option value="circle">円・楕円</option>
           <option value="callout">吹き出し</option>
         </select>
       </label>
-      <label class="opt-field">
-        <span>枠色</span>
+      <label class="opt-field is-hidden">
+        <span>枠線</span>
         <input type="color" id="opt-shape-stroke" value="#2563eb">
       </label>
-      <label class="opt-field">
-        <span>塗色</span>
+      <label class="opt-field is-hidden">
+        <span>塗り</span>
         <input type="color" id="opt-shape-fill" value="#eff6ff">
       </label>
-      <label class="opt-field">
-        <span>線種</span>
+      <label class="opt-field is-hidden">
+        <span>線の形</span>
         <select id="opt-connector-style">
-          <option value="bezier">ベジェ曲線</option>
+          <option value="bezier">曲線</option>
           <option value="straight">直線</option>
         </select>
       </label>
-      <label class="opt-field">
-        <span>枠色(Frame)</span>
+      <label class="opt-field is-hidden">
+        <span>枠の色</span>
         <input type="color" id="opt-frame-color" value="#64748b">
       </label>
     </div>
 
     <div id="interact-banner" class="is-hidden" role="status">
       <span class="interact-dot" aria-hidden="true"></span>
-      <span>教材操作中: <strong id="interact-node-label">-</strong>（Esc / H で移動モードへ戻る）</span>
-      <button type="button" id="btn-exit-interact">操作を終了</button>
+      <span id="interact-prompt">操作する教材をクリックしてください</span>
+      <span id="interact-target" class="is-hidden">操作中: <strong id="interact-node-label">-</strong></span>
+      <button type="button" id="btn-exit-interact" title="移動モードへ戻る (Esc / H)">操作を終了</button>
     </div>
 
     <section id="search-bar" class="floating-panel is-hidden" aria-label="Search">
@@ -1110,6 +1269,12 @@ img.node-thumb {
 
     <div id="minimap" aria-label="Minimap">
       <canvas id="minimap-canvas" width="200" height="130"></canvas>
+      <div class="zoom-controls" role="group" aria-label="表示倍率">
+        <button type="button" id="btn-zoom-out" title="縮小" aria-label="縮小">−</button>
+        <span id="zoom-label" title="現在の倍率">75%</span>
+        <button type="button" id="btn-zoom-in" title="拡大" aria-label="拡大">＋</button>
+        <button type="button" id="btn-fit-all" title="全体表示 (0)">全体表示</button>
+      </div>
     </div>
 
     <div id="comment-popup" class="is-hidden" role="dialog" aria-label="Comment details"></div>
@@ -1126,7 +1291,7 @@ img.node-thumb {
   </div>
 
   <script id="tree-data" type="application/json">
-{"version": 1, "generatedAt": "2026-12-20T15:34:01Z", "rootIds": ["node-01", "node-02"], "nodes": {"node-01": {"id": "node-01", "path": "01", "segments": [1], "title": "01. コース概要と学習マップ | Course Overview", "file": "./01_overview.html", "thumbnail": "./thumbnails/node-01.webp", "isVirtual": false, "depth": 0, "parentId": null, "childrenIds": ["node-01-01"], "width": 960, "height": 640}, "node-01-01": {"id": "node-01-01", "path": "01-01", "segments": [1, 1], "title": "01-01. 計算量と基本データ構造 | Core Concepts", "file": "./01-01_core_concepts.html", "thumbnail": "./thumbnails/node-01-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-01", "childrenIds": ["node-01-01-01"], "width": 960, "height": 745}, "node-01-01-01": {"id": "node-01-01-01", "path": "01-01-01", "segments": [1, 1, 1], "title": "01-01-01. 探索・ソート詳細解説（アコーディオン） | Interactive Accordion", "file": "./01-01-01_interactive_accordion.html", "thumbnail": "./thumbnails/node-01-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-01-01", "childrenIds": [], "width": 960, "height": 342}, "node-02": {"id": "node-02", "path": "02", "segments": [2], "title": "Section 02", "file": null, "thumbnail": null, "isVirtual": true, "depth": 0, "parentId": null, "childrenIds": ["node-02-01"], "width": 280, "height": 84}, "node-02-01": {"id": "node-02-01", "path": "02-01", "segments": [2, 1], "title": "02-01. 実践演習課題 | Practical Exercises", "file": "./02-01_exercises.html", "thumbnail": "./thumbnails/node-02-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-02", "childrenIds": ["node-02-01-01"], "width": 960, "height": 612}, "node-02-01-01": {"id": "node-02-01-01", "path": "02-01-01", "segments": [2, 1, 1], "title": "02-01-01. 理解度確認クイズ | Self-Check Quiz", "file": "./02-01-01_quiz.html", "thumbnail": "./thumbnails/node-02-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-02-01", "childrenIds": [], "width": 960, "height": 1044}}}
+{"version": 1, "generatedAt": "2026-12-21T02:30:04Z", "rootIds": ["node-01", "node-02"], "nodes": {"node-01": {"id": "node-01", "path": "01", "segments": [1], "title": "01. コース概要と学習マップ | Course Overview", "file": "./01_overview.html", "thumbnail": "./thumbnails/node-01.webp", "isVirtual": false, "depth": 0, "parentId": null, "childrenIds": ["node-01-01"], "width": 960, "height": 640}, "node-01-01": {"id": "node-01-01", "path": "01-01", "segments": [1, 1], "title": "01-01. 計算量と基本データ構造 | Core Concepts", "file": "./01-01_core_concepts.html", "thumbnail": "./thumbnails/node-01-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-01", "childrenIds": ["node-01-01-01"], "width": 960, "height": 745}, "node-01-01-01": {"id": "node-01-01-01", "path": "01-01-01", "segments": [1, 1, 1], "title": "01-01-01. 探索・ソート詳細解説（アコーディオン） | Interactive Accordion", "file": "./01-01-01_interactive_accordion.html", "thumbnail": "./thumbnails/node-01-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-01-01", "childrenIds": [], "width": 960, "height": 342}, "node-02": {"id": "node-02", "path": "02", "segments": [2], "title": "Section 02", "file": null, "thumbnail": null, "isVirtual": true, "depth": 0, "parentId": null, "childrenIds": ["node-02-01"], "width": 280, "height": 84}, "node-02-01": {"id": "node-02-01", "path": "02-01", "segments": [2, 1], "title": "02-01. 実践演習課題 | Practical Exercises", "file": "./02-01_exercises.html", "thumbnail": "./thumbnails/node-02-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-02", "childrenIds": ["node-02-01-01"], "width": 960, "height": 612}, "node-02-01-01": {"id": "node-02-01-01", "path": "02-01-01", "segments": [2, 1, 1], "title": "02-01-01. 理解度確認クイズ | Self-Check Quiz", "file": "./02-01-01_quiz.html", "thumbnail": "./thumbnails/node-02-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-02-01", "childrenIds": [], "width": 960, "height": 1044}}}
 </script>
   <script id="annotation-data" type="application/json">
 {"version": 1, "updatedAt": "2026-12-20T11:54:58Z", "items": []}
@@ -1232,6 +1397,12 @@ img.node-thumb {
     }
   };
 
+  // Trackpad pinches arrive as ctrl+wheel events with small deltas, so they need a higher rate.
+  // The cap keeps one ctrl+wheel notch of a mouse from jumping too far.
+  const WHEEL_ZOOM_RATE = 0.0015;
+  const PINCH_ZOOM_RATE = 0.004;
+  const PINCH_MAX_DELTA = 50;
+
   // === Internal Canvas State & DOM Cache ===
   const dom = {};
   const interaction = {
@@ -1246,7 +1417,7 @@ img.node-thumb {
     panStartY: 0,
     minimapDragging: false,
     minimapMapping: null,
-    lastHoveredRealNodeId: null
+    lastPointerDragged: false
   };
 
   function clamp(value, min, max) {
@@ -1286,49 +1457,11 @@ img.node-thumb {
     global.document.documentElement.style.setProperty("--toolbar-bottom", getToolbarBottom() + "px");
   }
 
-  function findFirstRealNodeId() {
-    const nodes = state.tree.nodes || {};
-    const orderedIds = Object.keys(nodes).sort(function (a, b) {
-      const na = nodes[a];
-      const nb = nodes[b];
-      if (!na || !nb) return 0;
-      const sa = na.segments || [];
-      const sb = nb.segments || [];
-      const len = Math.max(sa.length, sb.length);
-      for (let i = 0; i < len; i += 1) {
-        const va = i < sa.length ? sa[i] : -1;
-        const vb = i < sb.length ? sb[i] : -1;
-        if (va !== vb) return va - vb;
-      }
-      return 0;
-    });
-    for (let i = 0; i < orderedIds.length; i += 1) {
-      const node = nodes[orderedIds[i]];
-      if (node && !node.isVirtual) return node.id;
-    }
-    return null;
-  }
-
+  // Never guess a target: only an explicit choice or the current target counts
   function resolveInteractNodeId(preferredId) {
     const nodes = state.tree.nodes || {};
-    if (preferredId && nodes[preferredId] && !nodes[preferredId].isVirtual) {
-      return preferredId;
-    }
-    if (
-      state.activeInteractNodeId &&
-      nodes[state.activeInteractNodeId] &&
-      !nodes[state.activeInteractNodeId].isVirtual
-    ) {
-      return state.activeInteractNodeId;
-    }
-    if (
-      interaction.lastHoveredRealNodeId &&
-      nodes[interaction.lastHoveredRealNodeId] &&
-      !nodes[interaction.lastHoveredRealNodeId].isVirtual
-    ) {
-      return interaction.lastHoveredRealNodeId;
-    }
-    return findFirstRealNodeId();
+    const candidate = preferredId || state.activeInteractNodeId;
+    return candidate && nodes[candidate] && !nodes[candidate].isVirtual ? candidate : null;
   }
 
   // === Coordinate Transforms & Viewport Rendering ===
@@ -1505,10 +1638,11 @@ img.node-thumb {
     }
 
     const vp = getViewportRect();
-    const padX = 72;
-    const topReserve = Math.max(112, getToolbarBottom() + 62);
+    const padLeft = 104;
+    const padRight = 48;
+    const topReserve = getToolbarBottom() + 48;
     const padBottom = 64;
-    const availW = Math.max(120, vp.width - padX * 2);
+    const availW = Math.max(120, vp.width - padLeft - padRight);
     const availH = Math.max(120, vp.height - topReserve - padBottom);
     const worldW = Math.max(100, maxX - minX);
     const worldH = Math.max(100, maxY - minY);
@@ -1522,7 +1656,7 @@ img.node-thumb {
     const cx = minX + worldW / 2;
     const cy = minY + worldH / 2;
     state.viewport.scale = targetScale;
-    state.viewport.panX = vp.width / 2 - cx * targetScale;
+    state.viewport.panX = padLeft + availW / 2 - cx * targetScale;
     state.viewport.panY = topReserve + availH / 2 - cy * targetScale;
     renderViewport();
     renderMinimap();
@@ -1677,22 +1811,25 @@ img.node-thumb {
       dom.app.setAttribute("data-tool", state.tool);
     }
     if (dom.toolbar) {
-      const modeBtns = dom.toolbar.querySelectorAll("button[data-mode]");
-      modeBtns.forEach(function (btn) {
-        btn.classList.toggle("is-active", btn.getAttribute("data-mode") === state.mode);
+      dom.toolbar.querySelectorAll("button[data-mode]").forEach(function (btn) {
+        const isActive = btn.getAttribute("data-mode") === state.mode;
+        btn.classList.toggle("is-active", isActive);
+        btn.setAttribute("aria-pressed", String(isActive));
       });
-      const toolBtns = dom.toolbar.querySelectorAll("button[data-tool]");
-      toolBtns.forEach(function (btn) {
-        btn.classList.toggle("is-active", btn.getAttribute("data-tool") === state.tool);
+    }
+    if (dom.toolRail) {
+      dom.toolRail.querySelectorAll("button[data-tool]").forEach(function (btn) {
+        const isActive = state.mode === "annotate" && btn.getAttribute("data-tool") === state.tool;
+        btn.classList.toggle("is-active", isActive);
+        btn.setAttribute("aria-pressed", String(isActive));
       });
     }
     if (dom.interactBanner) {
-      const showBanner = state.mode === "interact" && Boolean(state.activeInteractNodeId);
-      dom.interactBanner.classList.toggle("is-hidden", !showBanner);
-      if (showBanner && dom.interactNodeLabel) {
-        const node = state.tree.nodes[state.activeInteractNodeId];
-        dom.interactNodeLabel.textContent = node ? node.title : state.activeInteractNodeId;
-      }
+      const target = state.tree.nodes[state.activeInteractNodeId];
+      dom.interactBanner.classList.toggle("is-hidden", state.mode !== "interact");
+      if (dom.interactPrompt) dom.interactPrompt.classList.toggle("is-hidden", Boolean(target));
+      if (dom.interactTarget) dom.interactTarget.classList.toggle("is-hidden", !target);
+      if (target && dom.interactNodeLabel) dom.interactNodeLabel.textContent = target.title;
     }
   }
 
@@ -1712,12 +1849,9 @@ img.node-thumb {
 
     if (mode === "interact") {
       const targetId = resolveInteractNodeId(nodeId);
-      if (!targetId) {
-        state.mode = "nav";
-        state.activeInteractNodeId = null;
-      } else {
-        state.mode = "interact";
-        state.activeInteractNodeId = targetId;
+      state.mode = "interact";
+      state.activeInteractNodeId = targetId;
+      if (targetId) {
         if (state.viewport.scale < state.viewport.lodThreshold) {
           const node = state.tree.nodes[targetId];
           if (node) {
@@ -1817,10 +1951,6 @@ img.node-thumb {
       return;
     }
     if (state.ui.activeCommentId) {
-      state.ui.activeCommentId = null;
-      if (dom.commentPopup) {
-        dom.commentPopup.classList.add("is-hidden");
-      }
       bus.emit("escape:pressed", { stage: "comment" });
       return;
     }
@@ -1829,9 +1959,7 @@ img.node-thumb {
       return;
     }
     if (state.mode === "annotate" && state.selection && state.selection.ids.length > 0) {
-      state.selection.ids = [];
       bus.emit("escape:pressed", { stage: "selection" });
-      bus.emit("selection:changed", { ids: [] });
       return;
     }
     if (state.mode !== "nav") {
@@ -1901,6 +2029,8 @@ img.node-thumb {
     }
 
     if (ctrlOrMeta || alt) return;
+    // Never treat letters as shortcuts while a text editor or comment is open
+    if (state.selection.editingId || state.ui.activeCommentId) return;
 
     switch (lower) {
       case "h":
@@ -1960,7 +2090,7 @@ img.node-thumb {
         function (e) {
           const isMiddle = e.button === 1;
           const isSpaceLeft = e.button === 0 && interaction.spaceDown;
-          const isNavLeft = e.button === 0 && state.mode === "nav";
+          const isNavLeft = e.button === 0 && state.mode !== "annotate";
 
           if (!isMiddle && !isSpaceLeft && !isNavLeft) return;
 
@@ -1971,6 +2101,7 @@ img.node-thumb {
 
           interaction.panning = true;
           interaction.panMoved = false;
+          interaction.lastPointerDragged = false;
           interaction.panPointerId = e.pointerId;
           interaction.panStartClientX = e.clientX;
           interaction.panStartClientY = e.clientY;
@@ -1984,7 +2115,9 @@ img.node-thumb {
         "wheel",
         function (e) {
           e.preventDefault();
-          const factor = Math.exp(-e.deltaY * 0.0015);
+          const factor = e.ctrlKey
+            ? Math.exp(-clamp(e.deltaY, -PINCH_MAX_DELTA, PINCH_MAX_DELTA) * PINCH_ZOOM_RATE)
+            : Math.exp(-e.deltaY * WHEEL_ZOOM_RATE);
           zoomAt(factor, e.clientX, e.clientY);
         },
         { passive: false }
@@ -2017,6 +2150,7 @@ img.node-thumb {
       }
       if (interaction.panning && (e.pointerId === undefined || e.pointerId === interaction.panPointerId)) {
         interaction.panning = false;
+        interaction.lastPointerDragged = interaction.panMoved;
         interaction.panMoved = false;
         interaction.panPointerId = null;
         if (dom.app) dom.app.classList.remove("is-panning");
@@ -2036,13 +2170,12 @@ img.node-thumb {
     }
 
     if (dom.treeNodesLayer) {
-      dom.treeNodesLayer.addEventListener("pointerover", function (e) {
+      dom.treeNodesLayer.addEventListener("click", function (e) {
+        if (state.mode !== "interact" || interaction.lastPointerDragged) return;
         const card = e.target && e.target.closest ? e.target.closest(".node-card[data-node-id]") : null;
-        if (!card) return;
-        const nid = card.getAttribute("data-node-id");
-        const node = nid && state.tree.nodes[nid];
-        if (node && !node.isVirtual) {
-          interaction.lastHoveredRealNodeId = nid;
+        const nid = card ? card.getAttribute("data-node-id") : null;
+        if (nid && nid !== state.activeInteractNodeId && resolveInteractNodeId(nid)) {
+          setMode("interact", nid);
         }
       });
     }
@@ -2050,14 +2183,23 @@ img.node-thumb {
     if (dom.toolbar) {
       dom.toolbar.addEventListener("click", function (e) {
         const modeBtn = e.target.closest("button[data-mode]");
-        if (modeBtn) {
-          setMode(modeBtn.getAttribute("data-mode"));
-          return;
-        }
+        if (modeBtn) setMode(modeBtn.getAttribute("data-mode"));
+      });
+    }
+    if (dom.toolRail) {
+      dom.toolRail.addEventListener("click", function (e) {
         const toolBtn = e.target.closest("button[data-tool]");
-        if (toolBtn) {
-          activateTool(toolBtn.getAttribute("data-tool"));
-        }
+        if (toolBtn) activateTool(toolBtn.getAttribute("data-tool"));
+      });
+    }
+    if (dom.btnZoomIn) {
+      dom.btnZoomIn.addEventListener("click", function () {
+        zoomAt(1.25);
+      });
+    }
+    if (dom.btnZoomOut) {
+      dom.btnZoomOut.addEventListener("click", function () {
+        zoomAt(0.8);
       });
     }
 
@@ -2159,8 +2301,13 @@ img.node-thumb {
     dom.world = doc.getElementById("canvas-world");
     dom.treeNodesLayer = doc.getElementById("tree-nodes-layer");
     dom.toolbar = doc.getElementById("toolbar");
+    dom.toolRail = doc.getElementById("tool-rail");
     dom.zoomLabel = doc.getElementById("zoom-label");
+    dom.btnZoomIn = doc.getElementById("btn-zoom-in");
+    dom.btnZoomOut = doc.getElementById("btn-zoom-out");
     dom.interactBanner = doc.getElementById("interact-banner");
+    dom.interactPrompt = doc.getElementById("interact-prompt");
+    dom.interactTarget = doc.getElementById("interact-target");
     dom.interactNodeLabel = doc.getElementById("interact-node-label");
     dom.btnExitInteract = doc.getElementById("btn-exit-interact");
     dom.btnFitAll = doc.getElementById("btn-fit-all");
@@ -2172,7 +2319,6 @@ img.node-thumb {
     dom.searchBar = doc.getElementById("search-bar");
     dom.searchInput = doc.getElementById("search-input");
     dom.searchClose = doc.getElementById("search-close");
-    dom.commentPopup = doc.getElementById("comment-popup");
     dom.minimapCanvas = doc.getElementById("minimap-canvas");
   }
 
@@ -3641,37 +3787,53 @@ img.node-thumb {
     if (app) {
       app.setAttribute("data-tool", nextTool);
     }
-    var toolBtns = document.querySelectorAll('#toolbar button[data-tool]');
-    for (var i = 0; i < toolBtns.length; i++) {
-      var btn = toolBtns[i];
-      if (btn.getAttribute("data-tool") === nextTool) {
-        btn.classList.add("is-active");
-      } else {
-        btn.classList.remove("is-active");
-      }
-    }
     syncToolOptionInputs();
     emitBus("tool:change", { tool: nextTool });
   }
 
+  // Each option appears only for the tools that use it or for selected items that have it
+  var OPTION_FIELDS = [
+    { id: "opt-sticky-color", tools: ["sticky"], types: ["sticky"], key: "color", option: "stickyColor" },
+    { id: "opt-font-size", tools: ["sticky", "text"], types: ["sticky", "text"], key: "fontSize", option: "fontSize" },
+    {
+      id: "opt-pen-color", tools: ["pen", "highlighter"], types: ["freehand", "text"], key: "color",
+      option: "penColor", highlighterOption: "highlighterColor"
+    },
+    {
+      id: "opt-pen-width", tools: ["pen", "highlighter"], types: ["freehand"], key: "strokeWidth",
+      option: "penWidth", highlighterOption: "highlighterWidth"
+    },
+    { id: "opt-shape-type", tools: ["shape"], types: ["shape"], key: "shapeType", option: "shapeType" },
+    { id: "opt-shape-stroke", tools: ["shape"], types: ["shape"], key: "strokeColor", option: "shapeStroke" },
+    { id: "opt-shape-fill", tools: ["shape"], types: ["shape"], key: "fillColor", option: "shapeFill" },
+    { id: "opt-connector-style", tools: ["connector"], types: ["connector"], key: "style", option: "connectorStyle" },
+    { id: "opt-frame-color", tools: ["frame"], types: ["frame"], key: "color", option: "frameColor" }
+  ];
+
   function syncToolOptionInputs() {
     var state = ensureState();
-    var opts = state.toolOptions;
-    var setVal = function (id, val) {
-      var el = document.getElementById(id);
-      if (el && document.activeElement !== el) {
-        el.value = String(val);
+    var isSelectTool = state.tool === "select";
+    var selected = isSelectTool
+      ? state.selection.ids.map(findItemById).filter(function (item) { return item && !item.locked; })
+      : [];
+    var anyVisible = false;
+
+    OPTION_FIELDS.forEach(function (field) {
+      var el = document.getElementById(field.id);
+      if (!el) return;
+      var match = selected.filter(function (item) { return field.types.indexOf(item.type) !== -1; })[0];
+      var isVisible = state.mode === "annotate" &&
+        (isSelectTool ? Boolean(match) : field.tools.indexOf(state.tool) !== -1);
+      var option = state.tool === "highlighter" && field.highlighterOption ? field.highlighterOption : field.option;
+      if (document.activeElement !== el) {
+        el.value = String(match ? match.data[field.key] : state.toolOptions[option]);
       }
-    };
-    setVal("opt-sticky-color", opts.stickyColor);
-    setVal("opt-font-size", opts.fontSize);
-    setVal("opt-pen-color", state.tool === "highlighter" ? opts.highlighterColor : opts.penColor);
-    setVal("opt-pen-width", state.tool === "highlighter" ? opts.highlighterWidth : opts.penWidth);
-    setVal("opt-shape-type", opts.shapeType);
-    setVal("opt-shape-stroke", opts.shapeStroke);
-    setVal("opt-shape-fill", opts.shapeFill);
-    setVal("opt-connector-style", opts.connectorStyle);
-    setVal("opt-frame-color", opts.frameColor);
+      el.closest(".opt-field").classList.toggle("is-hidden", !isVisible);
+      anyVisible = anyVisible || isVisible;
+    });
+
+    var bar = document.getElementById("tool-options-bar");
+    if (bar) bar.classList.toggle("is-hidden", !anyVisible);
   }
 
   function applyOptionToSelected(typeFilter, dataKey, value, commit) {
@@ -3724,6 +3886,18 @@ img.node-thumb {
     return { x: 200, y: 200 };
   }
 
+  var isRerendering = false;
+
+  function findInlineEditor(itemId) {
+    var host = document.querySelector('.ann-item[data-ann-id="' + itemId + '"]');
+    return host ? host.querySelector(".ann-inline-textarea, .ann-inline-input") : null;
+  }
+
+  // Enter/Escape that only confirm or cancel an IME conversion must not end the edit
+  function isImeKey(e) {
+    return e.isComposing || e.keyCode === 229;
+  }
+
   function startInlineEdit(itemId) {
     var item = findItemById(itemId);
     if (!item || item.locked) return;
@@ -3740,7 +3914,7 @@ img.node-thumb {
         ? (item.data.title || "")
         : (item.data.text || "");
     renderAnnotations();
-    var editor = document.querySelector('.ann-item[data-ann-id="' + item.id + '"] .ann-inline-textarea, .ann-item[data-ann-id="' + item.id + '"] .ann-inline-input');
+    var editor = findInlineEditor(item.id);
     if (editor) {
       editor.focus();
       if (typeof editor.select === "function") editor.select();
@@ -3770,6 +3944,7 @@ img.node-thumb {
     editor.addEventListener("dblclick", function (e) { e.stopPropagation(); });
     editor.addEventListener("keydown", function (e) {
       e.stopPropagation();
+      if (isImeKey(e)) return;
       if (e.key === "Escape") {
         e.preventDefault();
         finishInlineEdit(item.id, inlineEditOriginal, true);
@@ -3782,6 +3957,7 @@ img.node-thumb {
       }
     });
     editor.addEventListener("blur", function () {
+      if (isRerendering) return;
       finishInlineEdit(item.id, editor.value, false);
     });
   }
@@ -4220,8 +4396,25 @@ img.node-thumb {
     return el;
   }
 
+  function captureOpenEditor(editingId) {
+    var active = document.activeElement;
+    if (!editingId || !active || !active.matches(".ann-inline-textarea, .ann-inline-input")) return null;
+    return { value: active.value, start: active.selectionStart, end: active.selectionEnd };
+  }
+
+  function restoreOpenEditor(editingId, snapshot) {
+    if (!snapshot) return;
+    var editor = findInlineEditor(editingId);
+    if (!editor) return;
+    editor.value = snapshot.value;
+    editor.focus();
+    editor.setSelectionRange(snapshot.start, snapshot.end);
+  }
+
   function renderAnnotations() {
     var state = ensureState();
+    var openEditor = captureOpenEditor(state.selection.editingId);
+    isRerendering = true;
     var framesLayer = document.getElementById("annotation-frames-layer");
     var itemsLayer = document.getElementById("annotation-items-layer");
     var selSet = {};
@@ -4261,9 +4454,12 @@ img.node-thumb {
       itemsLayer.replaceChildren(itemFrag);
     }
 
+    restoreOpenEditor(editingId, openEditor);
+    isRerendering = false;
     renderLayerPanel();
     renderFramePanel();
     updateHistoryButtons();
+    syncToolOptionInputs();
     positionCommentPopupIfOpen();
   }
 
@@ -4520,11 +4716,15 @@ img.node-thumb {
     popup.style.top = top + "px";
   }
 
+  var commitOpenComment = null;
+
   function openCommentPopup(id) {
     var popup = document.getElementById("comment-popup");
     var item = findItemById(id);
     if (!popup || !item || item.type !== "comment") return;
     var state = ensureState();
+    if (state.ui.activeCommentId === item.id) return;
+    closeCommentPopup();
     state.ui.activeCommentId = item.id;
     state.selection.ids = [item.id];
 
@@ -4604,13 +4804,21 @@ img.node-thumb {
     footer.appendChild(delBtn);
     popup.replaceChildren(header, titleInput, textArea, footer);
     popup.classList.remove("is-hidden");
+    commitOpenComment = commitFields;
     positionCommentPopupIfOpen();
+    // The pointer press that opened the popup moves focus afterwards, so focus on the next task
+    setTimeout(function () {
+      if (textArea.isConnected) textArea.focus();
+    }, 0);
   }
 
   function closeCommentPopup() {
     var popup = document.getElementById("comment-popup");
     var state = ensureState();
+    var commit = commitOpenComment;
+    commitOpenComment = null;
     state.ui.activeCommentId = null;
+    if (commit) commit();
     if (popup) {
       popup.classList.add("is-hidden");
       popup.replaceChildren();
@@ -4763,7 +4971,7 @@ img.node-thumb {
   function isUiOverlayTarget(target) {
     if (!target || typeof target.closest !== "function") return false;
     return Boolean(target.closest(
-      "#toolbar, #tool-options-bar, #layer-panel, #frame-panel, #search-bar, " +
+      "#toolbar, #tool-rail, #tool-options-bar, #layer-panel, #frame-panel, #search-bar, " +
       "#minimap, #comment-popup, #autosave-banner, #interact-banner"
     ));
   }
@@ -4791,6 +4999,11 @@ img.node-thumb {
       renderAnnotations();
     }
     return removed;
+  }
+
+  function finishCreation(item, shouldEdit) {
+    setTool("select");
+    if (shouldEdit) startInlineEdit(item.id);
   }
 
   function handlePointerDown(e) {
@@ -4908,6 +5121,7 @@ img.node-thumb {
         worldY: world.y - 16,
         data: { title: "", text: "", resolved: false, color: "#f59e0b" }
       });
+      finishCreation(pin, false);
       openCommentPopup(pin.id);
       return;
     }
@@ -5080,7 +5294,7 @@ img.node-thumb {
         return;
       }
       var endEp = findSnapTarget(world.x, world.y, null);
-      createItem({
+      var connector = createItem({
         type: "connector",
         data: {
           style: state.toolOptions.connectorStyle,
@@ -5092,6 +5306,7 @@ img.node-thumb {
           end: endEp
         }
       });
+      finishCreation(connector, false);
       return;
     }
 
@@ -5099,11 +5314,12 @@ img.node-thumb {
       var dragW = Math.abs(world.x - act.startWorld.x);
       var dragH = Math.abs(world.y - act.startWorld.y);
       var isClick = dragW < 14 && dragH < 14;
+      var created = null;
       var x = isClick ? act.startWorld.x : Math.min(act.startWorld.x, world.x);
       var y = isClick ? act.startWorld.y : Math.min(act.startWorld.y, world.y);
 
       if (act.tool === "sticky") {
-        createItem({
+        created = createItem({
           type: "sticky",
           worldX: x,
           worldY: y,
@@ -5112,7 +5328,7 @@ img.node-thumb {
           data: { text: "", color: state.toolOptions.stickyColor, fontSize: state.toolOptions.fontSize }
         });
       } else if (act.tool === "text") {
-        createItem({
+        created = createItem({
           type: "text",
           worldX: x,
           worldY: y,
@@ -5121,7 +5337,7 @@ img.node-thumb {
           data: { text: "", color: "#0f172a", fontSize: state.toolOptions.fontSize }
         });
       } else if (act.tool === "shape") {
-        createItem({
+        created = createItem({
           type: "shape",
           worldX: x,
           worldY: y,
@@ -5155,7 +5371,7 @@ img.node-thumb {
           });
           capturedIds.sort();
         }
-        createItem({
+        created = createItem({
           type: "frame",
           worldX: x,
           worldY: y,
@@ -5169,6 +5385,7 @@ img.node-thumb {
           }
         });
       }
+      if (created) finishCreation(created, true);
     }
   }
 
@@ -5190,7 +5407,7 @@ img.node-thumb {
   }
 
   function handleEscapeCapture(e) {
-    if (e.key !== "Escape") return;
+    if (e.key !== "Escape" || isImeKey(e)) return;
     var state = ensureState();
     if (state.selection.editingId) {
       e.preventDefault();
@@ -5279,15 +5496,6 @@ img.node-thumb {
     global.addEventListener("keydown", handleEscapeCapture, true);
     global.addEventListener("keydown", handleKeyDown, false);
 
-    var toolBtns = document.querySelectorAll('#toolbar button[data-tool]');
-    for (var i = 0; i < toolBtns.length; i++) {
-      (function (btn) {
-        btn.addEventListener("click", function () {
-          setTool(btn.getAttribute("data-tool"));
-        });
-      })(toolBtns[i]);
-    }
-
     var bindClick = function (id, fn) {
       var el = document.getElementById(id);
       if (el) el.addEventListener("click", fn);
@@ -5309,6 +5517,7 @@ img.node-thumb {
         search(searchInput.value);
       });
       searchInput.addEventListener("keydown", function (e) {
+        if (isImeKey(e)) return;
         if (e.key === "Enter") {
           e.preventDefault();
           var delta = e.shiftKey ? -1 : 1;
@@ -5395,6 +5604,7 @@ img.node-thumb {
           }
           closeCommentPopup();
         }
+        syncToolOptionInputs();
       });
       StudyMap.bus.on("tool:change", function () {
         syncToolOptionInputs();

@@ -98,6 +98,12 @@
     }
   };
 
+  // Trackpad pinches arrive as ctrl+wheel events with small deltas, so they need a higher rate.
+  // The cap keeps one ctrl+wheel notch of a mouse from jumping too far.
+  const WHEEL_ZOOM_RATE = 0.0015;
+  const PINCH_ZOOM_RATE = 0.004;
+  const PINCH_MAX_DELTA = 50;
+
   // === Internal Canvas State & DOM Cache ===
   const dom = {};
   const interaction = {
@@ -112,7 +118,7 @@
     panStartY: 0,
     minimapDragging: false,
     minimapMapping: null,
-    lastHoveredRealNodeId: null
+    lastPointerDragged: false
   };
 
   function clamp(value, min, max) {
@@ -152,49 +158,11 @@
     global.document.documentElement.style.setProperty("--toolbar-bottom", getToolbarBottom() + "px");
   }
 
-  function findFirstRealNodeId() {
-    const nodes = state.tree.nodes || {};
-    const orderedIds = Object.keys(nodes).sort(function (a, b) {
-      const na = nodes[a];
-      const nb = nodes[b];
-      if (!na || !nb) return 0;
-      const sa = na.segments || [];
-      const sb = nb.segments || [];
-      const len = Math.max(sa.length, sb.length);
-      for (let i = 0; i < len; i += 1) {
-        const va = i < sa.length ? sa[i] : -1;
-        const vb = i < sb.length ? sb[i] : -1;
-        if (va !== vb) return va - vb;
-      }
-      return 0;
-    });
-    for (let i = 0; i < orderedIds.length; i += 1) {
-      const node = nodes[orderedIds[i]];
-      if (node && !node.isVirtual) return node.id;
-    }
-    return null;
-  }
-
+  // Never guess a target: only an explicit choice or the current target counts
   function resolveInteractNodeId(preferredId) {
     const nodes = state.tree.nodes || {};
-    if (preferredId && nodes[preferredId] && !nodes[preferredId].isVirtual) {
-      return preferredId;
-    }
-    if (
-      state.activeInteractNodeId &&
-      nodes[state.activeInteractNodeId] &&
-      !nodes[state.activeInteractNodeId].isVirtual
-    ) {
-      return state.activeInteractNodeId;
-    }
-    if (
-      interaction.lastHoveredRealNodeId &&
-      nodes[interaction.lastHoveredRealNodeId] &&
-      !nodes[interaction.lastHoveredRealNodeId].isVirtual
-    ) {
-      return interaction.lastHoveredRealNodeId;
-    }
-    return findFirstRealNodeId();
+    const candidate = preferredId || state.activeInteractNodeId;
+    return candidate && nodes[candidate] && !nodes[candidate].isVirtual ? candidate : null;
   }
 
   // === Coordinate Transforms & Viewport Rendering ===
@@ -371,10 +339,11 @@
     }
 
     const vp = getViewportRect();
-    const padX = 72;
-    const topReserve = Math.max(112, getToolbarBottom() + 62);
+    const padLeft = 104;
+    const padRight = 48;
+    const topReserve = getToolbarBottom() + 48;
     const padBottom = 64;
-    const availW = Math.max(120, vp.width - padX * 2);
+    const availW = Math.max(120, vp.width - padLeft - padRight);
     const availH = Math.max(120, vp.height - topReserve - padBottom);
     const worldW = Math.max(100, maxX - minX);
     const worldH = Math.max(100, maxY - minY);
@@ -388,7 +357,7 @@
     const cx = minX + worldW / 2;
     const cy = minY + worldH / 2;
     state.viewport.scale = targetScale;
-    state.viewport.panX = vp.width / 2 - cx * targetScale;
+    state.viewport.panX = padLeft + availW / 2 - cx * targetScale;
     state.viewport.panY = topReserve + availH / 2 - cy * targetScale;
     renderViewport();
     renderMinimap();
@@ -543,22 +512,25 @@
       dom.app.setAttribute("data-tool", state.tool);
     }
     if (dom.toolbar) {
-      const modeBtns = dom.toolbar.querySelectorAll("button[data-mode]");
-      modeBtns.forEach(function (btn) {
-        btn.classList.toggle("is-active", btn.getAttribute("data-mode") === state.mode);
+      dom.toolbar.querySelectorAll("button[data-mode]").forEach(function (btn) {
+        const isActive = btn.getAttribute("data-mode") === state.mode;
+        btn.classList.toggle("is-active", isActive);
+        btn.setAttribute("aria-pressed", String(isActive));
       });
-      const toolBtns = dom.toolbar.querySelectorAll("button[data-tool]");
-      toolBtns.forEach(function (btn) {
-        btn.classList.toggle("is-active", btn.getAttribute("data-tool") === state.tool);
+    }
+    if (dom.toolRail) {
+      dom.toolRail.querySelectorAll("button[data-tool]").forEach(function (btn) {
+        const isActive = state.mode === "annotate" && btn.getAttribute("data-tool") === state.tool;
+        btn.classList.toggle("is-active", isActive);
+        btn.setAttribute("aria-pressed", String(isActive));
       });
     }
     if (dom.interactBanner) {
-      const showBanner = state.mode === "interact" && Boolean(state.activeInteractNodeId);
-      dom.interactBanner.classList.toggle("is-hidden", !showBanner);
-      if (showBanner && dom.interactNodeLabel) {
-        const node = state.tree.nodes[state.activeInteractNodeId];
-        dom.interactNodeLabel.textContent = node ? node.title : state.activeInteractNodeId;
-      }
+      const target = state.tree.nodes[state.activeInteractNodeId];
+      dom.interactBanner.classList.toggle("is-hidden", state.mode !== "interact");
+      if (dom.interactPrompt) dom.interactPrompt.classList.toggle("is-hidden", Boolean(target));
+      if (dom.interactTarget) dom.interactTarget.classList.toggle("is-hidden", !target);
+      if (target && dom.interactNodeLabel) dom.interactNodeLabel.textContent = target.title;
     }
   }
 
@@ -578,12 +550,9 @@
 
     if (mode === "interact") {
       const targetId = resolveInteractNodeId(nodeId);
-      if (!targetId) {
-        state.mode = "nav";
-        state.activeInteractNodeId = null;
-      } else {
-        state.mode = "interact";
-        state.activeInteractNodeId = targetId;
+      state.mode = "interact";
+      state.activeInteractNodeId = targetId;
+      if (targetId) {
         if (state.viewport.scale < state.viewport.lodThreshold) {
           const node = state.tree.nodes[targetId];
           if (node) {
@@ -683,10 +652,6 @@
       return;
     }
     if (state.ui.activeCommentId) {
-      state.ui.activeCommentId = null;
-      if (dom.commentPopup) {
-        dom.commentPopup.classList.add("is-hidden");
-      }
       bus.emit("escape:pressed", { stage: "comment" });
       return;
     }
@@ -695,9 +660,7 @@
       return;
     }
     if (state.mode === "annotate" && state.selection && state.selection.ids.length > 0) {
-      state.selection.ids = [];
       bus.emit("escape:pressed", { stage: "selection" });
-      bus.emit("selection:changed", { ids: [] });
       return;
     }
     if (state.mode !== "nav") {
@@ -767,6 +730,8 @@
     }
 
     if (ctrlOrMeta || alt) return;
+    // Never treat letters as shortcuts while a text editor or comment is open
+    if (state.selection.editingId || state.ui.activeCommentId) return;
 
     switch (lower) {
       case "h":
@@ -826,7 +791,7 @@
         function (e) {
           const isMiddle = e.button === 1;
           const isSpaceLeft = e.button === 0 && interaction.spaceDown;
-          const isNavLeft = e.button === 0 && state.mode === "nav";
+          const isNavLeft = e.button === 0 && state.mode !== "annotate";
 
           if (!isMiddle && !isSpaceLeft && !isNavLeft) return;
 
@@ -837,6 +802,7 @@
 
           interaction.panning = true;
           interaction.panMoved = false;
+          interaction.lastPointerDragged = false;
           interaction.panPointerId = e.pointerId;
           interaction.panStartClientX = e.clientX;
           interaction.panStartClientY = e.clientY;
@@ -850,7 +816,9 @@
         "wheel",
         function (e) {
           e.preventDefault();
-          const factor = Math.exp(-e.deltaY * 0.0015);
+          const factor = e.ctrlKey
+            ? Math.exp(-clamp(e.deltaY, -PINCH_MAX_DELTA, PINCH_MAX_DELTA) * PINCH_ZOOM_RATE)
+            : Math.exp(-e.deltaY * WHEEL_ZOOM_RATE);
           zoomAt(factor, e.clientX, e.clientY);
         },
         { passive: false }
@@ -883,6 +851,7 @@
       }
       if (interaction.panning && (e.pointerId === undefined || e.pointerId === interaction.panPointerId)) {
         interaction.panning = false;
+        interaction.lastPointerDragged = interaction.panMoved;
         interaction.panMoved = false;
         interaction.panPointerId = null;
         if (dom.app) dom.app.classList.remove("is-panning");
@@ -902,13 +871,12 @@
     }
 
     if (dom.treeNodesLayer) {
-      dom.treeNodesLayer.addEventListener("pointerover", function (e) {
+      dom.treeNodesLayer.addEventListener("click", function (e) {
+        if (state.mode !== "interact" || interaction.lastPointerDragged) return;
         const card = e.target && e.target.closest ? e.target.closest(".node-card[data-node-id]") : null;
-        if (!card) return;
-        const nid = card.getAttribute("data-node-id");
-        const node = nid && state.tree.nodes[nid];
-        if (node && !node.isVirtual) {
-          interaction.lastHoveredRealNodeId = nid;
+        const nid = card ? card.getAttribute("data-node-id") : null;
+        if (nid && nid !== state.activeInteractNodeId && resolveInteractNodeId(nid)) {
+          setMode("interact", nid);
         }
       });
     }
@@ -916,14 +884,23 @@
     if (dom.toolbar) {
       dom.toolbar.addEventListener("click", function (e) {
         const modeBtn = e.target.closest("button[data-mode]");
-        if (modeBtn) {
-          setMode(modeBtn.getAttribute("data-mode"));
-          return;
-        }
+        if (modeBtn) setMode(modeBtn.getAttribute("data-mode"));
+      });
+    }
+    if (dom.toolRail) {
+      dom.toolRail.addEventListener("click", function (e) {
         const toolBtn = e.target.closest("button[data-tool]");
-        if (toolBtn) {
-          activateTool(toolBtn.getAttribute("data-tool"));
-        }
+        if (toolBtn) activateTool(toolBtn.getAttribute("data-tool"));
+      });
+    }
+    if (dom.btnZoomIn) {
+      dom.btnZoomIn.addEventListener("click", function () {
+        zoomAt(1.25);
+      });
+    }
+    if (dom.btnZoomOut) {
+      dom.btnZoomOut.addEventListener("click", function () {
+        zoomAt(0.8);
       });
     }
 
@@ -1025,8 +1002,13 @@
     dom.world = doc.getElementById("canvas-world");
     dom.treeNodesLayer = doc.getElementById("tree-nodes-layer");
     dom.toolbar = doc.getElementById("toolbar");
+    dom.toolRail = doc.getElementById("tool-rail");
     dom.zoomLabel = doc.getElementById("zoom-label");
+    dom.btnZoomIn = doc.getElementById("btn-zoom-in");
+    dom.btnZoomOut = doc.getElementById("btn-zoom-out");
     dom.interactBanner = doc.getElementById("interact-banner");
+    dom.interactPrompt = doc.getElementById("interact-prompt");
+    dom.interactTarget = doc.getElementById("interact-target");
     dom.interactNodeLabel = doc.getElementById("interact-node-label");
     dom.btnExitInteract = doc.getElementById("btn-exit-interact");
     dom.btnFitAll = doc.getElementById("btn-fit-all");
@@ -1038,7 +1020,6 @@
     dom.searchBar = doc.getElementById("search-bar");
     dom.searchInput = doc.getElementById("search-input");
     dom.searchClose = doc.getElementById("search-close");
-    dom.commentPopup = doc.getElementById("comment-popup");
     dom.minimapCanvas = doc.getElementById("minimap-canvas");
   }
 

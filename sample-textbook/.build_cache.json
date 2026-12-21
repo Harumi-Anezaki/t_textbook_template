@@ -21,6 +21,14 @@
       "title": "01-01. 計算量と基本データ構造 | Core Concepts",
       "thumbnail": "./thumbnails/node-01-01.webp"
     },
+    "01-01-01_interactive_accordion.html": {
+      "nodeId": "node-01-01-01",
+      "htmlHash": "d014e6ceeb68a6ff527d50fa463da3223ed7b6c70bb47cd7de3fec9b84bdd1cb",
+      "width": 960,
+      "height": 342,
+      "title": "01-01-01. 探索・ソート詳細解説（アコーディオン） | Interactive Accordion",
+      "thumbnail": "./thumbnails/node-01-01-01.webp"
+    },
     "02-01_exercises.html": {
       "nodeId": "node-02-01",
       "htmlHash": "cd5dd531d04b864107040ee4201402d862d6a9e195d2eda19cb307770054e9a0",
@@ -36,14 +44,6 @@
       "height": 1044,
       "title": "02-01-01. 理解度確認クイズ | Self-Check Quiz",
       "thumbnail": "./thumbnails/node-02-01-01.webp"
-    },
-    "01-01-01_interactive_accordion.html": {
-      "nodeId": "node-01-01-01",
-      "htmlHash": "d014e6ceeb68a6ff527d50fa463da3223ed7b6c70bb47cd7de3fec9b84bdd1cb",
-      "width": 960,
-      "height": 342,
-      "title": "01-01-01. 探索・ソート詳細解説（アコーディオン） | Interactive Accordion",
-      "thumbnail": "./thumbnails/node-01-01-01.webp"
     }
   }
 }

@@ -860,37 +860,53 @@
     if (app) {
       app.setAttribute("data-tool", nextTool);
     }
-    var toolBtns = document.querySelectorAll('#toolbar button[data-tool]');
-    for (var i = 0; i < toolBtns.length; i++) {
-      var btn = toolBtns[i];
-      if (btn.getAttribute("data-tool") === nextTool) {
-        btn.classList.add("is-active");
-      } else {
-        btn.classList.remove("is-active");
-      }
-    }
     syncToolOptionInputs();
     emitBus("tool:change", { tool: nextTool });
   }
 
+  // Each option appears only for the tools that use it or for selected items that have it
+  var OPTION_FIELDS = [
+    { id: "opt-sticky-color", tools: ["sticky"], types: ["sticky"], key: "color", option: "stickyColor" },
+    { id: "opt-font-size", tools: ["sticky", "text"], types: ["sticky", "text"], key: "fontSize", option: "fontSize" },
+    {
+      id: "opt-pen-color", tools: ["pen", "highlighter"], types: ["freehand", "text"], key: "color",
+      option: "penColor", highlighterOption: "highlighterColor"
+    },
+    {
+      id: "opt-pen-width", tools: ["pen", "highlighter"], types: ["freehand"], key: "strokeWidth",
+      option: "penWidth", highlighterOption: "highlighterWidth"
+    },
+    { id: "opt-shape-type", tools: ["shape"], types: ["shape"], key: "shapeType", option: "shapeType" },
+    { id: "opt-shape-stroke", tools: ["shape"], types: ["shape"], key: "strokeColor", option: "shapeStroke" },
+    { id: "opt-shape-fill", tools: ["shape"], types: ["shape"], key: "fillColor", option: "shapeFill" },
+    { id: "opt-connector-style", tools: ["connector"], types: ["connector"], key: "style", option: "connectorStyle" },
+    { id: "opt-frame-color", tools: ["frame"], types: ["frame"], key: "color", option: "frameColor" }
+  ];
+
   function syncToolOptionInputs() {
     var state = ensureState();
-    var opts = state.toolOptions;
-    var setVal = function (id, val) {
-      var el = document.getElementById(id);
-      if (el && document.activeElement !== el) {
-        el.value = String(val);
+    var isSelectTool = state.tool === "select";
+    var selected = isSelectTool
+      ? state.selection.ids.map(findItemById).filter(function (item) { return item && !item.locked; })
+      : [];
+    var anyVisible = false;
+
+    OPTION_FIELDS.forEach(function (field) {
+      var el = document.getElementById(field.id);
+      if (!el) return;
+      var match = selected.filter(function (item) { return field.types.indexOf(item.type) !== -1; })[0];
+      var isVisible = state.mode === "annotate" &&
+        (isSelectTool ? Boolean(match) : field.tools.indexOf(state.tool) !== -1);
+      var option = state.tool === "highlighter" && field.highlighterOption ? field.highlighterOption : field.option;
+      if (document.activeElement !== el) {
+        el.value = String(match ? match.data[field.key] : state.toolOptions[option]);
       }
-    };
-    setVal("opt-sticky-color", opts.stickyColor);
-    setVal("opt-font-size", opts.fontSize);
-    setVal("opt-pen-color", state.tool === "highlighter" ? opts.highlighterColor : opts.penColor);
-    setVal("opt-pen-width", state.tool === "highlighter" ? opts.highlighterWidth : opts.penWidth);
-    setVal("opt-shape-type", opts.shapeType);
-    setVal("opt-shape-stroke", opts.shapeStroke);
-    setVal("opt-shape-fill", opts.shapeFill);
-    setVal("opt-connector-style", opts.connectorStyle);
-    setVal("opt-frame-color", opts.frameColor);
+      el.closest(".opt-field").classList.toggle("is-hidden", !isVisible);
+      anyVisible = anyVisible || isVisible;
+    });
+
+    var bar = document.getElementById("tool-options-bar");
+    if (bar) bar.classList.toggle("is-hidden", !anyVisible);
   }
 
   function applyOptionToSelected(typeFilter, dataKey, value, commit) {
@@ -943,6 +959,18 @@
     return { x: 200, y: 200 };
   }
 
+  var isRerendering = false;
+
+  function findInlineEditor(itemId) {
+    var host = document.querySelector('.ann-item[data-ann-id="' + itemId + '"]');
+    return host ? host.querySelector(".ann-inline-textarea, .ann-inline-input") : null;
+  }
+
+  // Enter/Escape that only confirm or cancel an IME conversion must not end the edit
+  function isImeKey(e) {
+    return e.isComposing || e.keyCode === 229;
+  }
+
   function startInlineEdit(itemId) {
     var item = findItemById(itemId);
     if (!item || item.locked) return;
@@ -959,7 +987,7 @@
         ? (item.data.title || "")
         : (item.data.text || "");
     renderAnnotations();
-    var editor = document.querySelector('.ann-item[data-ann-id="' + item.id + '"] .ann-inline-textarea, .ann-item[data-ann-id="' + item.id + '"] .ann-inline-input');
+    var editor = findInlineEditor(item.id);
     if (editor) {
       editor.focus();
       if (typeof editor.select === "function") editor.select();
@@ -989,6 +1017,7 @@
     editor.addEventListener("dblclick", function (e) { e.stopPropagation(); });
     editor.addEventListener("keydown", function (e) {
       e.stopPropagation();
+      if (isImeKey(e)) return;
       if (e.key === "Escape") {
         e.preventDefault();
         finishInlineEdit(item.id, inlineEditOriginal, true);
@@ -1001,6 +1030,7 @@
       }
     });
     editor.addEventListener("blur", function () {
+      if (isRerendering) return;
       finishInlineEdit(item.id, editor.value, false);
     });
   }
@@ -1439,8 +1469,25 @@
     return el;
   }
 
+  function captureOpenEditor(editingId) {
+    var active = document.activeElement;
+    if (!editingId || !active || !active.matches(".ann-inline-textarea, .ann-inline-input")) return null;
+    return { value: active.value, start: active.selectionStart, end: active.selectionEnd };
+  }
+
+  function restoreOpenEditor(editingId, snapshot) {
+    if (!snapshot) return;
+    var editor = findInlineEditor(editingId);
+    if (!editor) return;
+    editor.value = snapshot.value;
+    editor.focus();
+    editor.setSelectionRange(snapshot.start, snapshot.end);
+  }
+
   function renderAnnotations() {
     var state = ensureState();
+    var openEditor = captureOpenEditor(state.selection.editingId);
+    isRerendering = true;
     var framesLayer = document.getElementById("annotation-frames-layer");
     var itemsLayer = document.getElementById("annotation-items-layer");
     var selSet = {};
@@ -1480,9 +1527,12 @@
       itemsLayer.replaceChildren(itemFrag);
     }
 
+    restoreOpenEditor(editingId, openEditor);
+    isRerendering = false;
     renderLayerPanel();
     renderFramePanel();
     updateHistoryButtons();
+    syncToolOptionInputs();
     positionCommentPopupIfOpen();
   }
 
@@ -1739,11 +1789,15 @@
     popup.style.top = top + "px";
   }
 
+  var commitOpenComment = null;
+
   function openCommentPopup(id) {
     var popup = document.getElementById("comment-popup");
     var item = findItemById(id);
     if (!popup || !item || item.type !== "comment") return;
     var state = ensureState();
+    if (state.ui.activeCommentId === item.id) return;
+    closeCommentPopup();
     state.ui.activeCommentId = item.id;
     state.selection.ids = [item.id];
 
@@ -1823,13 +1877,21 @@
     footer.appendChild(delBtn);
     popup.replaceChildren(header, titleInput, textArea, footer);
     popup.classList.remove("is-hidden");
+    commitOpenComment = commitFields;
     positionCommentPopupIfOpen();
+    // The pointer press that opened the popup moves focus afterwards, so focus on the next task
+    setTimeout(function () {
+      if (textArea.isConnected) textArea.focus();
+    }, 0);
   }
 
   function closeCommentPopup() {
     var popup = document.getElementById("comment-popup");
     var state = ensureState();
+    var commit = commitOpenComment;
+    commitOpenComment = null;
     state.ui.activeCommentId = null;
+    if (commit) commit();
     if (popup) {
       popup.classList.add("is-hidden");
       popup.replaceChildren();
@@ -1982,7 +2044,7 @@
   function isUiOverlayTarget(target) {
     if (!target || typeof target.closest !== "function") return false;
     return Boolean(target.closest(
-      "#toolbar, #tool-options-bar, #layer-panel, #frame-panel, #search-bar, " +
+      "#toolbar, #tool-rail, #tool-options-bar, #layer-panel, #frame-panel, #search-bar, " +
       "#minimap, #comment-popup, #autosave-banner, #interact-banner"
     ));
   }
@@ -2010,6 +2072,11 @@
       renderAnnotations();
     }
     return removed;
+  }
+
+  function finishCreation(item, shouldEdit) {
+    setTool("select");
+    if (shouldEdit) startInlineEdit(item.id);
   }
 
   function handlePointerDown(e) {
@@ -2127,6 +2194,7 @@
         worldY: world.y - 16,
         data: { title: "", text: "", resolved: false, color: "#f59e0b" }
       });
+      finishCreation(pin, false);
       openCommentPopup(pin.id);
       return;
     }
@@ -2299,7 +2367,7 @@
         return;
       }
       var endEp = findSnapTarget(world.x, world.y, null);
-      createItem({
+      var connector = createItem({
         type: "connector",
         data: {
           style: state.toolOptions.connectorStyle,
@@ -2311,6 +2379,7 @@
           end: endEp
         }
       });
+      finishCreation(connector, false);
       return;
     }
 
@@ -2318,11 +2387,12 @@
       var dragW = Math.abs(world.x - act.startWorld.x);
       var dragH = Math.abs(world.y - act.startWorld.y);
       var isClick = dragW < 14 && dragH < 14;
+      var created = null;
       var x = isClick ? act.startWorld.x : Math.min(act.startWorld.x, world.x);
       var y = isClick ? act.startWorld.y : Math.min(act.startWorld.y, world.y);
 
       if (act.tool === "sticky") {
-        createItem({
+        created = createItem({
           type: "sticky",
           worldX: x,
           worldY: y,
@@ -2331,7 +2401,7 @@
           data: { text: "", color: state.toolOptions.stickyColor, fontSize: state.toolOptions.fontSize }
         });
       } else if (act.tool === "text") {
-        createItem({
+        created = createItem({
           type: "text",
           worldX: x,
           worldY: y,
@@ -2340,7 +2410,7 @@
           data: { text: "", color: "#0f172a", fontSize: state.toolOptions.fontSize }
         });
       } else if (act.tool === "shape") {
-        createItem({
+        created = createItem({
           type: "shape",
           worldX: x,
           worldY: y,
@@ -2374,7 +2444,7 @@
           });
           capturedIds.sort();
         }
-        createItem({
+        created = createItem({
           type: "frame",
           worldX: x,
           worldY: y,
@@ -2388,6 +2458,7 @@
           }
         });
       }
+      if (created) finishCreation(created, true);
     }
   }
 
@@ -2409,7 +2480,7 @@
   }
 
   function handleEscapeCapture(e) {
-    if (e.key !== "Escape") return;
+    if (e.key !== "Escape" || isImeKey(e)) return;
     var state = ensureState();
     if (state.selection.editingId) {
       e.preventDefault();
@@ -2498,15 +2569,6 @@
     global.addEventListener("keydown", handleEscapeCapture, true);
     global.addEventListener("keydown", handleKeyDown, false);
 
-    var toolBtns = document.querySelectorAll('#toolbar button[data-tool]');
-    for (var i = 0; i < toolBtns.length; i++) {
-      (function (btn) {
-        btn.addEventListener("click", function () {
-          setTool(btn.getAttribute("data-tool"));
-        });
-      })(toolBtns[i]);
-    }
-
     var bindClick = function (id, fn) {
       var el = document.getElementById(id);
       if (el) el.addEventListener("click", fn);
@@ -2528,6 +2590,7 @@
         search(searchInput.value);
       });
       searchInput.addEventListener("keydown", function (e) {
+        if (isImeKey(e)) return;
         if (e.key === "Enter") {
           e.preventDefault();
           var delta = e.shiftKey ? -1 : 1;
@@ -2614,6 +2677,7 @@
           }
           closeCommentPopup();
         }
+        syncToolOptionInputs();
       });
       StudyMap.bus.on("tool:change", function () {
         syncToolOptionInputs();

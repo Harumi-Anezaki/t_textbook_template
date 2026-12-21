@@ -18,101 +18,148 @@
       </div>
     </main>
 
-    <header id="toolbar" role="toolbar" aria-label="Main toolbar">
-      <div class="toolbar-group" aria-label="Modes">
-        <button type="button" class="toolbar-btn is-active" data-mode="nav" title="Navigation mode (H)">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l2.5 3h-1.7v4h4V7.3L18 10l-3.2 2.7V11h-4v4h1.7L10 18l-2.5-3h1.7v-4h-4v1.7L2 10l3.2-2.7V9h4V5H7.5L10 2z"/></svg>
-          <span>移動 (H)</span>
+    <header id="toolbar" role="toolbar" aria-label="操作モードと管理">
+      <div class="toolbar-group mode-switch" role="group" aria-label="操作モード">
+        <button type="button" data-mode="nav" class="toolbar-btn is-active" title="移動モード (H)" aria-label="移動">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14M8 5l2-2 2 2M8 15l2 2 2-2M5 8l-2 2 2 2M15 8l2 2-2 2"/></svg>
+          <span>移動</span>
         </button>
-        <button type="button" class="toolbar-btn" data-mode="interact" title="Interact with textbook (I / Double-click)">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 2l9 7.5-4.4.8 2.4 5.2-1.9.9-2.4-5.2L6 14.5V2z"/></svg>
-          <span>教材操作 (I)</span>
+        <button type="button" data-mode="interact" class="toolbar-btn" title="教材操作モード (I)：操作する教材をクリックして選ぶ" aria-label="教材操作">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5.5C8 4 5.5 3.8 3 4v11.5c2.5-.2 5 0 7 1.5 2-1.5 4.5-1.7 7-1.5V4c-2.5-.2-5 0-7 1.5zM10 5.5V17"/></svg>
+          <span>教材操作</span>
         </button>
-        <button type="button" class="toolbar-btn" data-mode="annotate" title="Annotation mode (V)">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M14.7 2.3a1 1 0 0 1 1.4 0l1.6 1.6a1 1 0 0 1 0 1.4l-9.9 9.9-3.5.7.7-3.5 9.7-10.1z"/></svg>
-          <span>書込 (V)</span>
+        <button type="button" data-mode="annotate" class="toolbar-btn" title="書き込みモード (V)" aria-label="書き込み">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16l.8-3.8L13 4l3 3-8.2 8.2zM11.5 5.5l3 3"/></svg>
+          <span>書き込み</span>
         </button>
       </div>
-
       <div class="toolbar-sep" aria-hidden="true"></div>
-
-      <div class="toolbar-group" aria-label="Annotation tools">
-        <button type="button" class="toolbar-btn is-active" data-tool="select" title="Select (V)">選択</button>
-        <button type="button" class="toolbar-btn" data-tool="sticky" title="Sticky note (N)">付箋 (N)</button>
-        <button type="button" class="toolbar-btn" data-tool="text" title="Text box (T)">テキスト (T)</button>
-        <button type="button" class="toolbar-btn" data-tool="pen" title="Pen (P)">ペン (P)</button>
-        <button type="button" class="toolbar-btn" data-tool="highlighter" title="Highlighter">蛍光</button>
-        <button type="button" class="toolbar-btn" data-tool="eraser" title="Eraser">消去</button>
-        <button type="button" class="toolbar-btn" data-tool="comment" title="Comment pin (C)">コメント (C)</button>
-        <button type="button" class="toolbar-btn" data-tool="shape" title="Shape (S)">図形 (S)</button>
-        <button type="button" class="toolbar-btn" data-tool="connector" title="Connector (L)">接続線 (L)</button>
-        <button type="button" class="toolbar-btn" data-tool="frame" title="Frame (F)">フレーム (F)</button>
+      <div class="toolbar-group" role="group" aria-label="履歴">
+        <button type="button" id="btn-undo" class="toolbar-btn" title="戻す (Ctrl+Z)" aria-label="戻す">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4L3 8l4 4M3 8h9a4 4 0 0 1 0 8H8"/></svg>
+        </button>
+        <button type="button" id="btn-redo" class="toolbar-btn" title="やり直し (Ctrl+Y)" aria-label="やり直し">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13 4l4 4-4 4M17 8H8a4 4 0 0 0 0 8h4"/></svg>
+        </button>
       </div>
-
       <div class="toolbar-sep" aria-hidden="true"></div>
-
-      <div class="toolbar-group" aria-label="Actions">
-        <button type="button" id="btn-undo" class="toolbar-btn" title="Undo (Ctrl+Z)">戻す</button>
-        <button type="button" id="btn-redo" class="toolbar-btn" title="Redo (Ctrl+Y)">やり直し</button>
-        <button type="button" id="btn-fit-all" class="toolbar-btn" title="Fit all (0)">全体表示 (0)</button>
-        <span id="zoom-label" class="zoom-badge" title="Current zoom">75%</span>
-        <button type="button" id="btn-toggle-search" class="toolbar-btn" title="Search (Ctrl+F)">検索</button>
-        <button type="button" id="btn-toggle-layers" class="toolbar-btn" title="Layers panel">レイヤー</button>
-        <button type="button" id="btn-toggle-frames" class="toolbar-btn" title="Frames panel">フレーム一覧</button>
-        <button type="button" id="btn-save" class="toolbar-btn toolbar-btn-primary" title="Save index.html (Ctrl+S)">保存</button>
+      <div class="toolbar-group" role="group" aria-label="検索とパネル">
+        <button type="button" id="btn-toggle-search" class="toolbar-btn" title="検索 (Ctrl+F)" aria-label="検索">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M14 9A5 5 0 1 1 4 9a5 5 0 0 1 10 0zM12.6 12.6L17 17"/></svg>
+          <span>検索</span>
+        </button>
+        <button type="button" id="btn-toggle-layers" class="toolbar-btn" title="レイヤー一覧" aria-label="レイヤー">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3l7 4-7 4-7-4zM3 11l7 4 7-4"/></svg>
+          <span>レイヤー</span>
+        </button>
+        <button type="button" id="btn-toggle-frames" class="toolbar-btn" title="フレーム一覧" aria-label="フレーム">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h14v5H3zM3 12h14v4H3z"/></svg>
+          <span>フレーム</span>
+        </button>
       </div>
+      <div class="toolbar-sep" aria-hidden="true"></div>
+        <button type="button" id="btn-save" class="toolbar-btn toolbar-btn-primary" title="index.html を保存 (Ctrl+S)" aria-label="保存">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9M6.5 8.5L10 12l3.5-3.5M4 16h12"/></svg>
+          <span>保存</span>
+        </button>
     </header>
 
-    <div id="tool-options-bar" aria-label="Tool options">
-      <label class="opt-field">
-        <span>付箋色</span>
+    <nav id="tool-rail" aria-label="書き込みツール">
+        <button type="button" data-tool="select" class="rail-btn" title="選択 (V)" aria-label="選択">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3l11 7-4.8 1L8.5 16z"/></svg>
+          <span>選択</span>
+        </button>
+        <div class="rail-sep" aria-hidden="true"></div>
+        <button type="button" data-tool="sticky" class="rail-btn" title="付箋 (N)" aria-label="付箋">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12v8l-4 4H4zM16 12h-4v4"/></svg>
+          <span>付箋</span>
+        </button>
+        <button type="button" data-tool="text" class="rail-btn" title="文字 (T)" aria-label="文字">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 6V4h10v2M10 4v12M8 16h4"/></svg>
+          <span>文字</span>
+        </button>
+        <button type="button" data-tool="shape" class="rail-btn" title="図形 (S)" aria-label="図形">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h9v9H3zM9 13.5a4 4 0 1 0 5-5"/></svg>
+          <span>図形</span>
+        </button>
+        <button type="button" data-tool="connector" class="rail-btn" title="接続線 (L)" aria-label="接続線">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16c0-9 10-3 11-11M11.5 7.5L15 4l2.5 4"/></svg>
+          <span>接続線</span>
+        </button>
+        <button type="button" data-tool="comment" class="rail-btn" title="コメント (C)" aria-label="コメント">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12v9H9l-4 3.5V13H4z"/></svg>
+          <span>コメント</span>
+        </button>
+        <button type="button" data-tool="frame" class="rail-btn" title="フレーム (F)" aria-label="フレーム">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 2v16M14 2v16M2 6h16M2 14h16"/></svg>
+          <span>フレーム</span>
+        </button>
+        <div class="rail-sep" aria-hidden="true"></div>
+        <button type="button" data-tool="pen" class="rail-btn" title="ペン (P)" aria-label="ペン">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 13c2-6 4-8 5-6s-2 7 0 7 3-6 5-6 0 5 4 4"/></svg>
+          <span>ペン</span>
+        </button>
+        <button type="button" data-tool="highlighter" class="rail-btn" title="蛍光ペン" aria-label="蛍光ペン">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 11l5.5-7L16 7l-5 7H8zM8 13l-2 2.5h3M4 18h12"/></svg>
+          <span>蛍光ペン</span>
+        </button>
+        <button type="button" data-tool="eraser" class="rail-btn" title="消しゴム" aria-label="消しゴム">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 16l-4.5-4L11 4l5.5 4.5L10 16zM7.3 8l5.5 4.7M8 16h9"/></svg>
+          <span>消しゴム</span>
+        </button>
+    </nav>
+
+    <div id="tool-options-bar" class="is-hidden" aria-label="ツールの設定">
+      <label class="opt-field is-hidden">
+        <span>付箋の色</span>
         <input type="color" id="opt-sticky-color" value="#fef08a">
       </label>
-      <label class="opt-field">
+      <label class="opt-field is-hidden">
         <span>文字サイズ</span>
         <input type="number" id="opt-font-size" min="10" max="72" step="1" value="15">
       </label>
-      <label class="opt-field">
-        <span>ペン色</span>
+      <label class="opt-field is-hidden">
+        <span>色</span>
         <input type="color" id="opt-pen-color" value="#ef4444">
       </label>
-      <label class="opt-field">
-        <span>線幅</span>
+      <label class="opt-field is-hidden">
+        <span>太さ</span>
         <input type="number" id="opt-pen-width" min="1" max="40" step="1" value="3">
       </label>
-      <label class="opt-field">
-        <span>図形</span>
+      <label class="opt-field is-hidden">
+        <span>形</span>
         <select id="opt-shape-type">
           <option value="rect">四角形</option>
           <option value="circle">円・楕円</option>
           <option value="callout">吹き出し</option>
         </select>
       </label>
-      <label class="opt-field">
-        <span>枠色</span>
+      <label class="opt-field is-hidden">
+        <span>枠線</span>
         <input type="color" id="opt-shape-stroke" value="#2563eb">
       </label>
-      <label class="opt-field">
-        <span>塗色</span>
+      <label class="opt-field is-hidden">
+        <span>塗り</span>
         <input type="color" id="opt-shape-fill" value="#eff6ff">
       </label>
-      <label class="opt-field">
-        <span>線種</span>
+      <label class="opt-field is-hidden">
+        <span>線の形</span>
         <select id="opt-connector-style">
-          <option value="bezier">ベジェ曲線</option>
+          <option value="bezier">曲線</option>
           <option value="straight">直線</option>
         </select>
       </label>
-      <label class="opt-field">
-        <span>枠色(Frame)</span>
+      <label class="opt-field is-hidden">
+        <span>枠の色</span>
         <input type="color" id="opt-frame-color" value="#64748b">
       </label>
     </div>
 
     <div id="interact-banner" class="is-hidden" role="status">
       <span class="interact-dot" aria-hidden="true"></span>
-      <span>教材操作中: <strong id="interact-node-label">-</strong>（Esc / H で移動モードへ戻る）</span>
-      <button type="button" id="btn-exit-interact">操作を終了</button>
+      <span id="interact-prompt">操作する教材をクリックしてください</span>
+      <span id="interact-target" class="is-hidden">操作中: <strong id="interact-node-label">-</strong></span>
+      <button type="button" id="btn-exit-interact" title="移動モードへ戻る (Esc / H)">操作を終了</button>
     </div>
 
     <section id="search-bar" class="floating-panel is-hidden" aria-label="Search">
@@ -142,6 +189,12 @@
 
     <div id="minimap" aria-label="Minimap">
       <canvas id="minimap-canvas" width="200" height="130"></canvas>
+      <div class="zoom-controls" role="group" aria-label="表示倍率">
+        <button type="button" id="btn-zoom-out" title="縮小" aria-label="縮小">−</button>
+        <span id="zoom-label" title="現在の倍率">75%</span>
+        <button type="button" id="btn-zoom-in" title="拡大" aria-label="拡大">＋</button>
+        <button type="button" id="btn-fit-all" title="全体表示 (0)">全体表示</button>
+      </div>
     </div>
 
     <div id="comment-popup" class="is-hidden" role="dialog" aria-label="Comment details"></div>
