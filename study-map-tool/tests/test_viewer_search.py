@@ -1,9 +1,12 @@
 from __future__ import annotations
 
-import pytest
-from playwright.sync_api import Page
+from pathlib import Path
+from urllib.parse import unquote
 
-from conftest import ensure_close_lod_on_node, wait_view_still
+import pytest
+from playwright.sync_api import BrowserContext, Page
+
+from conftest import enter_interact_mode, ensure_close_lod_on_node, pages_of, run_build_cli, wait_view_still
 
 
 def test_viewer_search_minimap_and_lod_switching(viewer_page: Page) -> None:
@@ -18,7 +21,7 @@ def test_viewer_search_minimap_and_lod_switching(viewer_page: Page) -> None:
     assert page.locator("#search-bar").is_visible()
     assert page.evaluate("() => document.activeElement === document.getElementById('search-input')") is True
 
-    page.locator("#search-input").fill("Accordion")
+    page.locator("#search-input").fill("ハッシュ表")
     page.wait_for_timeout(100)
     assert page.evaluate("() => window.StudyMap.state.search.results.length") >= 1
     page.keyboard.press("Enter")
@@ -121,7 +124,7 @@ def test_viewer_search_finds_page_text_and_highlights_it(viewer_page: Page) -> N
     page.locator("#search-input").fill("  不変条件 ")
     assert page.locator("iframe.node-frame").count() == 0
     results = page.evaluate("() => window.StudyMap.state.search.results.map(r => [r.kind, r.nodeId || r.type])")
-    assert results == [["page-text", "node-01-01-01"], ["annotation", "sticky"]]
+    assert results == [["page-text", "node-02-01-01"], ["annotation", "sticky"]]
     assert page.locator(".search-group-title").all_text_contents() == ["教材1", "書き込み1"]
     assert page.locator("#search-results mark").all_text_contents() == ["不変条件", "不変条件"]
     assert page.locator("#search-count").text_content() == "1 / 2"
@@ -130,7 +133,7 @@ def test_viewer_search_finds_page_text_and_highlights_it(viewer_page: Page) -> N
     page.keyboard.press("Enter")
     page.wait_for_function("() => document.querySelector('.toast')")
     wait_view_still(page)
-    frame = page.frame(name="node-01-01-01")
+    frame = page.frame(name="node-02-01-01")
     assert frame is not None
     assert "閉じている部分" in page.locator(".toast").first.text_content()
     assert page.evaluate("() => window.StudyMap.state.viewport.scale") >= 0.45
@@ -139,7 +142,7 @@ def test_viewer_search_finds_page_text_and_highlights_it(viewer_page: Page) -> N
     assert page.evaluate("() => window.StudyMap.state.pageStates") == {}
 
     # A shown match is centered left of the search panel
-    frame.evaluate("() => document.querySelector('.accordion-btn').click()")
+    frame.evaluate("() => { document.getElementById('detail-invariant').open = true; }")
     page.locator("#search-input").fill("不変条件")
     page.keyboard.press("Enter")
     wait_view_still(page)
@@ -147,7 +150,7 @@ def test_viewer_search_finds_page_text_and_highlights_it(viewer_page: Page) -> N
         """() => { const r = CSS.highlights.get('study-map-search-active').values().next().value.getBoundingClientRect();
             return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }"""
     )
-    frame_box = page.locator('iframe[name="node-01-01-01"]').bounding_box()
+    frame_box = page.locator('iframe[name="node-02-01-01"]').bounding_box()
     panel_left = page.locator("#search-bar").bounding_box()["x"]
     scale = page.evaluate("() => window.StudyMap.state.viewport.scale")
     assert abs(frame_box["x"] + box["x"] * scale - panel_left / 2) < 40
@@ -162,6 +165,52 @@ def test_viewer_search_finds_page_text_and_highlights_it(viewer_page: Page) -> N
     assert page.evaluate("() => window.StudyMap.state.selection.ids.length") == 1
 
 
+# Each word sits in a different kind of part
+_CLOSED_PARTS_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>closed parts</title></head><body>
+<h1>閉じた部分</h1>
+<p>見えている本文</p>
+<details id="outer"><summary>外側の要約</summary><p>外側の中身</p>
+<details><summary>内側の要約</summary><p>内側の中身</p></details></details>
+<div hidden><p>隠した中身</p></div>
+</body></html>"""
+
+# Asks the page for each word in turn, as the viewer does, and collects whether the match is hidden
+_LOCATE_WORDS = """async (words) => {
+    const target = document.querySelector('iframe[name="node-01"]').contentWindow;
+    const located = [];
+    for (const [i, word] of words.entries()) {
+        const requestId = 'closed-parts-' + i;
+        located.push(await new Promise((resolve) => {
+            const onMessage = (event) => {
+                const data = event.data || {};
+                if (event.source !== target || data.type !== 'search-located' || data.requestId !== requestId) return;
+                window.removeEventListener('message', onMessage);
+                resolve([data.hidden, data.rect.y]);
+            };
+            window.addEventListener('message', onMessage);
+            target.postMessage({ type: 'search-highlight', query: word, activeIndex: 0, requestId }, '*');
+        }));
+    }
+    return located;
+}"""
+
+
+def test_viewer_search_tells_which_matches_are_in_closed_parts(viewer_context: BrowserContext, tmp_path: Path) -> None:
+    (pages_of(tmp_path) / "01_page.html").write_text(_CLOSED_PARTS_PAGE, encoding="utf-8")
+    assert run_build_cli(tmp_path).returncode == 0
+    page = viewer_context.new_page()
+    page.goto((tmp_path / "index.html").resolve().as_uri())
+    frame = enter_interact_mode(page, "node-01")
+
+    words = ["見えている本文", "外側の要約", "外側の中身", "内側の要約", "内側の中身", "隠した中身"]
+    located = page.evaluate(_LOCATE_WORDS, words)
+    assert [hidden for hidden, _ in located] == [False, False, True, True, True, True]
+
+    # Text in a closed <details> inside another one is placed at the outer summary, the part that can be seen
+    outer_top = frame.evaluate("() => document.getElementById('outer').getBoundingClientRect().top + window.scrollY")
+    assert [y for _, y in located[2:5]] == [outer_top] * 3
+
+
 def test_viewer_page_nav_steps_through_pages_in_number_order(viewer_page: Page) -> None:
     page = viewer_page
     nav = page.locator("#page-nav")
@@ -169,19 +218,22 @@ def test_viewer_page_nav_steps_through_pages_in_number_order(viewer_page: Page) 
     assert nav.is_hidden() and page.locator("#interact-banner").is_visible()
 
     # node-02 is only a placeholder in this book, so it is skipped
-    order = ["node-01", "node-01-01", "node-01-01-01", "node-02-01", "node-02-01-01"]
+    order = [
+        "node-01", "node-01-01", "node-01-01-01", "node-01-01-02", "node-01-01-03", "node-01-02", "node-01-03",
+        "node-01-04", "node-02-01", "node-02-01-01", "node-02-01-02", "node-02-01-03", "node-02-02", "node-02-03",
+    ]
     assert page.evaluate("() => window.StudyMap.pageNav.getPageOrder()") == order
     page.evaluate("() => window.StudyMap.canvas.setMode('interact', 'node-01')")
     assert nav.is_visible()
     assert page.locator("#btn-page-prev").is_disabled()
-    assert page.locator("#page-nav-position").text_content() == "1 / 5"
+    assert page.locator("#page-nav-position").text_content() == f"1 / {len(order)}"
     assert page.locator("#btn-page-next").get_attribute("title").startswith("次の教材：01-01 ")
 
     for index, node_id in enumerate(order[1:], start=2):
         page.locator("#btn-page-next").click()
         assert page.evaluate("() => window.StudyMap.state.activeInteractNodeId") == node_id
         assert page.locator("#page-nav-number").text_content() == node_id.removeprefix("node-")
-        assert page.locator("#page-nav-position").text_content() == f"{index} / 5"
+        assert page.locator("#page-nav-position").text_content() == f"{index} / {len(order)}"
         wait_view_still(page)
         # The page is shown live below the bar and can be used right away
         card = page.locator(f'.node-card[data-node-id="{node_id}"]').bounding_box()
@@ -191,7 +243,7 @@ def test_viewer_page_nav_steps_through_pages_in_number_order(viewer_page: Page) 
     assert page.locator("#btn-page-next").is_disabled()
 
     page.locator("#btn-page-prev").click()
-    assert page.evaluate("() => window.StudyMap.state.activeInteractNodeId") == "node-02-01"
+    assert page.evaluate("() => window.StudyMap.state.activeInteractNodeId") == "node-02-02"
     page.keyboard.press("Escape")
     assert page.evaluate("() => window.StudyMap.state.mode") == "nav" and nav.is_hidden()
 
@@ -244,7 +296,7 @@ def test_viewer_repeated_clicks_and_link_open_pages(viewer_page: Page, scale: fl
     with page.context.expect_page() as opened:
         click_times(3)
     opened.value.wait_for_load_state()
-    assert opened.value.url.endswith("/lessons/01-01_core_concepts.html")
+    assert unquote(opened.value.url).endswith("/lessons/01-01_O記法.html")
     assert page.evaluate(status) == ["nav", None]
     assert page.evaluate(view) == view_before
     opened.value.close()
@@ -274,7 +326,7 @@ def test_viewer_repeated_clicks_and_link_open_pages(viewer_page: Page, scale: fl
     assert page.evaluate(view) != view_before
     with page.context.expect_page() as opened:
         link.click()
-    assert opened.value.url.endswith("/lessons/01-01_core_concepts.html")
+    assert unquote(opened.value.url).endswith("/lessons/01-01_O記法.html")
     opened.value.close()
     assert page.locator(".node-card.is-virtual a.node-open-link").count() == 0
 
@@ -285,12 +337,12 @@ def test_viewer_quick_click_elsewhere_reaches_selected_page(viewer_page: Page) -
     page.evaluate("() => window.StudyMap.canvas.setMode('interact')")
     box = page.locator('.node-card[data-node-id="node-01-01-01"]').bounding_box()
     assert box is not None
-    button = page.frame_locator('iframe[name="node-01-01-01"]').locator(".accordion-btn").first
-    target = button.bounding_box()
+    summary = page.frame_locator('iframe[name="node-01-01-01"]').locator("summary").first
+    target = summary.bounding_box()
     assert target is not None
     page.mouse.click(box["x"] + 20, box["y"] + 20)
     page.mouse.move(target["x"] + 60, target["y"] + 10, steps=3)
     page.mouse.down()
     page.mouse.up()
     page.wait_for_timeout(100)
-    assert button.get_attribute("aria-expanded") == "true"
+    assert summary.evaluate("(el) => el.parentElement.open") is True

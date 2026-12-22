@@ -11,7 +11,7 @@
 - **外部API利用**: なし（外部CDN・外部フォント・クラウド通信不使用）
 - **技術スタック**:
   - ビルド＆テスト: Python 3（`playwright>=1.48.0`, `Pillow>=10.0.0`, `pytest>=8.0.0`）
-  - ビューア: バニラ HTML / CSS / JavaScript（`file://` 互換の単一 `index.html` インライン IIFE バンドル）
+  - ビューア: バニラ HTML / CSS / JavaScript（`file://` 互換の単一 HTML インライン IIFE バンドル。公開用 `index.html` と自分用 `study.html`）
 - **現在の状態**: 実装完了・検証済み
 
 ---
@@ -26,19 +26,20 @@ python ./study-map-tool/build.py <target_dir> [--force] [--allow-missing-parents
 
   ```text
   <target_dir>/
-  ├── index.html          # 生成されるビューア（最終成果物）
+  ├── index.html          # 生成されるビューア（公開用。書き込み・学習の記録は空）
+  ├── study.html          # 生成されるビューア（自分用。書き込みと学習の記録が入る）
   ├── lessons/            # 教材ページ（NN_name.html）と、ページが使うファイル
   │   ├── assets/         # common.css・resize_notifier.js
   │   └── images/         # ページで使う画像（任意）
   ├── thumbnails/         # 生成される WebP サムネイル
-  ├── backups/            # 上書き前の index.html
+  ├── backups/            # 上書き前の study.html と、書き込みが入っていた index.html
   └── .build_cache.json   # 差分ビルドキャッシュ
   ```
 - `--move-pages`: `lessons/` を使う前の構成（教材ページが `index.html` と同じ階層にある教材）を移行する。ビルドの前に、直下の教材ページと `assets/`・`images/` を `lessons/` へ移す。`lessons/` に同じ名前がある場合や直下に教材ページがない場合は、何も移さずエラーにする。途中で失敗した場合は全ファイルを元に戻す。移した後に、直下に残ったファイルを指すリンクがあれば `stderr` に一覧を出す。ページ番号は変わらないため、書き込みと操作状態はそのまま引き継がれ、サムネイルも撮り直さない。
 - `--force`: `.build_cache.json` を無視して全ページのサムネイル再計測・再撮影を強制する。
 - `--allow-missing-parents`: 親ページが欠けていてもエラーにせず、仮想親ノードで補う（作りかけの教材の確認用）。
-- `--renumber OLD=NEW`（複数指定可）: ビルドの前にページ番号を変更する。最も長く一致する規則を 1 つだけ、全ページへ同時に適用するため、入れ替えもできる。ファイル名、教材内の `href` / `src`、`#annotation-data` の `anchorNodeId`・`nodeIds`・コネクタの接続先・`pageStates`・`view`・学習の記録（`records`）・`settings.interactNodeId` をまとめて変える。`updatedAt` を更新し、古い番号の `localStorage` 自動保存が復元候補に出ないようにする。重複・親ページの欠落・存在しない番号・壊れた書き込みデータは、変更前にエラーとする。途中で失敗した場合は全ファイルを元に戻す。
-- `--show-notes`: 保存済みの書き込み・操作状態・学習の記録（読んだ印・学習時間・クイズの成績・しおり）をページごとに出力して終了する。ファイルは変更しない。
+- `--renumber OLD=NEW`（複数指定可）: ビルドの前にページ番号を変更する。最も長く一致する規則を 1 つだけ、全ページへ同時に適用するため、入れ替えもできる。ファイル名、教材内の `href` / `src`、`study.html` と `index.html` の `#annotation-data` の `anchorNodeId`・`nodeIds`・コネクタの接続先・`pageStates`・`view`・学習の記録（`records`）・`settings.interactNodeId` をまとめて変える。`updatedAt` を更新し、古い番号の `localStorage` 自動保存が復元候補に出ないようにする。重複・親ページの欠落・存在しない番号・壊れた書き込みデータは、変更前にエラーとする。途中で失敗した場合は全ファイルを元に戻す。
+- `--show-notes`: `study.html`（まだない場合は、分ける前の `index.html`）に保存済みの書き込み・操作状態・学習の記録（読んだ印・学習時間・クイズの成績・しおり）をページごとに出力して終了する。ファイルは変更しない。
 
 ### 2.2 ファイルスキャン・親ページの確認・ツリー構築
 1. `<target_dir>/lessons/` 直下の通常ファイルを非再帰でスキャンする。`lessons/` に教材ページがなく `<target_dir>` 直下にある場合は、ファイルを変更せず、`--move-pages` を案内するエラーで終了する。
@@ -62,11 +63,15 @@ python ./study-map-tool/build.py <target_dir> [--force] [--allow-missing-parents
 4. 計測サイズへビューポートを変更して `50ms` 待機後、`full_page=True` で PNG 撮影し、Pillow で RGB WebP（`quality=82, method=4`）として `<target_dir>/thumbnails/<nodeId>.webp` に保存する。
 5. 削除されたページのキャッシュ項目や孤立した `thumbnails/node-*.webp` を自動整理する。
 
-### 2.5 既存アノテーション引き継ぎと単一 `index.html` バンドル
-1. 出力先に既存 `index.html` がある場合、`<script id="annotation-data" type="application/json">` から既存 JSON（`<\/` をアンエスケープ）を抽出し、スキーマ検証後に新しい `index.html` へ引き継ぐ（破損時は `stderr` 警告の上、空スキーマへフォールバック）。
-   - 上書きの前に、既存の `index.html` を `<target_dir>/backups/index_YYYYMMDD-HHMMSS.html` へコピーする。書き込みも操作状態も学習の記録もない場合と、最新のバックアップと書き込みデータが同じ場合は作らない。書き込みを読み取れない場合は必ず残す。新しい 10 件を超えた分は削除する。
-   - 引き継いだ書き込みの件数を表示し、存在しないページに結び付いた書き込みがあれば `stderr` に警告する。
-2. `viewer_src/template.html` 内のプレースホルダー（`STUDY_MAP_STYLE`, `STUDY_MAP_TREE_DATA`, `STUDY_MAP_ANNOTATION_DATA`, `STUDY_MAP_SCRIPTS`）へ CSS・JSON（`</` → `<\/` エスケープ済み）・結合 JS（`core_canvas.js` → `layout_engine.js` → `annotation_engine.js` → `search_panel.js` → `page_nav.js` → `page_state.js` → `study_record.js` → `record_panel.js` → `persistence.js`）をインライン埋め込みし、`<target_dir>/index.html` として出力する。
+### 2.5 公開用 `index.html` と自分用 `study.html` のバンドル
+1. 同じビューアを 2 つ出力する。違うのは書き込みデータと、自分用の目印だけ。
+   - `index.html`（公開用）: 書き込み・操作状態・学習の記録・保存時の現在地・設定のない `#annotation-data` で、毎回作り直す。`<html data-edition="public">`。Git に入れて公開できる。ページとサムネイルは相対パスで読み込むため、公開するときは `lessons/` と `thumbnails/` も一緒に置く。
+   - `study.html`（自分用）: 既存の `study.html` の `<script id="annotation-data" type="application/json">` から既存 JSON（`<\/` をアンエスケープ）を抽出し、スキーマ検証後に引き継ぐ（破損時は `stderr` 警告の上、空スキーマへフォールバック）。`<html data-edition="study">` とし、`<title>` の末尾に「（自分用）」を付ける。
+   - `study.html` がなく、`index.html` に書き込み・操作状態・学習の記録がある場合（分ける前にビルドした教材）は、それを `study.html` へ移し、`Moved the notes in index.html into study.html` と表示する。
+   - `study.html` があるのに `index.html` に書き込みなどがある場合（公開用へ保存してしまった場合）は、`study.html` へは足さずに `stderr` へ警告する。控えは下記のバックアップに残る。
+   - 上書きの前に、`study.html` と `index.html` をそれぞれ `<target_dir>/backups/study_YYYYMMDD-HHMMSS.html`・`index_YYYYMMDD-HHMMSS.html` へコピーする。書き込みも操作状態も学習の記録もない場合と、同じファイルの最新のバックアップと書き込みデータが同じ場合は作らない。書き込みを読み取れない場合は必ず残す。ファイルごとに、新しい 10 件を超えた分は削除する。
+   - `study.html` に引き継いだ書き込みの件数を表示し、存在しないページに結び付いた書き込みがあれば `stderr` に警告する。
+2. `viewer_src/template.html` 内のプレースホルダー（`STUDY_MAP_STYLE`, `STUDY_MAP_TREE_DATA`, `STUDY_MAP_ANNOTATION_DATA`, `STUDY_MAP_SCRIPTS`）へ CSS・JSON（`</` → `<\/` エスケープ済み）・結合 JS（`core_canvas.js` → `layout_engine.js` → `annotation_engine.js` → `search_panel.js` → `page_nav.js` → `page_state.js` → `study_record.js` → `record_panel.js` → `persistence.js`）をインライン埋め込みし、`<target_dir>/index.html` と `<target_dir>/study.html` として出力する。
 3. ツリー JSON の `file` は `./lessons/<ファイル名>`、`thumbnail` は `./thumbnails/<nodeId>.webp` とする。
 4. 検索用に、各教材の本文を `page_text.py` で読み取り、ツリー JSON の `nodes[*].text` に入れる。`<head>`・`<script>`・`<style>`・`<noscript>`・`<template>` の中は除き、閉じた `<details>` や `hidden` の中は含める。連続する空白は 1 つにまとめる。キャッシュの有無にかかわらず毎回読み取る。
 5. 学習の記録用に、各教材のクイズの問題数（`data-answer` 属性を持つ要素の数。本文と同じく `<script>`・`<template>` などの中は数えない）を `nodes[*].quizCount` に入れる。
@@ -137,12 +142,13 @@ python ./study-map-tool/check_textbook.py <target_dir> [--quiz-sheet | --answer-
   - `Ctrl+Z` / `Cmd+Z`: Undo（履歴上限 `100`）
   - `Ctrl+Y` / `Ctrl+Shift+Z` / `Cmd+Shift+Z`: Redo
   - `Ctrl+F` / `Cmd+F`: 検索バー（`#search-bar`）を開いてフォーカス・全選択（閉じるときは `Escape` または `#search-close`）
-  - `Ctrl+S` / `Cmd+S`: 自己複製 `index.html` の保存。保存先を選ぶ画面を開く（文字の編集中は、入力内容を確定してから保存する）
+  - `Ctrl+S` / `Cmd+S`: 自己複製保存。保存先を選ぶ画面を開き、最初に入る名前は `study.html`（文字の編集中は、入力内容を確定してから保存する）
   - `0`: 全体表示フィット（`#btn-fit-all`）
   - `Escape`: 描画・移動・リサイズのキャンセル（元の位置に戻す） → 編集中確定/キャンセル → コメントポップアップ閉じ → 検索バー閉じ → 選択解除 → ナビゲーションモードへ戻る
   - `Space + ドラッグ` / 中ボタンドラッグ: どのモードでもキャンバスをパン
   - マウスホイール: カーソル位置中心でズーム（倍率 `0.01` 〜 `3.0`）
   - トラックパッドのピンチ（`Ctrl + ホイール`）: 同じくカーソル位置中心でズーム。1 回の操作で大きく変わるよう、感度を通常のホイールの約 2.7 倍にする
+  - ホイールとピンチのズームの速さは倍率で変わり、遠いほど速く、近いほど細かい。`100%` の時の速さの `(1 / 倍率) ^ 0.3` 倍（`10%` で約 2 倍、`1%` で約 4 倍、`300%` で約 0.7 倍）。操作の量に比例して `倍率 ^ 0.3` を動かすので、同じ量だけ戻すと元の倍率に戻る。ミニマップの下の拡大・縮小ボタンは、倍率に関係なく決まった刻みで変える
 - **クロスフレーム・ショートカット転送**: `resize_notifier.js` が教材 `<iframe>` 内の `Escape`, 修飾なし `H`, `Ctrl/Cmd+S`, `Ctrl/Cmd+F` を `postMessage({ type: "viewer-shortcut", ... })` で親ビューアへ転送する。教材内の入力欄を編集中は `Ctrl/Cmd+S` だけを転送する。
 - **クロスフレーム・ピンチ転送**: 教材操作モードで教材上をピンチ（`Ctrl + ホイール`）すると、`resize_notifier.js` がブラウザ全体のズームを止め、`postMessage({ type: "viewer-pinch", ... })` で親ビューアへ転送する。ビューアは教材の外でのピンチと同じ感度で、カーソル位置を中心にズームする。教材側がピンチを自分で処理した場合（`preventDefault()` 済み）は転送しない。
 - **検索 (`Ctrl+F`, `search_panel.js`)**: 教材のタイトル・番号・本文と、付箋・テキスト・コメント（タイトル/本文）・図形テキスト・接続線ラベル・フレーム名を、大文字小文字を区別せずに検索する。
@@ -151,7 +157,7 @@ python ./study-map-tool/check_textbook.py <target_dir> [--quiz-sheet | --answer-
   - `Enter` で次、`Shift+Enter` で前の結果へ移動する（最初の `Enter` は 1 件目）。`×` で入力を消す。
   - 本文の結果を選ぶと、その教材を読める倍率（`100%`、画面幅に収まらない場合は幅に合わせ、最低でも `45%` を少し上回る倍率）で実物を表示する。教材は全一致を黄色、選んだ一致を橙色で強調し（CSS Custom Highlight API。教材の DOM は変えない）、その位置をビューアに返す。ビューアは一致箇所を、検索パネルの左側の中央へ移動する。
   - 結果への移動はアニメーションで行う（`focusWorldPoint(x, y, scale, { animate: true })`）。倍率は等比で、画面中央の地点は直線で動かし、時間は移動量に応じて `280`〜`700ms`（ease-in-out）。移動中に表示位置がほかの操作（ホイール・ドラッグ・ミニマップなど）で変わった場合は、その場で止める。移動中に新しく通過する教材は画像のまま表示し、`<iframe>` は移動が終わってから読み込む（`state.viewport.isAnimating`）。同じ教材がすでに実物で表示されている場合は、仮の位置へは動かさず、教材が返した一致箇所へ 1 回で移動する。OS の「視差効果を減らす」設定（`prefers-reduced-motion: reduce`）では、アニメーションせずに移動する。
-  - 一致箇所が閉じた部分の中にある場合は、表示されている一番近い親要素の位置へ移動し、「閉じている部分の中にあります」と知らせる。
+  - 一致箇所が閉じた部分（閉じた `<details>` の中や、`hidden` などで表示されていない部分）の中にある場合は、表示されている一番近い親要素の位置へ移動し、「閉じている部分の中にあります」と知らせる。
   - 通信: ビューアは表示中の教材に `search-highlight`（`query`, `activeIndex`, `requestId`）を送り、教材は `requestId` がある場合に `search-located`（`rect`, `hidden`）を返す。教材は操作状態の復元が終わってから処理する。新しく表示された教材には `page-ready` の受信時に送る。検索を閉じると強調を消す。
   - 教材側は本文をビルドと同じ規則で読み、n 番目の一致を同じ場所として扱う。読み込み後にスクリプトが書き換えた文字は、一覧と教材内で数がずれることがある。
 - **レイヤー管理 (`#layer-panel`)**: `zIndex` 降順で全アノテーションを表示し、表示/非表示（`visible`）、ロック（`locked`）、最前面（`bringToFront`）、最背面（`sendToBack`）を HTML/SVG 混在で制御。
@@ -159,11 +165,12 @@ python ./study-map-tool/check_textbook.py <target_dir> [--quiz-sheet | --answer-
 
 ### 3.4 動的レイアウト・アンカー補正・LOD・カリング
 - **動的ツリーレイアウト (`layout_engine.js`)**:
-  - 左から右への階層ツリー配置（列間 `COLUMN_GAP = 140px`、兄弟サブツリー間 `SIBLING_GAP = 80px`、開始原点 `(60, 60)`）により、ノード高さに関わらず重なりゼロを保証。
+  - 最上位のページ（`rootIds`）ごとに、そのページと子孫を 1 つのまとまりにし、番号順に左から右へ並べる（開始原点 `(60, 60)`、まとまり間 `GROUP_GAP = 400px`、各まとまりの上端を `y = 60` にそろえる）。どの最上位のページからもたどれないノードは、まとまりの右に同じ方法で並べる。
+  - まとまりの中は左から右への階層ツリー配置（列の位置はまとまりごとに、各階層で最も広いノードの幅から決める。列間 `COLUMN_GAP = 140px`、兄弟サブツリー間 `SIBLING_GAP = 80px`）により、ノード高さに関わらず重なりゼロを保証。
   - `resize_notifier.js` は `document.body` の `getBoundingClientRect` / `scrollWidth` / `scrollHeight` / `offsetHeight` を `ResizeObserver` と `MutationObserver` 等で監視し、`body` の外側余白を含めた寸法で `node-resize` を送信する。計測中だけ `html` / `body` の `height`・`min-height` を内容基準に置き換えるため、`100vh` / `100%` 指定や DOCTYPE なしの教材でも高さが内容に一致する。`body` 内の要素が `100vh` に依存して高さが伸び続ける場合は、内容の変化がないまま 5 回続いた時点で送信を止める。表示枠が内容に追従するため、ビューア内の教材にはスクロールバーを表示しない（表示倍率やズームの端数による 1px の不足でも出さない）。送信を止めた教材だけはスクロールできる。
   - `node-resize` 受信時は即座に `computeLayout()` を再計算し、トリガーとなったノードの画面上位置がズレないよう `state.viewport.panX -= (newX - oldX) * scale` / `panY -= (newY - oldY) * scale` でアンカー補正する。
 - **アノテーションアンカー構造**:
-  - `sticky`, `text`, `freehand`, `comment`, `shape` は配置・移動時に周囲 `40px` 以内のノード（実ノード優先）を `anchorNodeId` として紐づけ、左上からの相対座標 `(dx, dy)` で保持する。
+  - `sticky`, `text`, `freehand`, `comment`, `shape` は配置・移動時に周囲 `40px` 以内のノード（実ノード優先）を `anchorNodeId` として紐づけ、左上からの相対座標 `(dx, dy)` で保持する。周囲にノードがない場所に置いたものは `anchorNodeId` を持たず、地図上の座標で保持するため、配置が変わってもノードと一緒には動かない。
 - **LOD ＋ ビューポートカリング**:
   - 画面外ノード（可視矩形＋余白 `240px` 外）は `iframe` / `<img>` をアンマウントし `.is-culled` プレースホルダー化。
   - 可視範囲内で `scale < 0.45`（`lodThreshold`）なら `thumbnails/node-*.webp` の `<img>` を表示、`scale >= 0.45` なら実寸 `<iframe>` をマウントする。
@@ -174,7 +181,7 @@ python ./study-map-tool/check_textbook.py <target_dir> [--quiz-sheet | --answer-
 - **対象外**: パスワード・ファイル選択・非表示・ボタン型の `<input>`、`aria-haspopup` を持つメニュー、別ページへのリンク、`contenteditable`。
 - **保持**: 読み込み直後の状態との差分だけを `state.pageStates[nodeId]` に保持する。利用者が教材を操作するまでは記録しない。初期状態へ戻すと記録も消える。Undo/Redo の対象外。
 - **通信**: 教材は読み込み完了後に `page-ready` を送り、ビューアは `page-restore` で保存済みの状態を返す。以後の変化は `page-state` で送る。ビューアは、送信元がマウント中の教材 `<iframe>` の場合だけ受け付ける。復元が終わるまで（最長 1 秒）`node-resize` は送らない。
-- **復元時期**: 保存した `index.html` を開いたとき、LOD・カリングで外れた `<iframe>` を再マウントしたとき、自動保存データを復元したとき。
+- **復元時期**: 保存したファイル（`study.html`）を開いたとき、LOD・カリングで外れた `<iframe>` を再マウントしたとき、自動保存データを復元したとき。
 - **復元方法**: 開閉ボタンはクリックして教材側の処理を動かし、入力欄は値を設定して `input` / `change` を発行する。要素は `id`、なければ `name`・`aria-controls`・`<summary>` の文字と出現順で特定するため、教材の編集で一致しなくなった項目は復元しない。
 - **教材独自の状態**: 教材は `document` で次の 2 つのイベントを受け取る。独自の状態は、上記の復元が終わった後に渡す。
   - `study-map:save-state`: `event.detail` に JSON 化できる値を書き込む。操作のたびに呼ばれるため、副作用のない処理にする。
@@ -199,18 +206,29 @@ python ./study-map-tool/check_textbook.py <target_dir> [--quiz-sheet | --answer-
 | ツリー埋め込みJSON | `<script id="tree-data">` | `build.py` が生成するノード階層・サイズ情報と検索用の本文 | `version: 1`, `generatedAt`, `rootIds`, `nodes`（各ノードに `title`, `text`, `quizCount`, `width`, `height` など） |
 | アノテーション埋め込みJSON | `<script id="annotation-data">` | 書き込みと教材の操作状態の正本（再ビルド時・自己複製保存時に保持） | `version: 1`, `updatedAt`, `items`, `pageStates`（ノード ID ごとの `controls` / `custom`。ない場合は空として扱う）、`view`（保存時の現在地。`nodeId`, `dx`, `dy`, `scale`。任意）、`records`（学習の記録。`readPages`: ノード ID の配列、`studyTime`: ノード ID ごとの秒数、`quizResults`: ノード ID ごとの `total` / `answered` / `correct`、`bookmarks`: `id`, `name`, `nodeId`, `dx`, `dy`, `scale` の配列。空の項目は省き、全部空なら `records` ごと省く）、`settings`（保存時だけ書く。`toolOptions`、`interactNodeId`。任意）。`</` は `<\/`、`<!--` は `\u003c!--` にエスケープ |
 | 差分ビルドキャッシュ | `<target_dir>/.build_cache.json` | 共通アセットハッシュとページ別計測結果・HTMLハッシュ | `version: 1`, `sharedHashes`, `pages` |
-| 自己複製保存 | `index.html`（保存先はユーザーが選択） | `captureCleanTemplate()` で初期DOMを保持し、動的DOMを含まない純粋な `index.html` を出力。保存時の現在地を `view` に入れる（画面中央に最も近いノードと、その左上から中央までの距離、倍率）。開いたときは全体表示の代わりに、そのノードを基準に同じ地点を画面中央へ同じ倍率で表示する（ノードがなければ全体表示）。地図を動かしても未保存にはせず、`localStorage` の自動保存にも入れない。`build.py` は再ビルドで `view` を引き継ぎ、`--renumber` で `view.nodeId` も変える | `showSaveFilePicker` で選ばれたファイルへ直接書き込む。非対応ブラウザではダウンロードする。キャンセル・失敗時は保存済みにしない。保存時に `ui.dirty = false` とし、`localStorage` 基準時刻も更新 |
-| `localStorage` 自動保存 | `study_map_autosave_v1_<encoded_pathname>` | 不意のタブ閉じ対策の自動一時保存（`400ms` デバウンス） | `{ updatedAt, embeddedUpdatedAt, data }`。`data` は書き込み・操作状態・学習の記録。埋め込みデータより新しい差分（学習時間だけの違いは除く）がある起動時に `#autosave-banner` で復元通知 |
+| 自己複製保存 | `study.html`（最初に入る名前。保存先はユーザーが選択） | `captureCleanTemplate()` で初期DOMを保持し、動的DOMを含まない純粋な HTML を出力する。書き込みの入ったファイルは個人のものなので、公開用から保存しても自分用の目印（`data-edition="study"`）と題名の「（自分用）」を付ける。目印のないファイル（分ける前に保存したもの）は自分用として扱う。保存時の現在地を `view` に入れる（画面中央に最も近いノードと、その左上から中央までの距離、倍率）。開いたときは全体表示の代わりに、そのノードを基準に同じ地点を画面中央へ同じ倍率で表示する（ノードがなければ全体表示）。地図を動かしても未保存にはせず、`localStorage` の自動保存にも入れない。`build.py` は再ビルドで `view` を引き継ぎ、`--renumber` で `view.nodeId` も変える | `showSaveFilePicker` で選ばれたファイルへ直接書き込む。非対応ブラウザではダウンロードする。キャンセル・失敗時は保存済みにしない。保存時に `ui.dirty = false` とし、`localStorage` 基準時刻も更新 |
+| `localStorage` 自動保存 | `study_map_autosave_v1_<encoded_pathname>`（公開用は `study_map_autosave_v1_public_<encoded_pathname>`） | 不意のタブ閉じ対策の自動一時保存（`400ms` デバウンス）。公開用は、分ける前に `index.html` の名前で残った自動保存を復元候補に出さないよう、別のキーにする | `{ updatedAt, embeddedUpdatedAt, data }`。`data` は書き込み・操作状態・学習の記録。埋め込みデータより新しい差分（学習時間だけの違いは除く）がある起動時に `#autosave-banner` で復元通知 |
 
 ---
 
 ## 5. サンプル教材仕様 (`./sample-textbook/`)
 
-3階層・6ファイルで構成され、親ページのそろった階層構成・動的アコーディオン伸縮・クイズ操作を検証できる教材一式です。ページは `sample-textbook/lessons/` に置き、生成された `index.html` は `sample-textbook/` 直下に置きます。
+`docs/TEXTBOOK_GUIDE.md` の書き方に沿った見本の教材です（題材はデータ構造とアルゴリズム基礎、目的は演習込み）。2 章・15 ページ・3 階層で、ページの型（章の案内・説明・比較・例題・まとめ・用語・演習・確認クイズ）を一通り含み、`check_textbook.py` の点検で `0 errors, 0 rule violations, 0 to check` になります。ページは `sample-textbook/lessons/` に置き、生成された `index.html`（公開用）と `study.html`（自分用。Git には入れない）は `sample-textbook/` 直下に置きます。`lessons/assets/common.css` は `study-map-tool/default_common.css` と同じ内容です。自動テストもこの教材を使います。
 
-1. `01_overview.html`（階層1 / `node-01`）
-2. `01-01_core_concepts.html`（階層2 / `node-01-01`）
-3. `01-01-01_interactive_accordion.html`（階層3 / `node-01-01-01`: 開閉で高さが大きく伸縮するアコーディオン付き）
-4. `02_practice.html`（階層1 / `node-02`）
-5. `02-01_exercises.html`（階層2 / `node-02-01`）
-6. `02-01-01_quiz.html`（階層3 / `node-02-01-01`: インタラクティブな自己チェッククイズ付き）
+| 番号 | ファイル | 型 | 見本・テストで使う点 |
+| --- | --- | --- | --- |
+| `01` | `01_計算量で速さを比べる.html` | 章の案内 | 子ページへのリンクの一覧 |
+| `01-01` | `01-01_O記法.html` | 章の案内 | 代表の式（`.key-figure`） |
+| `01-01-01` | `01-01-01_O記法の読み方.html` | 説明 | 代表の表と、開くと高さが大きく伸びる開閉 3 つ |
+| `01-01-02` | `01-01-02_二重ループの例題.html` | 例題 | 問題・手順・答えを最初から見せる |
+| `01-01-03` | `01-01-03_O記法の確認クイズ.html` | 確認クイズ | 2 問 |
+| `01-02` | `01-02_配列.html` | 比較 | 兄弟ページを同じ形（文の順・表の列・図の形）にそろえる。図はインライン SVG |
+| `01-03` | `01-03_連結リスト.html` | 比較 | 同上 |
+| `01-04` | `01-04_計算量の用語.html` | 用語 | 用語の表 |
+| `02` | `02_探し方で手間が変わる.html` | 章の案内 | ビューアのテストでは、このページを外して仮の親ノードを作る |
+| `02-01` | `02-01_二分探索.html` | 章の案内 | 本文の検索（「二分」が 1 ページに複数ある） |
+| `02-01-01` | `02-01-01_二分探索のしくみ.html` | 説明 | 閉じた開閉の中だけにある語（「不変条件」）の検索 |
+| `02-01-02` | `02-01-02_二分探索をたどる演習.html` | 演習 | 入力欄と、ヒント 1 → ヒント 2 → 解答の開閉 |
+| `02-01-03` | `02-01-03_二分探索の確認クイズ.html` | 確認クイズ | 3 問。ヒント（`.quiz-hint`）、答え合わせの保存と復元、やり直し |
+| `02-02` | `02-02_ハッシュ表.html` | 説明 | |
+| `02-03` | `02-03_探し方の選び方.html` | まとめ | 探し方を表で比べる |

@@ -12,7 +12,7 @@ def _world_to_screen(page: Page, wx: float, wy: float) -> tuple[float, float]:
 def test_viewer_annotations_tools_eraser_lock_layers_and_undo_redo(viewer_page: Page) -> None:
     page = viewer_page
 
-    # Position viewport near node-01 and node-01-01 so world coords are onscreen
+    # Show the area around node-01; node-01-01 is centered on its own children, so it is not level with node-01
     page.evaluate(
         """() => {
             const sm = window.StudyMap;
@@ -20,9 +20,9 @@ def test_viewer_annotations_tools_eraser_lock_layers_and_undo_redo(viewer_page: 
             const r2 = sm.layout.getNodeRect('node-01-01');
             sm.canvas.focusWorldRect({
                 x: r1.x - 100,
-                y: Math.min(r1.y, r2.y) - 120,
+                y: r1.y - 120,
                 width: (r2.x + r2.width) - r1.x + 250,
-                height: Math.max(r1.height, r2.height) + 260,
+                height: r1.height + 260,
             }, 40);
         }"""
     )
@@ -130,6 +130,21 @@ def test_viewer_annotations_tools_eraser_lock_layers_and_undo_redo(viewer_page: 
     assert shape_item is not None
 
     # 6. Connector (L) connecting node-01 to node-01-01 + tracks moved node
+    page.evaluate(
+        """() => {
+            const sm = window.StudyMap;
+            const r1 = sm.layout.getNodeRect('node-01');
+            const r2 = sm.layout.getNodeRect('node-01-01');
+            const top = Math.min(r1.y, r2.y) - 120;
+            sm.canvas.focusWorldRect({
+                x: r1.x - 100,
+                y: top,
+                width: (r2.x + r2.width) - r1.x + 250,
+                height: Math.max(r1.y + r1.height, r2.y + r2.height) + 140 - top,
+            }, 40);
+        }"""
+    )
+    page.wait_for_timeout(120)
     page.keyboard.press("l")
     c1x, c1y = _world_to_screen(page, n01["x"] + n01["width"] - 10, n01["y"] + n01["height"] / 2)
     c2x, c2y = _world_to_screen(page, n0101["x"] + 10, n0101["y"] + n0101["height"] / 2)
@@ -174,6 +189,11 @@ def test_viewer_annotations_tools_eraser_lock_layers_and_undo_redo(viewer_page: 
 
     # 7. Frame (F) enclosing node-01-01
     n0101_now = page.evaluate("() => window.StudyMap.layout.getNodeRect('node-01-01')")
+    page.evaluate(
+        "(r) => window.StudyMap.canvas.focusWorldRect({ x: r.x - 100, y: r.y - 100, width: r.width + 200, height: r.height + 200 }, 40)",
+        n0101_now,
+    )
+    page.wait_for_timeout(120)
     page.keyboard.press("f")
     f1x, f1y = _world_to_screen(page, n0101_now["x"] - 30, n0101_now["y"] - 30)
     f2x, f2y = _world_to_screen(page, n0101_now["x"] + n0101_now["width"] + 30, n0101_now["y"] + n0101_now["height"] + 30)
@@ -328,9 +348,44 @@ def test_viewer_connector_can_be_moved_and_reattached(viewer_page: Page) -> None
         (x1, y1), (x2, y2) = handle("start"), handle("end")
         return (x1 + x2) / 2, (y1 + y2) / 2
 
+    # Show node-01, the empty strip after its group and node-02-01 together
+    page.evaluate(
+        """() => {
+            const sm = window.StudyMap;
+            const a = sm.layout.getNodeRect('node-01');
+            const b = sm.layout.getNodeRect('node-02-01');
+            const top = Math.min(a.y, b.y) - 100;
+            sm.canvas.focusWorldRect({
+                x: a.x - 100,
+                y: top,
+                width: b.x + b.width - a.x + 200,
+                height: Math.max(a.y + a.height, b.y + b.height) + 100 - top,
+            }, 40);
+        }"""
+    )
+
+    # Screen points from the layout: inside node-01, and the empty strip between the two top-level groups
+    points = page.evaluate(
+        """() => {
+            const sm = window.StudyMap;
+            const nodes = sm.state.tree.nodes;
+            const root = nodes['node-01'];
+            const firstGroup = Object.values(nodes).filter(n => n.id === 'node-01' || n.id.startsWith('node-01-'));
+            const gapX = (Math.max(...firstGroup.map(n => n.x + n.width)) + nodes['node-02'].x) / 2;
+            const y = root.y + root.height * 0.2;
+            return {
+                start: sm.canvas.worldToScreen(root.x + root.width / 2, y),
+                end: sm.canvas.worldToScreen(gapX, y),
+            };
+        }"""
+    )
+    start = (points["start"]["x"], points["start"]["y"])
+    end = (points["end"]["x"], points["end"]["y"])
+    empty = (end[0], end[1] + 150)
+
     # Draw from node-01 to an empty area; it is selected and editable right away
     page.keyboard.press("l")
-    drag((300, 250), (400, 430))
+    drag(start, end)
     created = ends()
     assert (created["start"]["id"], created["end"]["kind"]) == ("node-01", "point")
     scale = page.evaluate("() => window.StudyMap.state.viewport.scale")
@@ -338,7 +393,7 @@ def test_viewer_connector_can_be_moved_and_reattached(viewer_page: Page) -> None
     # Drag one end onto another node, then undo
     box = page.locator('.node-card[data-node-id="node-02-01"]').bounding_box()
     assert box is not None
-    drag(handle("end"), (box["x"] + 60, box["y"] + 60))
+    drag(handle("end"), (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2))
     attached = ends()
     assert attached["end"]["id"] == "node-02-01"
     assert attached["start"] == created["start"]
@@ -346,9 +401,10 @@ def test_viewer_connector_can_be_moved_and_reattached(viewer_page: Page) -> None
     assert ends() == created
 
     # Drag the line itself after reselecting it: both ends move together
-    page.mouse.click(300, 700)
+    line_middle = midpoint()
+    page.mouse.click(*empty)
     assert page.locator(".ann-endpoint-handle").count() == 0
-    page.mouse.click(350, 340)
+    page.mouse.click(*line_middle)
     x, y = midpoint()
     drag((x, y), (x, y + 60))
     moved = ends()
@@ -366,9 +422,10 @@ def test_viewer_connector_can_be_moved_and_reattached(viewer_page: Page) -> None
     assert ends() == moved
 
     # A locked connector stays where it is
+    x, y = midpoint()
     page.evaluate("() => window.StudyMap.annotations.toggleLock(window.StudyMap.state.annotations.items[0].id)")
     assert page.locator(".ann-endpoint-handle").count() == 0
-    drag((350, 400), (450, 500))
+    drag((x, y), (x + 100, y + 100))
     assert ends() == moved
 
 

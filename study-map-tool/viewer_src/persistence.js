@@ -4,8 +4,12 @@
   // === Namespace & Constants ===
   var StudyMap = global.StudyMap = global.StudyMap || {};
   var AUTOSAVE_KEY_PREFIX = "study_map_autosave_v1_";
+  // The public copy keeps its autosave apart from the notes kept under index.html before the split
+  var PUBLIC_AUTOSAVE_TAG = "public_";
   var AUTOSAVE_DEBOUNCE_MS = 400;
-  var SAVE_FILE_NAME = "index.html";
+  // Notes go to the personal copy, also when they were written in the public copy
+  var SAVE_FILE_NAME = "study.html";
+  var STUDY_TITLE_MARK = "（自分用）";
   var ANNOTATION_SCRIPT_RE = /<script\b[^>]*\bid=["']annotation-data["'][^>]*>[\s\S]*?<\/script>/i;
 
   var cleanTemplateHtml = "";
@@ -227,6 +231,20 @@
   }
 
   // === Self-Replicating HTML Save ===
+  // index.html is built as the public copy. study.html and files saved before the split are personal copies
+  function isPublicEdition() {
+    return document.documentElement.getAttribute("data-edition") === "public";
+  }
+
+  // A saved file holds one person's notes, so it is always marked as a personal copy
+  function toStudyEdition(html) {
+    var marked = html.replace(/(<html\b[^>]*\bdata-edition=")public"/i, '$1study"');
+    if (marked.indexOf(STUDY_TITLE_MARK + "</title>") !== -1) return marked;
+    return marked.replace(/<\/title>/i, function () {
+      return STUDY_TITLE_MARK + "</title>";
+    });
+  }
+
   function buildOutput() {
     ensureState().annotations.updatedAt = new Date().toISOString();
 
@@ -237,7 +255,7 @@
     // An HTML comment opener in the data could keep the closing script tag from being recognized.
     // It is not spelled out here because this file is itself inlined into a script element.
     var safeJson = JSON.stringify(payload).replace(/<\//g, "<\\/").replace(/<(?=!--)/g, "\\u003c");
-    var template = cleanTemplateHtml || ("<!DOCTYPE html>\n" + document.documentElement.outerHTML);
+    var template = toStudyEdition(cleanTemplateHtml || ("<!DOCTYPE html>\n" + document.documentElement.outerHTML));
     var scriptTag = '<script id="annotation-data" type="application/json">\n' + safeJson + '\n<' + '/script>';
 
     var outputHtml;
@@ -319,7 +337,7 @@
   // === localStorage Autosave & Restore ===
   function getAutosaveKey() {
     var path = (global.location && global.location.pathname) ? String(global.location.pathname) : "index.html";
-    return AUTOSAVE_KEY_PREFIX + encodeURIComponent(path);
+    return AUTOSAVE_KEY_PREFIX + (isPublicEdition() ? PUBLIC_AUTOSAVE_TAG : "") + encodeURIComponent(path);
   }
 
   function writeAutosaveRecord(payload, baselineUpdatedAt) {

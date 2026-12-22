@@ -130,10 +130,11 @@ def test_page_face_and_written_numbers_are_reported(tmp_path: Path) -> None:
     assert out.count("no .lesson-summary") == 1
 
 
-def test_sample_quiz_keys_are_valid() -> None:
-    out = _run(REPO_ROOT / "sample-textbook").stdout
-    assert "0 errors" in out
-    assert "error:" not in out
+def test_sample_follows_the_guide() -> None:
+    # The sample is a model for real textbooks, so it passes every check
+    result = _run(REPO_ROOT / "sample-textbook")
+    assert result.returncode == 0, result.stdout
+    assert "0 errors, 0 rule violations, 0 to check" in result.stdout
 
 
 def test_guide_template_passes_the_checker(tmp_path: Path) -> None:

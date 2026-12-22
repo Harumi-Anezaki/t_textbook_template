@@ -3,8 +3,9 @@
 
 Scans the lessons/ folder of a textbook for hierarchical HTML files, deploys shared assets,
 injects resize_notifier.js, measures and captures WebP thumbnails with
-Playwright (incrementally cached via .build_cache.json), inherits existing
-#annotation-data if present, and bundles a single self-contained index.html.
+Playwright (incrementally cached via .build_cache.json), and bundles the self-contained
+viewer twice: index.html, the public copy without notes, and study.html, which keeps the
+notes (#annotation-data) of the previous study.html.
 """
 
 from __future__ import annotations
@@ -21,10 +22,16 @@ import sys
 from typing import Any
 
 from annotation_data import (
-    back_up_index,
+    BACKUP_DIR_NAME,
+    PUBLIC_FILE_NAME,
+    STUDY_FILE_NAME,
+    back_up_notes,
+    default_annotation_data,
     describe_all_notes,
     extract_existing_annotations,
     find_lost_page_ids,
+    find_notes_file,
+    has_notes,
     safe_script_json,
     utc_now_iso,
 )
@@ -47,6 +54,10 @@ NOTIFIER_SCRIPT_RE = re.compile(
     re.IGNORECASE,
 )
 BODY_CLOSE_RE = re.compile(r"</body>", re.IGNORECASE)
+# The template marks the public copy; study.html is the same viewer marked as one person's copy
+PUBLIC_EDITION_ATTR = 'data-edition="public"'
+STUDY_EDITION_ATTR = 'data-edition="study"'
+STUDY_TITLE_MARK = "（自分用）"
 
 PROBE_WIDTH = 960
 PROBE_HEIGHT = 100
@@ -336,11 +347,8 @@ def prune_orphan_thumbnails(target_dir: Path, valid_node_ids: set[str]) -> None:
 
 
 # === Viewer Bundling ===
-def bundle_viewer_html(
-    target_dir: Path,
-    tree_data: dict[str, Any],
-    annotation_data: dict[str, Any],
-) -> Path:
+def render_viewer_html(tree_data: dict[str, Any]) -> str:
+    """The public viewer, with the notes still to be filled in by write_viewer_html."""
     required_files = [
         "template.html",
         "style.css",
@@ -367,11 +375,6 @@ def bundle_viewer_html(
         f"{safe_script_json(tree_data)}\n"
         "</script>"
     )
-    annotation_block = (
-        '<script id="annotation-data" type="application/json">\n'
-        f"{safe_script_json(annotation_data)}\n"
-        "</script>"
-    )
     js_joined = "\n".join(
         [
             contents["core_canvas.js"],
@@ -390,13 +393,49 @@ def bundle_viewer_html(
     html_out = contents["template.html"]
     html_out = html_out.replace("<!-- STUDY_MAP_STYLE -->", style_block)
     html_out = html_out.replace("<!-- STUDY_MAP_TREE_DATA -->", tree_block)
-    html_out = html_out.replace("<!-- STUDY_MAP_ANNOTATION_DATA -->", annotation_block)
-    html_out = html_out.replace("<!-- STUDY_MAP_SCRIPTS -->", scripts_block)
+    return html_out.replace("<!-- STUDY_MAP_SCRIPTS -->", scripts_block)
 
-    out_path = target_dir / "index.html"
+
+def to_study_edition(html_out: str) -> str:
+    """Mark the viewer as one person's copy, also in the tab title."""
+    html_out = html_out.replace(PUBLIC_EDITION_ATTR, STUDY_EDITION_ATTR, 1)
+    return html_out.replace("</title>", STUDY_TITLE_MARK + "</title>", 1)
+
+
+def write_viewer_html(out_path: Path, html_out: str, annotation_data: dict[str, Any]) -> None:
+    annotation_block = (
+        '<script id="annotation-data" type="application/json">\n'
+        f"{safe_script_json(annotation_data)}\n"
+        "</script>"
+    )
+    html_out = html_out.replace("<!-- STUDY_MAP_ANNOTATION_DATA -->", annotation_block, 1)
     with out_path.open("w", encoding="utf-8", newline="\n") as fh:
         fh.write(html_out)
-    return out_path
+
+
+# === Notes ===
+def back_up_viewers(target_dir: Path) -> None:
+    for name in (STUDY_FILE_NAME, PUBLIC_FILE_NAME):
+        backup_path = back_up_notes(target_dir, name)
+        if backup_path is not None:
+            print(f"Backed up the previous {name}: {backup_path}")
+
+
+def collect_study_notes(target_dir: Path) -> dict[str, Any]:
+    """The notes for study.html. Notes in index.html move there once, while there is no study.html yet."""
+    study_path = target_dir / STUDY_FILE_NAME
+    public_notes = extract_existing_annotations(target_dir / PUBLIC_FILE_NAME)
+    if not study_path.is_file():
+        if has_notes(public_notes):
+            print(f"Moved the notes in {PUBLIC_FILE_NAME} into {STUDY_FILE_NAME}")
+        return public_notes
+    if has_notes(public_notes):
+        print(
+            f"Warning: {PUBLIC_FILE_NAME} held notes. It is the public copy and is built without them, "
+            f"so they were not added to {STUDY_FILE_NAME}. A copy is in {BACKUP_DIR_NAME}/.",
+            file=sys.stderr,
+        )
+    return extract_existing_annotations(study_path)
 
 
 # === Build ===
@@ -498,15 +537,17 @@ def build_study_map(target_dir: Path, force: bool = False, allow_missing_parents
         "nodes": public_nodes,
     }
 
-    backup_path = back_up_index(target_dir)
-    if backup_path is not None:
-        print(f"Backed up the previous index.html: {backup_path}")
-    annotation_data = extract_existing_annotations(target_dir / "index.html")
-    out_path = bundle_viewer_html(target_dir, tree_data, annotation_data)
+    back_up_viewers(target_dir)
+    annotation_data = collect_study_notes(target_dir)
+    viewer_html = render_viewer_html(tree_data)
+    out_path = target_dir / PUBLIC_FILE_NAME
+    write_viewer_html(out_path, viewer_html, default_annotation_data())
+    write_viewer_html(target_dir / STUDY_FILE_NAME, to_study_edition(viewer_html), annotation_data)
     print(
         f"Carried over {len(annotation_data['items'])} notes and "
         f"the state of {len(annotation_data['pageStates'])} pages"
         + (" and the study records" if annotation_data.get("records") else "")
+        + f" into {STUDY_FILE_NAME}"
     )
     lost_ids = find_lost_page_ids(annotation_data, set(public_nodes))
     if lost_ids:
@@ -518,13 +559,14 @@ def build_study_map(target_dir: Path, force: bool = False, allow_missing_parents
 def show_notes(target_dir: Path) -> None:
     check_page_folder(target_dir)
     filenames = {f"node-{number}": filename for number, filename in list_pages(target_dir)}
-    lines = describe_all_notes(extract_existing_annotations(target_dir / "index.html"), filenames)
+    lines = describe_all_notes(extract_existing_annotations(find_notes_file(target_dir)), filenames)
     print("\n".join(lines) if lines else "No notes, page states or study records are saved.")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Build a single-file Study Map viewer index.html from a textbook folder."
+        description="Build the single-file Study Map viewers index.html (public) and study.html (your notes)"
+        " from a textbook folder."
     )
     parser.add_argument("target_dir", help="Path to the textbook directory")
     parser.add_argument(
@@ -552,7 +594,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--show-notes",
         action="store_true",
-        help="List the saved notes and page states by page, without building",
+        help=f"List the notes, page states and study records saved in {STUDY_FILE_NAME} by page, without building",
     )
     return parser.parse_args(argv)
 
@@ -577,9 +619,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
         if args.renumber:
             rules = parse_renumber_rules(args.renumber)
-            backup_path = back_up_index(target_dir)
-            if backup_path is not None:
-                print(f"Backed up the previous index.html: {backup_path}")
+            back_up_viewers(target_dir)
             for old, new in renumber_pages(target_dir, rules, args.allow_missing_parents).items():
                 print(f"Renamed: {old} -> {new}")
         out_path = build_study_map(target_dir, args.force, args.allow_missing_parents)
@@ -588,6 +628,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     print(f"Built Study Map viewer: {out_path}")
+    print(f"Your copy with notes and study records: {out_path.with_name(STUDY_FILE_NAME)}")
     return 0
 
 

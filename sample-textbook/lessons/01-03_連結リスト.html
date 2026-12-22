@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>連結リストは、途中にデータをすぐ足せる</title>
+  <link rel="stylesheet" href="./assets/common.css">
+</head>
+<body>
+  <main class="lesson-container">
+    <header class="lesson-header">
+      <span class="lesson-kicker kind-compare">比較</span>
+      <h1>連結リストは、途中にデータをすぐ足せる</h1>
+      <p class="lesson-summary">連結リストは、場所が分かっていれば途中に O(1) で足せるが、何番目かを取り出すには先頭からたどるので O(n) かかる。</p>
+      <div class="key-figure">
+        <svg viewBox="0 0 400 90" width="400" height="90" role="img" aria-label="連結リストの図：A、B、C、D がばらばらの場所にあり、矢印で次のデータにつながっている">
+          <defs>
+            <marker id="arrow-head" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+              <path d="M0,0 L8,4 L0,8 z" fill="currentColor"/>
+            </marker>
+          </defs>
+          <g fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="20" y="10" width="56" height="44"/>
+            <rect x="124" y="10" width="56" height="44"/>
+            <rect x="228" y="10" width="56" height="44"/>
+            <rect x="332" y="10" width="56" height="44"/>
+            <line x1="76" y1="32" x2="122" y2="32" marker-end="url(#arrow-head)"/>
+            <line x1="180" y1="32" x2="226" y2="32" marker-end="url(#arrow-head)"/>
+            <line x1="284" y1="32" x2="330" y2="32" marker-end="url(#arrow-head)"/>
+          </g>
+          <g fill="currentColor" font-size="20" text-anchor="middle">
+            <text x="48" y="39">A</text>
+            <text x="152" y="39">B</text>
+            <text x="256" y="39">C</text>
+            <text x="360" y="39">D</text>
+          </g>
+          <g fill="currentColor" font-size="14" text-anchor="middle">
+            <text x="48" y="80">先頭</text>
+            <text x="152" y="80">2 つ目</text>
+            <text x="256" y="80">3 つ目</text>
+            <text x="360" y="80">4 つ目</text>
+          </g>
+        </svg>
+      </div>
+    </header>
+
+    <p>連結リスト（リンクリストとも）は、データをメモリ（データを置いておく場所）の上のばらばらの場所に置き、それぞれに「次のデータの場所」を持たせてつなぐ。何番目のデータがどこにあるかは、先頭から順にたどらないと分からない。その代わり、途中にデータを足す時は、前後のつなぎ先を付け替えるだけで済み、ほかのデータは動かさない。</p>
+
+    <table>
+      <thead>
+        <tr><th>操作</th><th>計算量</th><th>理由</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>何番目かを取り出す</td><td>O(n)</td><td>先頭から順にたどる</td></tr>
+        <tr><td>途中に足す・消す</td><td>O(1)（場所が分かっている場合）</td><td>前後のつなぎ先を付け替える</td></tr>
+        <tr><td>末尾に足す</td><td>O(1)（末尾の場所を覚えている場合）</td><td>末尾のつなぎ先を付け替える</td></tr>
+      </tbody>
+    </table>
+
+    <p>向いているのは、途中への追加や削除が多い処理である。例えば、順番待ちの列に割り込む、再生リストの途中に曲を入れる、といった処理が速い。</p>
+
+    <div class="callout">番号を指定して取り出すことが多いなら、<a href="./01-02_配列.html" target="_blank" rel="noopener">配列は、何番目のデータでもすぐ取り出せる</a>と見比べよう。</div>
+  </main>
+<script src="./assets/resize_notifier.js"></script>
+</body>
+</html>

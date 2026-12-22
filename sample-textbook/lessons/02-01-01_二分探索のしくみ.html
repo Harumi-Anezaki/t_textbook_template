@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>真ん中と比べるたびに、探す範囲が半分になる</title>
+  <link rel="stylesheet" href="./assets/common.css">
+</head>
+<body>
+  <main class="lesson-container">
+    <header class="lesson-header">
+      <span class="lesson-kicker kind-explain">説明</span>
+      <h1>真ん中と比べるたびに、探す範囲が半分になる</h1>
+      <p class="lesson-summary">並べ替え済みのデータなら、真ん中と比べるたびに探す範囲が半分になり、16 個なら最大 5 回で、見つかるか、ないと分かる。</p>
+      <div class="key-figure">探す範囲の大きさ：16 個 → 8 個 → 4 個 → 2 個 → 1 個</div>
+    </header>
+
+    <p>小さい順に並んだ 16 個の数から、63 を探す。番号は 0 から数える。</p>
+
+    <table>
+      <tbody>
+        <tr><th>番号</th><td>0</td><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td></tr>
+        <tr><th>値</th><td>3</td><td>8</td><td>12</td><td>17</td><td>21</td><td>25</td><td>30</td><td>34</td></tr>
+        <tr><th>番号</th><td>8</td><td>9</td><td>10</td><td>11</td><td>12</td><td>13</td><td>14</td><td>15</td></tr>
+        <tr><th>値</th><td>41</td><td>47</td><td>52</td><td>58</td><td>63</td><td>70</td><td>76</td><td>89</td></tr>
+      </tbody>
+    </table>
+
+    <p>探す範囲の左端と右端を決め、その真ん中の値と比べていく。</p>
+
+    <table>
+      <thead>
+        <tr><th>回</th><th>探す範囲（番号）</th><th>真ん中の番号：値</th><th>比べた結果</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>1</td><td>0〜15</td><td>7：34</td><td>63 の方が大きいので、8〜15 に絞る</td></tr>
+        <tr><td>2</td><td>8〜15</td><td>11：58</td><td>63 の方が大きいので、12〜15 に絞る</td></tr>
+        <tr><td>3</td><td>12〜15</td><td>13：70</td><td>63 の方が小さいので、12 だけに絞る</td></tr>
+        <tr><td>4</td><td>12</td><td>12：63</td><td>一致したので、番号 12 で見つかった</td></tr>
+      </tbody>
+    </table>
+
+    <p>このように、範囲の真ん中（左端と右端の番号を足して 2 で割り、小数を切り捨てた番号）と比べて、探す値がない側の半分を捨てていく探し方を<strong>二分探索</strong>という。1 回比べるごとに範囲がほぼ半分になるので、n 個のデータでも、比べる回数は最大でおよそ log n 回で済む。100 万個でも最大 20 回である。</p>
+
+    <div class="callout is-warning">二分探索は、データが並べ替え済みでないと使えない。並べ替えにも手間がかかるので、1 回しか探さないなら、線形探索の方が速いこともある。</div>
+
+    <details class="accordion" id="detail-invariant">
+      <summary>なぜ見落としがないと言えるのか</summary>
+      <div class="accordion-panel">
+        <p>探す値がデータの中にあるなら、それは必ず左端から右端までの範囲の中にある。この性質は、範囲を絞る前も後も、ずっと成り立つ。このように、手順の途中でずっと成り立つ性質を不変条件という。</p>
+        <p>探す値が真ん中の値より大きければ、データは小さい順に並んでいるので、真ん中から左はすべて探す値より小さい。そこを捨てても、探す値は範囲から外れない。範囲が空になった（左端が右端を超えた）時は、データの中に探す値はないと分かる。</p>
+      </div>
+    </details>
+  </main>
+<script src="./assets/resize_notifier.js"></script>
+</body>
+</html>

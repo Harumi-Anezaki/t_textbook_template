@@ -7,6 +7,7 @@
   const SVG_NS = "http://www.w3.org/2000/svg";
   const COLUMN_GAP = 140;
   const SIBLING_GAP = 80;
+  const GROUP_GAP = 400;
   const ORIGIN_X = 60;
   const ORIGIN_Y = 60;
   const CULL_MARGIN = 240;
@@ -101,7 +102,7 @@
     state.tree.nodes = nodes;
   }
 
-  // === Left-to-Right Non-Overlapping Tree Layout ===
+  // === Top-Level Groups Side by Side, Left-to-Right Tree Inside ===
   function shiftSubtreeY(nodeId, deltaY, visited) {
     if (!deltaY || visited.has(nodeId)) return;
     visited.add(nodeId);
@@ -116,34 +117,33 @@
   function computeLayout() {
     const nodes = StudyMap.state.tree.nodes || {};
     const rootIds = StudyMap.state.tree.rootIds || [];
-    const maxWidthAtDepth = [];
+    const placed = new Set();
+    let groupX = ORIGIN_X;
 
-    Object.keys(nodes).forEach(function (id) {
-      const node = nodes[id];
-      const d = Math.max(0, node.depth | 0);
-      const prev = maxWidthAtDepth[d] || 0;
-      if (node.width > prev) {
-        maxWidthAtDepth[d] = node.width;
-      }
-    });
-
-    const columnX = [ORIGIN_X];
-    for (let d = 1; d < maxWidthAtDepth.length; d += 1) {
-      const prevW = maxWidthAtDepth[d - 1] || 280;
-      columnX[d] = columnX[d - 1] + prevW + COLUMN_GAP;
+    // Widest node at each level of one group, visited in the same order as layoutSubtree
+    function collectLevelWidths(rootId) {
+      const widths = [];
+      const seen = new Set();
+      (function visit(nodeId, level) {
+        const node = nodes[nodeId];
+        if (!node || placed.has(nodeId) || seen.has(nodeId)) return;
+        seen.add(nodeId);
+        widths[level] = Math.max(widths[level] || 0, node.width);
+        for (let i = 0; i < node.childrenIds.length; i += 1) {
+          visit(node.childrenIds[i], level + 1);
+        }
+      })(rootId, 0);
+      return widths;
     }
 
-    const placed = new Set();
-
-    function layoutSubtree(nodeId, topY) {
+    function layoutSubtree(nodeId, topY, level, columnX) {
       const node = nodes[nodeId];
       if (!node || placed.has(nodeId)) {
         return { height: 0, centerY: topY };
       }
       placed.add(nodeId);
 
-      const d = Math.max(0, node.depth | 0);
-      node.x = columnX[d] !== undefined ? columnX[d] : ORIGIN_X;
+      node.x = columnX[level] !== undefined ? columnX[level] : columnX[0];
 
       const validChildren = node.childrenIds.filter(function (cid) {
         return Boolean(nodes[cid]) && !placed.has(cid);
@@ -163,7 +163,7 @@
 
       for (let i = 0; i < validChildren.length; i += 1) {
         const childId = validChildren[i];
-        const res = layoutSubtree(childId, cursorY);
+        const res = layoutSubtree(childId, cursorY, level + 1, columnX);
         if (i === 0) {
           firstChildCenterY = res.centerY;
         }
@@ -198,17 +198,28 @@
       };
     }
 
-    let cursorY = ORIGIN_Y;
-    for (let i = 0; i < rootIds.length; i += 1) {
-      const res = layoutSubtree(rootIds[i], cursorY);
-      cursorY += res.height + SIBLING_GAP;
+    // Each top-level page and its descendants form a group; groups line up left to right, top-aligned
+    function layoutGroup(rootId) {
+      const widths = collectLevelWidths(rootId);
+      if (widths.length === 0) return;
+      const columnX = [];
+      let x = groupX;
+      for (let level = 0; level < widths.length; level += 1) {
+        columnX[level] = x;
+        x += (widths[level] || 280) + COLUMN_GAP;
+      }
+      layoutSubtree(rootId, ORIGIN_Y, 0, columnX);
+      groupX = x - COLUMN_GAP + GROUP_GAP;
     }
 
-    // Place any remaining unlinked nodes safely below roots
+    for (let i = 0; i < rootIds.length; i += 1) {
+      layoutGroup(rootIds[i]);
+    }
+
+    // Place any remaining unlinked nodes safely to the right of the groups
     Object.keys(nodes).forEach(function (id) {
       if (!placed.has(id)) {
-        const res = layoutSubtree(id, cursorY);
-        cursorY += res.height + SIBLING_GAP;
+        layoutGroup(id);
       }
     });
   }

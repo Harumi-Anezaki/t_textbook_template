@@ -102,12 +102,17 @@ def test_build_moves_old_layout_into_lessons(tmp_path: Path) -> None:
 
     proc = run_build_cli(book, "--move-pages")
     assert proc.returncode == 0, proc.stderr
-    assert sorted(path.name for path in book.iterdir()) == [".build_cache.json", "backups", "data", "index.html", "lessons", "thumbnails"]
+    assert sorted(path.name for path in book.iterdir()) == [
+        ".build_cache.json", "backups", "data", "index.html", "lessons", "study.html", "thumbnails"
+    ]
     assert sorted(path.name for path in pages_of(book).iterdir()) == ["01-01_child.html", "01_top.html", "assets", "images"]
     assert (pages_of(book) / "assets" / "common.css").read_text(encoding="utf-8") == "/* mine */"
     # Only the link to a file left behind is reported
     assert "01_top.html: data/table.csv" in proc.stderr and "a.png" not in proc.stderr and "example" not in proc.stderr
-    assert "Carried over 1 notes" in proc.stdout
+    # The note saved in index.html before the split moves to study.html
+    assert "Moved the notes in index.html into study.html" in proc.stdout and "Carried over 1 notes" in proc.stdout
+    assert extract_script_json((book / "study.html").read_text(encoding="utf-8"), "annotation-data")["items"][0]["id"] == "n"
+    assert extract_script_json((book / "index.html").read_text(encoding="utf-8"), "annotation-data")["items"] == []
     tree = extract_script_json((book / "index.html").read_text(encoding="utf-8"), "tree-data")
     assert tree["nodes"]["node-01-01"]["file"] == "./lessons/01-01_child.html"
 
@@ -159,7 +164,7 @@ def test_build_requires_every_parent_page(fresh_sample_book: Path, tmp_path: Pat
     assert run_build(fresh_sample_book).returncode == 0
     html = (fresh_sample_book / "index.html").read_text(encoding="utf-8")
     nodes = extract_script_json(html, "tree-data")["nodes"]
-    assert len(nodes) == 6 and not any(node["isVirtual"] for node in nodes.values())
+    assert len(nodes) == 15 and not any(node["isVirtual"] for node in nodes.values())
 
 
 def test_build_tree_virtual_parent_and_numeric_sorting(
@@ -167,7 +172,7 @@ def test_build_tree_virtual_parent_and_numeric_sorting(
     tmp_path: Path,
     run_build: Callable,
 ) -> None:
-    # Build the sample without its 02 page -> 6 nodes (synthesizing node-02)
+    # Build the sample without its 02 page -> 15 nodes (synthesizing node-02)
     remove_parent_page(fresh_sample_book)
     proc = run_build(fresh_sample_book, "--allow-missing-parents")
     assert proc.returncode == 0, f"STDERR:\n{proc.stderr}"
@@ -201,17 +206,26 @@ def test_build_tree_virtual_parent_and_numeric_sorting(
         "node-01",
         "node-01-01",
         "node-01-01-01",
+        "node-01-01-02",
+        "node-01-01-03",
+        "node-01-02",
+        "node-01-03",
+        "node-01-04",
         "node-02",
         "node-02-01",
         "node-02-01-01",
+        "node-02-01-02",
+        "node-02-01-03",
+        "node-02-02",
+        "node-02-03",
     }
 
     n01 = tree["nodes"]["node-01"]
     assert n01["isVirtual"] is False
     assert n01["depth"] == 0
     assert n01["parentId"] is None
-    assert n01["childrenIds"] == ["node-01-01"]
-    assert n01["file"] == "./lessons/01_overview.html"
+    assert n01["childrenIds"] == ["node-01-01", "node-01-02", "node-01-03", "node-01-04"]
+    assert n01["file"] == "./lessons/01_計算量で速さを比べる.html"
     assert n01["thumbnail"] == "./thumbnails/node-01.webp"
 
     n02 = tree["nodes"]["node-02"]
@@ -220,7 +234,7 @@ def test_build_tree_virtual_parent_and_numeric_sorting(
     assert n02["thumbnail"] is None
     assert n02["depth"] == 0
     assert n02["parentId"] is None
-    assert n02["childrenIds"] == ["node-02-01"]
+    assert n02["childrenIds"] == ["node-02-01", "node-02-02", "node-02-03"]
     assert n02["width"] == 280
     assert n02["height"] == 84
     assert n02["segments"] == [2]
@@ -230,12 +244,12 @@ def test_build_tree_virtual_parent_and_numeric_sorting(
     assert n020101["parentId"] == "node-02-01"
     assert n020101["childrenIds"] == []
 
-    # Numeric sorting verification: 02 before 10, and 01-02 before 01-10
+    # Numeric sorting verification: 02 before 10, and 01-05 before 01-10
     sort_dir = tmp_path / "numeric_sort_book"
     copy_clean_textbook(fresh_sample_book, sort_dir)
     _write_html(pages_of(sort_dir) / "10_extra_appendix.html", "<p>Appendix</p>", title="Appendix")
     _write_html(pages_of(sort_dir) / "01-10_branch_ten.html", "<p>Ten</p>", title="Branch Ten")
-    _write_html(pages_of(sort_dir) / "01-02_branch_two.html", "<p>Two</p>")  # no <title> -> fallback
+    _write_html(pages_of(sort_dir) / "01-05_branch_five.html", "<p>Five</p>")  # no <title> -> fallback
 
     proc_sort = run_build(sort_dir, "--allow-missing-parents")
     assert proc_sort.returncode == 0, f"STDERR:\n{proc_sort.stderr}"
@@ -245,9 +259,12 @@ def test_build_tree_virtual_parent_and_numeric_sorting(
     assert sorted_tree["nodes"]["node-01"]["childrenIds"] == [
         "node-01-01",
         "node-01-02",
+        "node-01-03",
+        "node-01-04",
+        "node-01-05",
         "node-01-10",
     ]
-    assert sorted_tree["nodes"]["node-01-02"]["title"]
+    assert sorted_tree["nodes"]["node-01-05"]["title"]
 
 
 # === Assets & Thumbnails ===
@@ -354,8 +371,8 @@ def test_build_webp_thumbnails_tight_height_and_differential_cache(
     for node_id, prev_mtime in webp_mtimes_1.items():
         assert (thumbs_dir / f"{node_id}.webp").stat().st_mtime_ns == prev_mtime
 
-    # Edit only 01_overview.html -> ONLY node-01.webp should be regenerated
-    overview_path = pages_of(fresh_sample_book) / "01_overview.html"
+    # Edit only the 01 page -> ONLY node-01.webp should be regenerated
+    overview_path = next(pages_of(fresh_sample_book).glob("01_*.html"))
     overview_path.write_text(
         overview_path.read_text(encoding="utf-8").replace("</body>", "<p>Edited</p></body>"),
         encoding="utf-8",
@@ -397,10 +414,10 @@ def test_build_annotation_inheritance_and_corrupt_fallback(
     fresh_sample_book: Path,
     run_build: Callable,
 ) -> None:
-    # First build creates index.html
+    # The first build creates index.html and study.html; notes are kept in study.html
     assert run_build(fresh_sample_book).returncode == 0
-    index_path = fresh_sample_book / "index.html"
-    html = index_path.read_text(encoding="utf-8")
+    study_path = fresh_sample_book / "study.html"
+    html = study_path.read_text(encoding="utf-8")
 
     # Inject existing #annotation-data containing tricky '</script>' payload
     tricky_text = "Keep me safe </script><script>alert(1)</script> & $& $'"
@@ -430,12 +447,12 @@ def test_build_annotation_inheritance_and_corrupt_fallback(
         html,
         flags=re.IGNORECASE,
     )
-    index_path.write_text(replaced, encoding="utf-8", newline="\n")
+    study_path.write_text(replaced, encoding="utf-8", newline="\n")
 
     # Rebuild and verify annotations inherited verbatim and safely escaped
     proc_inherit = run_build(fresh_sample_book)
     assert proc_inherit.returncode == 0, f"STDERR:\n{proc_inherit.stderr}"
-    rebuilt_html = index_path.read_text(encoding="utf-8")
+    rebuilt_html = study_path.read_text(encoding="utf-8")
     # Ensure no raw </script> appeared inside annotation-data block
     ann_block = re.search(
         r'<script\b[^>]*\bid\s*=\s*["\']annotation-data["\'][^>]*>([\s\S]*?)</script>',
@@ -449,6 +466,8 @@ def test_build_annotation_inheritance_and_corrupt_fallback(
     assert len(parsed_ann["items"]) == 1
     assert parsed_ann["items"][0]["id"] == "ann-inherit-1"
     assert parsed_ann["items"][0]["data"]["text"] == tricky_text
+    public_ann = extract_script_json((fresh_sample_book / "index.html").read_text(encoding="utf-8"), "annotation-data")
+    assert public_ann["items"] == [] and public_ann["pageStates"] == {}
 
     # Corrupt #annotation-data falls back gracefully to empty schema
     corrupt_html = re.sub(
@@ -457,12 +476,12 @@ def test_build_annotation_inheritance_and_corrupt_fallback(
         rebuilt_html,
         flags=re.IGNORECASE,
     )
-    index_path.write_text(corrupt_html, encoding="utf-8", newline="\n")
+    study_path.write_text(corrupt_html, encoding="utf-8", newline="\n")
 
     proc_corrupt = run_build(fresh_sample_book)
     assert proc_corrupt.returncode == 0
     assert proc_corrupt.stderr.strip() != ""
-    fallback_ann = extract_script_json(index_path.read_text(encoding="utf-8"), "annotation-data")
+    fallback_ann = extract_script_json(study_path.read_text(encoding="utf-8"), "annotation-data")
     assert fallback_ann["version"] == 1
     assert fallback_ann["items"] == []
 

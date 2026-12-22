@@ -16,6 +16,9 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 
+# The sample's personal copy with notes and study records (index.html is the public copy)
+/sample-textbook/study.html
+
 # Logs & temporary / backup files
 *.log
 *.tmp

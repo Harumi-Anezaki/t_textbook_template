@@ -53,7 +53,7 @@ def copy_clean_textbook(src_dir: Path, dst_dir: Path, *, strip_notifier: bool = 
 
 def remove_parent_page(book: Path) -> Path:
     """Drop the 02 page so that builds need --allow-missing-parents and get a virtual node-02."""
-    (pages_of(book) / "02_practice.html").unlink()
+    next(pages_of(book).glob("02_*.html")).unlink()
     return book
 
 

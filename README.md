@@ -2,22 +2,23 @@
 
 # t_textbook_template
 
-A fully offline toolkit that lays out local hierarchical HTML textbooks on a left-to-right 2D tree canvas and bundles a self-contained `index.html` viewer with Miro-style annotations and self-replicating save.
+A fully offline toolkit that lays out local hierarchical HTML textbooks on a left-to-right 2D tree canvas and bundles a self-contained single-file viewer with Miro-style annotations and self-replicating save: a public `index.html` and a personal `study.html` that holds your notes.
 
 ## Features
 
-- **Hierarchy scanning & parent page check**: Parses `NN_title.html` files (for example, `01_overview.html`, `01-01-01_interactive_accordion.html`) with numeric array sorting. If a parent page is missing (such as `02_*.html` for `02-01_*.html`), the build stops and lists the files to create.
+- **Hierarchy scanning & parent page check**: Parses `NN_title.html` files (for example, `01_計算量で速さを比べる.html`, `01-01-01_O記法の読み方.html`) with numeric array sorting. If a parent page is missing (such as `02_*.html` for `02-01_*.html`), the build stops and lists the files to create.
 - **Incremental differential build & WebP thumbnails**: Uses Playwright Chromium to measure actual textbook dimensions and capture `thumbnails/*.webp`, rebuilding only changed pages via `.build_cache.json`.
 - **Three interaction modes**: Switch cleanly between Navigation mode (`H`), Textbook Interact mode (press `I` and click the page you want, or double-click a node, to operate accordions and quizzes), and Annotate mode (`V`). In Interact mode, the Previous / Next buttons at the top move to the neighboring page in number order.
-- **Pages in `lessons/`, the built `index.html` at the top**: Pages and shared assets live in `lessons/`; the build writes `index.html` directly in the textbook folder. Older textbooks with pages at the top can be moved with `--move-pages`.
-- **Update textbooks without losing notes**: Each build keeps the previous `index.html` in `backups/` when it contains notes, and `--renumber` changes chapter numbers together with links and attached notes.
+- **Pages in `lessons/`, the built viewers at the top**: Pages and shared assets live in `lessons/`; the build writes `index.html` and `study.html` directly in the textbook folder. Older textbooks with pages at the top can be moved with `--move-pages`.
+- **Separate public and personal copies**: `index.html` is the public copy, built without notes or study records, so it can go into Git and be published as is. Notes, page states, and study records live in your personal `study.html` (its tab title ends with 「（自分用）」, "for me") and are carried over on every build. Saving (`Ctrl+S`) suggests `study.html`.
+- **Update textbooks without losing notes**: Each build keeps the previous `study.html` in `backups/` when it contains notes, and `--renumber` changes chapter numbers together with links and attached notes.
 - **Textbook checks**: `check_textbook.py` finds quiz answer keys that are not one of the choices, broken links, duplicate `id`s, and breaks of the page rules (headings, the one-line summary, external files, `100vh`, chapter numbers written in the text, and so on). It can also print the quizzes without answers (`--quiz-sheet`) and the answers alone (`--answer-key`), so the quizzes can be solved again blind. It never changes files.
 - **Open a page on its own**: Click the small link at the top right of a page, or triple-click the page, to open its HTML in a new tab.
 - **Seven Miro-style tools + eraser**: Create and edit sticky notes (`N`), text boxes (`T`), pen (`P`), highlighter, eraser, comment pins (`C`), shapes (`S`: rectangle, circle, callout), connectors (`L`: bezier or straight with labels; can be moved and reattached after placement), and frames (`F`).
 - **Organized tools & immediate typing**: Modes and save sit at the top, annotation tools on the left, and zoom controls below the minimap. Settings appear only when they apply to the active tool or selected item, and you can type into notes and comments as soon as you create them.
-- **Dynamic layout, anchor compensation & LOD**: Recomputes non-overlapping tree coordinates on `node-resize` events while compensating viewport pan to keep the active node stationary on screen and moving anchored annotations, connectors, and frames together. Switches to WebP thumbnails or lightweight placeholders when zoomed below `45%` or off-screen.
-- **Saved textbook state**: Expanded sections, typed text, checkboxes, and selections are saved inside `index.html`, then restored when you reopen the file or return from a zoomed-out or off-screen view. With a few lines in the page, custom state such as quiz results is saved too.
-- **Search, layers, Undo/Redo & self-replicating save**: Supports search (`Ctrl+F`) across page titles, the text inside every page (including closed sections, a result is reached by an animated move and highlighted in the page) and your notes, layer management (visibility, lock, bring to front, send to back), Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), single-file `index.html` save to a location you choose (`Ctrl+S`; the file reopens where you were), `localStorage` autosave with restore prompt, and automatic inheritance of `#annotation-data` on rebuild.
+- **Dynamic layout, anchor compensation & LOD**: Places each top-level chapter (`01`, `02`, …) with its pages side by side from left to right, as a left-to-right tree inside, so the map does not grow too tall even with many pages. Recomputes non-overlapping tree coordinates on `node-resize` events while compensating viewport pan to keep the active node stationary on screen and moving anchored annotations, connectors, and frames together. Switches to WebP thumbnails or lightweight placeholders when zoomed below `45%` or off-screen.
+- **Saved textbook state**: Expanded sections, typed text, checkboxes, and selections are saved inside `study.html`, then restored when you reopen the file or return from a zoomed-out or off-screen view. With a few lines in the page, custom state such as quiz results is saved too.
+- **Search, layers, Undo/Redo & self-replicating save**: Supports search (`Ctrl+F`) across page titles, the text inside every page (including closed sections, a result is reached by an animated move and highlighted in the page) and your notes, layer management (visibility, lock, bring to front, send to back), Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), single-file save to a location you choose (`Ctrl+S`; it suggests `study.html`, and the file reopens where you were), `localStorage` autosave with restore prompt, and automatic inheritance of `#annotation-data` on rebuild.
 - **Study records, bookmarks & reset**: Mark pages as done with the 済 (done) checkbox (on each page, in the Previous / Next bar, or in the Records panel); done pages turn pale green in the minimap. Study time per page and quiz results (questions marked with `data-answer`) are recorded automatically. The **Records** panel shows your progress, lets you add, rename, and jump to bookmarks, and resets everything saved (notes, page states, records, and tool settings) after a confirmation. Saving also keeps your tool settings and the page you were using.
 
 ## Requirements
@@ -36,13 +37,13 @@ A fully offline toolkit that lays out local hierarchical HTML textbooks on a lef
    playwright install chromium
    ```
 
-2. Build the included sample textbook (3 levels, 6 files):
+2. Build the included sample textbook (2 chapters, 15 pages; a model of the page rules in `docs/TEXTBOOK_GUIDE.md`):
 
    ```sh
    python ./study-map-tool/build.py ./sample-textbook
    ```
 
-3. Open the generated `./sample-textbook/index.html` directly in your browser (`file://` supported).
+3. Open the generated `./sample-textbook/study.html` (your personal copy) directly in your browser (`file://` supported). `index.html` is the public copy without notes.
 
 4. Key shortcuts:
    - `H`: Navigation mode / `I` then click a page, or double-click a node: Interact mode / Triple-click: Open the page in a new tab / `V`: Select (Annotate mode)
@@ -69,18 +70,19 @@ No API keys or environment variables are required because this project uses no e
 - **`--allow-missing-parents` CLI flag**: Previews an unfinished textbook by filling missing parent pages with placeholder headings (such as `Section 02`).
 - **`--renumber OLD=NEW` CLI flag**: Before building, changes a page number together with its child pages, links, notes, and study records (for example, `--renumber 02=03 --renumber 03=04`; all rules apply at once).
 - **`--move-pages` CLI flag**: Moves an older textbook, whose pages sit next to `index.html`, into `lessons/` together with `assets/` and `images/`, then builds (notes are kept).
-- **`--show-notes` CLI flag**: Lists saved notes, page states, and study records by page, without building.
+- **`--show-notes` CLI flag**: Lists the notes, page states, and study records saved in `study.html` by page, without building.
 - **`lessons/assets/common.css`**: Created from `study-map-tool/default_common.css` on the first build; existing `common.css` files are preserved so each textbook can customize its own styles (`assets/resize_notifier.js` is always updated on build).
 - **`.build_cache.json`**: Differential build cache stored inside the target textbook folder (`version: 1`, `sharedHashes`, `pages`).
-- **`localStorage` autosave key**: Automatically stores draft annotations in the browser under `study_map_autosave_v1_<encoded_pathname>` (stores no secrets).
+- **`localStorage` autosave key**: Automatically stores draft annotations in the browser under `study_map_autosave_v1_<encoded_pathname>` (`study_map_autosave_v1_public_<encoded_pathname>` for the public `index.html`; stores no secrets).
 
 ## Notes & Limitations
 
 - See [`docs/TEXTBOOK_GUIDE.md`](docs/TEXTBOOK_GUIDE.md) (Japanese) for page authoring rules and a starter template.
-- Textbook HTML filenames must match `^(\d{2}(?:-\d{2})*)_(.+)\.html$` (two-digit zero-padded hierarchical segments + `_` + name, e.g., `01_overview.html`, `01-01_core_concepts.html`). The name may be Japanese (for example, `01-01_基本の考え方.html`), and the authoring guide asks for Japanese names. Duplicate numeric prefixes, zero matching files, or missing parent pages fail the build.
-- `Ctrl+S` (or the Save button) opens a dialog for choosing where to save. Select the original `index.html` in the textbook folder to overwrite it (pages are loaded through relative paths, so they will not appear if you save to a different folder). Browsers without this dialog, such as Firefox and Safari, download the file instead; move it into the textbook folder.
-- Textbook state, including typed text and answers, is stored in `index.html` and in the browser autosave. Keep this in mind when sharing the file. Password and file inputs are never recorded.
-- To save a page's own state, handle these two events in the textbook HTML and pass JSON-compatible values through `event.detail` (see `sample-textbook/lessons/02-01-01_quiz.html`).
+- Textbook HTML filenames must match `^(\d{2}(?:-\d{2})*)_(.+)\.html$` (two-digit zero-padded hierarchical segments + `_` + name, e.g., `01_計算量で速さを比べる.html`, `01-01_O記法.html`). The name may be Japanese, and the authoring guide asks for Japanese names. Duplicate numeric prefixes, zero matching files, or missing parent pages fail the build.
+- `Ctrl+S` (or the Save button) opens a dialog for choosing where to save. It suggests `study.html`; select the original `study.html` in the textbook folder to overwrite it (pages are loaded through relative paths, so they will not appear if you save to a different folder). The same applies when you wrote the notes in the public `index.html`. If you save into `index.html` by mistake, the next build rebuilds it without notes, warns you, and keeps a copy in `backups/`. Browsers without this dialog, such as Firefox and Safari, download the file instead; move it into the textbook folder.
+- Textbook state, including typed text and answers, is stored in `study.html` and in the browser autosave. Keep this in mind when sharing `study.html` (publish `index.html`, which holds no notes, together with `lessons/` and `thumbnails/`). Password and file inputs are never recorded.
+- For a textbook built before the two copies were split (it has no `study.html`), save the map into `index.html`, then build: the notes and study records move into `study.html`, and the old `index.html` is kept in `backups/`. If the textbook is in Git, then remove `index.html` and `thumbnails/` from `.gitignore` and add `study.html`.
+- To save a page's own state, handle these two events in the textbook HTML and pass JSON-compatible values through `event.detail` (see `sample-textbook/lessons/02-01-03_二分探索の確認クイズ.html`).
 
   ```html
   <script>
@@ -88,5 +90,5 @@ No API keys or environment variables are required because this project uses no e
     document.addEventListener("study-map:restore-state", (event) => { showScore(event.detail.score); });
   </script>
   ```
-- `localStorage` autosave records are keyed by `window.location.pathname`. Moving `index.html` to a different path accesses a separate autosave entry.
+- `localStorage` autosave records are keyed by `window.location.pathname`. Moving a viewer file to a different path accesses a separate autosave entry.
 - Do not commit API keys, credentials, or machine-specific local absolute paths into the repository.

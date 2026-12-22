@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>探し方を変えると、探す手間が大きく減る</title>
+  <link rel="stylesheet" href="./assets/common.css">
+</head>
+<body>
+  <main class="lesson-container">
+    <header class="lesson-header">
+      <span class="lesson-kicker kind-guide">章の案内</span>
+      <h1>探し方を変えると、探す手間が大きく減る</h1>
+      <p class="lesson-summary">先頭から順に探すと O(n) かかるが、データを並べ替えておくか、置き場所を計算で決めておけば、もっと速く探せる。</p>
+    </header>
+
+    <p>たくさんのデータから目当ての 1 つを見つける処理を<strong>探索</strong>という。名簿で人を探すのも、辞書で単語を引くのも探索である。先頭から順に比べる線形探索（<a href="./01-01-01_O記法の読み方.html" target="_blank" rel="noopener">O記法は、データが増えた時の手間の増え方を表す</a>で見た方法）では、データが 100 万個なら、最悪で 100 万回比べる。この章では、もっと速く探す方法を学び、使い分けを整理する。</p>
+
+    <ol>
+      <li><a href="./02-01_二分探索.html" target="_blank" rel="noopener">二分探索は、並べ替え済みのデータをO(log n)で探す</a>：真ん中と比べて、探す範囲を半分ずつ狭める</li>
+      <li><a href="./02-02_ハッシュ表.html" target="_blank" rel="noopener">ハッシュ表は、計算した場所を直接見に行く</a>：置き場所を計算で決めておき、平均 O(1) で探す</li>
+      <li><a href="./02-03_探し方の選び方.html" target="_blank" rel="noopener">探す回数と準備の手間で、探し方を選ぶ</a>：探し方を表で比べて、使い分ける</li>
+    </ol>
+  </main>
+<script src="./assets/resize_notifier.js"></script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>二重ループは、データが10倍になると手間が約100倍になる</title>
+  <link rel="stylesheet" href="./assets/common.css">
+</head>
+<body>
+  <main class="lesson-container">
+    <header class="lesson-header">
+      <span class="lesson-kicker kind-example">例題</span>
+      <h1>二重ループは、データが10倍になると手間が約100倍になる</h1>
+      <p class="lesson-summary">ループの中にループがあり、どちらもデータの数に比例して回るなら、手間は n × n に比例して O(n²) になる。</p>
+      <div class="key-figure">比べる回数 ＝ n(n − 1) ÷ 2 → O(n²)</div>
+    </header>
+
+    <div class="card">
+      <p>n 人の名簿に、同じ名前の人が 2 人以上いないかを調べる。次のように、すべての 2 人の組を 1 回ずつ比べるとき、比べる回数は何回か。計算量を O記法で書け。</p>
+      <pre><code>for i = 1 から n まで:
+    for j = i + 1 から n まで:
+        名前[i] と 名前[j] を比べる</code></pre>
+    </div>
+
+    <p>次の手順で数える。</p>
+    <ol>
+      <li>外側のループで 1 人を決め、内側のループで、その人より後ろの人とだけ比べる。</li>
+      <li>n = 5 で数える。1 人目は後ろの 4 人と、2 人目は 3 人と、3 人目は 2 人と、4 人目は 1 人と比べ、5 人目は比べる相手がいない。合計は 4 + 3 + 2 + 1 = 10 回。</li>
+      <li>一般には (n − 1) + (n − 2) + … + 1 = n(n − 1) ÷ 2 回になる。n = 5 なら 5 × 4 ÷ 2 = 10 で、手順 2 と合う。</li>
+      <li>n(n − 1) ÷ 2 = n² ÷ 2 − n ÷ 2。一番速く増える項は n² ÷ 2 で、係数の 1/2 を省くと O(n²) になる。</li>
+    </ol>
+
+    <div class="callout">答え：比べる回数は n(n − 1) ÷ 2 回、計算量は O(n²)。n = 100 なら 4,950 回、n = 1,000 なら 499,500 回で、データが 10 倍になると、比べる回数は約 100 倍になる。</div>
+
+    <div class="callout is-tip">ループが何重になっているかを数えると、計算量の見当がつく。どのループもデータの数に比例して回るなら、一重で O(n)、二重で O(n²)。ただし、内側のループがデータの数に関係なく決まった回数（例えば 3 回）しか回らないなら、二重でも O(n) である。</div>
+  </main>
+<script src="./assets/resize_notifier.js"></script>
+</body>
+</html>

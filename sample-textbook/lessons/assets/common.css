@@ -1,5 +1,6 @@
 /* Study Map Tool — Default Textbook Common Stylesheet (Offline / Zero External Dependencies) */
 
+/* === Design Tokens === */
 :root {
   --tm-bg: #f8fafc;
   --tm-surface: #ffffff;
@@ -18,12 +19,29 @@
   --tm-danger-soft: #fef2f2;
   --tm-code-bg: #1e293b;
   --tm-code-text: #f8fafc;
+  --tm-kind-guide: #475569;
+  --tm-kind-guide-soft: #f1f5f9;
+  --tm-kind-explain: #2563eb;
+  --tm-kind-explain-soft: #eff6ff;
+  --tm-kind-compare: #7c3aed;
+  --tm-kind-compare-soft: #f5f3ff;
+  --tm-kind-example: #0f766e;
+  --tm-kind-example-soft: #f0fdfa;
+  --tm-kind-summary: #b45309;
+  --tm-kind-summary-soft: #fffbeb;
+  --tm-kind-glossary: #4d7c0f;
+  --tm-kind-glossary-soft: #f7fee7;
+  --tm-kind-exercise: #c2410c;
+  --tm-kind-exercise-soft: #fff7ed;
+  --tm-kind-quiz: #be123c;
+  --tm-kind-quiz-soft: #fff1f2;
   --tm-radius: 8px;
   --tm-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
   --tm-font-sans: system-ui, -apple-system, "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
   --tm-font-mono: ui-monospace, "Cascadia Mono", "Consolas", "Courier New", monospace;
 }
 
+/* === Base Layout === */
 *,
 *::before,
 *::after {
@@ -55,6 +73,7 @@ main {
   padding: 28px 32px 36px;
 }
 
+/* === Lesson Header === */
 .lesson-header {
   margin-bottom: 24px;
   padding-bottom: 16px;
@@ -73,6 +92,63 @@ main {
   letter-spacing: 0.04em;
 }
 
+/* === Page Types & Page Face === */
+.lesson-kicker.kind-guide { background: var(--tm-kind-guide-soft); color: var(--tm-kind-guide); }
+.lesson-kicker.kind-explain { background: var(--tm-kind-explain-soft); color: var(--tm-kind-explain); }
+.lesson-kicker.kind-compare { background: var(--tm-kind-compare-soft); color: var(--tm-kind-compare); }
+.lesson-kicker.kind-example { background: var(--tm-kind-example-soft); color: var(--tm-kind-example); }
+.lesson-kicker.kind-summary { background: var(--tm-kind-summary-soft); color: var(--tm-kind-summary); }
+.lesson-kicker.kind-glossary { background: var(--tm-kind-glossary-soft); color: var(--tm-kind-glossary); }
+.lesson-kicker.kind-exercise { background: var(--tm-kind-exercise-soft); color: var(--tm-kind-exercise); }
+.lesson-kicker.kind-quiz { background: var(--tm-kind-quiz-soft); color: var(--tm-kind-quiz); }
+
+/* The colored line under the header stays visible when the map is zoomed out */
+.lesson-kicker[class*="kind-"] {
+  font-size: 13px;
+  padding: 3px 12px;
+}
+
+.lesson-header:has(> .lesson-kicker[class*="kind-"]) {
+  border-bottom-width: 4px;
+}
+
+.lesson-header:has(> .kind-guide) { border-bottom-color: var(--tm-kind-guide); }
+.lesson-header:has(> .kind-explain) { border-bottom-color: var(--tm-kind-explain); }
+.lesson-header:has(> .kind-compare) { border-bottom-color: var(--tm-kind-compare); }
+.lesson-header:has(> .kind-example) { border-bottom-color: var(--tm-kind-example); }
+.lesson-header:has(> .kind-summary) { border-bottom-color: var(--tm-kind-summary); }
+.lesson-header:has(> .kind-glossary) { border-bottom-color: var(--tm-kind-glossary); }
+.lesson-header:has(> .kind-exercise) { border-bottom-color: var(--tm-kind-exercise); }
+.lesson-header:has(> .kind-quiz) { border-bottom-color: var(--tm-kind-quiz); }
+
+.lesson-summary {
+  margin: 4px 0 0;
+  padding: 10px 14px;
+  border-left: 4px solid var(--tm-accent);
+  border-radius: 0 var(--tm-radius) var(--tm-radius) 0;
+  background: var(--tm-accent-soft);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.key-figure {
+  margin: 14px 0 0;
+  padding: 14px 18px;
+  border: 1px solid var(--tm-border-subtle);
+  border-radius: var(--tm-radius);
+  background: var(--tm-surface);
+  font-size: 1.15rem;
+  text-align: center;
+  overflow-x: auto;
+}
+
+.key-figure img,
+.key-figure svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* === Typography === */
 h1,
 h2,
 h3,
@@ -126,7 +202,7 @@ blockquote {
   border-radius: 0 var(--tm-radius) var(--tm-radius) 0;
 }
 
-/* Cards & Callouts */
+/* === Cards & Callouts === */
 .card {
   background: var(--tm-surface);
   border: 1px solid var(--tm-border-subtle);
@@ -160,7 +236,7 @@ blockquote {
   background: var(--tm-warning-soft);
 }
 
-/* Code Blocks */
+/* === Code Blocks === */
 code {
   font-family: var(--tm-font-mono);
   font-size: 0.9em;
@@ -187,7 +263,7 @@ pre code {
   font-size: 0.88rem;
 }
 
-/* Tables */
+/* === Tables === */
 table {
   width: 100%;
   border-collapse: collapse;
@@ -216,7 +292,7 @@ tr:last-child td {
   border-bottom: none;
 }
 
-/* Accordions */
+/* === Accordions === */
 .accordion {
   margin: 16px 0;
   border: 1px solid var(--tm-border);
@@ -296,7 +372,7 @@ details.accordion > .accordion-panel {
   border-top: 0;
 }
 
-/* Quizzes */
+/* === Quizzes & Buttons === */
 .quiz {
   margin: 18px 0;
   padding: 18px 20px;

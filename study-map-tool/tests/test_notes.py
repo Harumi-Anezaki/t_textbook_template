@@ -21,14 +21,14 @@ def _write_book(book: Path, names: list[str]) -> Path:
     return book
 
 
-def _read_notes(book: Path) -> dict[str, Any]:
-    return extract_script_json((book / "index.html").read_text(encoding="utf-8"), "annotation-data")
+def _read_notes(book: Path, name: str = "study.html") -> dict[str, Any]:
+    return extract_script_json((book / name).read_text(encoding="utf-8"), "annotation-data")
 
 
 def _save_notes(book: Path, items: list[dict[str, Any]], page_states: dict[str, Any]) -> None:
     data = {"version": 1, "updatedAt": "2026-01-01T00:00:00Z", "items": items, "pageStates": page_states}
     script = f'<script id="annotation-data" type="application/json">{json.dumps(data)}</script>'
-    (book / "index.html").write_text(f"<!DOCTYPE html><body>{script}</body>", encoding="utf-8")
+    (book / "study.html").write_text(f"<!DOCTYPE html><body>{script}</body>", encoding="utf-8")
 
 
 def _sticky(node_id: str, text: str) -> dict[str, Any]:
@@ -84,7 +84,7 @@ def test_saved_view_survives_rebuild_and_renumbering(tmp_path: Path) -> None:
     book = _write_book(tmp_path / "book", ["01_a.html", "02_b.html", "02-01_c.html"])
     view = {"nodeId": "node-02-01", "dx": 12.5, "dy": 40, "scale": 0.75}
     data = {"version": 1, "updatedAt": "2026-01-01T00:00:00Z", "items": [], "pageStates": {}, "view": view}
-    (book / "index.html").write_text(
+    (book / "study.html").write_text(
         f'<script id="annotation-data" type="application/json">{json.dumps(data)}</script>', encoding="utf-8"
     )
     assert run_build_cli(book).returncode == 0
@@ -113,12 +113,12 @@ def test_renumber_failure_restores_every_file(tmp_path: Path, monkeypatch: pytes
     before = _snapshot(book)
     write_bytes = Path.write_bytes
 
-    def fail_on_index(path: Path, content: bytes) -> int:
-        if path.name == "index.html" and b"node-03" in content:
+    def fail_on_notes(path: Path, content: bytes) -> int:
+        if path.name == "study.html" and b"node-03" in content:
             raise PermissionError("locked")
         return write_bytes(path, content)
 
-    monkeypatch.setattr(Path, "write_bytes", fail_on_index)
+    monkeypatch.setattr(Path, "write_bytes", fail_on_notes)
     with pytest.raises(PermissionError):
         page_numbers.renumber_pages(book, {"02": "03"})
     assert _snapshot(book) == before
@@ -129,11 +129,11 @@ def test_backups_keep_notes_and_show_notes_reads_them(tmp_path: Path) -> None:
     backups = book / "backups"
     assert run_build_cli(book).returncode == 0
     assert run_build_cli(book).returncode == 0
-    assert not backups.exists(), "An index.html without notes needs no backup"
+    assert not backups.exists(), "Copies without notes need no backup"
 
     # Notes are copied once, not on every build
     _save_notes(book, [_sticky("node-01", "\u4ed8\u7b3a \U0001f4dd"), _sticky("node-07", "lost")], {})
-    original = (book / "index.html").read_bytes()
+    original = (book / "study.html").read_bytes()
     proc = run_build_cli(book)
     assert "Carried over 2 notes" in proc.stdout and "node-07" in proc.stderr
     assert [path.read_bytes() for path in backups.iterdir()] == [original]
@@ -143,12 +143,12 @@ def test_backups_keep_notes_and_show_notes_reads_them(tmp_path: Path) -> None:
 
     # Unreadable notes are reset by the build, so the copy is the only way back
     broken = '<script id="annotation-data" type="application/json">{broken</script>'
-    (book / "index.html").write_text(broken, encoding="utf-8")
+    (book / "study.html").write_text(broken, encoding="utf-8")
     for day in range(10, 25):
-        (backups / f"index_202001{day}-000000.html").write_text(str(day), encoding="utf-8")
+        (backups / f"study_202001{day}-000000.html").write_text(str(day), encoding="utf-8")
     proc = run_build_cli(book)
     assert proc.returncode == 0 and "Corrupt" in proc.stderr
-    kept = annotation_data.list_backups(book)
+    kept = annotation_data.list_backups(book, "study.html")
     assert len(kept) == len(list(backups.iterdir())) == 10
     assert kept[-1].read_text(encoding="utf-8") == broken
     assert kept[-2].read_bytes() == original
@@ -165,7 +165,7 @@ def test_study_records_survive_rebuild_and_renumbering(tmp_path: Path) -> None:
     settings = {"toolOptions": {"penColor": "#000000"}, "interactNodeId": "node-02-01"}
     data = {"version": 1, "updatedAt": "2026-01-01T00:00:00Z", "items": [], "pageStates": {},
             "records": records, "settings": settings}
-    (book / "index.html").write_text(
+    (book / "study.html").write_text(
         f'<script id="annotation-data" type="application/json">{json.dumps(data)}</script>', encoding="utf-8"
     )
     proc = run_build_cli(book)
@@ -210,3 +210,43 @@ def test_japanese_page_names_are_renumbered_with_their_links(tmp_path: Path) -> 
     assert 'href="./02-' not in links
     assert _read_notes(book)["items"][0]["anchorNodeId"] == "node-03-01"
     assert f"{renamed[2]}\n  - sticky" in run_build_cli(book, "--show-notes").stdout
+
+
+def test_build_keeps_notes_only_in_study_html(tmp_path: Path) -> None:
+    book = _write_book(tmp_path / "book", ["01_a.html"])
+    _save_notes(book, [_sticky("node-01", "mine")], {"node-01": {"controls": {"details:x:1": True}}})
+    assert run_build_cli(book).returncode == 0
+
+    public = (book / "index.html").read_text(encoding="utf-8")
+    study = (book / "study.html").read_text(encoding="utf-8")
+    assert (_read_notes(book, "index.html")["items"], _read_notes(book, "index.html")["pageStates"]) == ([], {})
+    assert _read_notes(book)["items"][0]["id"] == "mine"
+    assert extract_script_json(public, "tree-data")["nodes"] == extract_script_json(study, "tree-data")["nodes"]
+    # The personal copy is marked, also in the tab title
+    assert '<html lang="ja" data-edition="public">' in public and "<title>Study Map Viewer</title>" in public
+    assert '<html lang="ja" data-edition="study">' in study and "<title>Study Map Viewer（自分用）</title>" in study
+
+
+def test_notes_saved_in_index_html_move_to_study_html_once(tmp_path: Path) -> None:
+    book = _write_book(tmp_path / "book", ["01_a.html"])
+    # A textbook last built before the split keeps its notes in index.html
+    notes = {"version": 1, "updatedAt": "2026-01-01T00:00:00Z", "items": [_sticky("node-01", "old")], "pageStates": {}}
+    legacy = f'<script id="annotation-data" type="application/json">{json.dumps(notes)}</script>'
+    (book / "index.html").write_text(legacy, encoding="utf-8")
+    assert "01_a.html\n  - sticky at (12, 34): old" in run_build_cli(book, "--show-notes").stdout
+
+    proc = run_build_cli(book)
+    assert proc.returncode == 0 and "Moved the notes in index.html into study.html" in proc.stdout
+    assert _read_notes(book)["items"][0]["id"] == "old"
+    assert _read_notes(book, "index.html")["items"] == []
+    assert [path.read_text(encoding="utf-8") for path in annotation_data.list_backups(book, "index.html")] == [legacy]
+
+    # Notes saved in index.html by mistake later stay out of study.html, with a copy and a warning
+    public = (book / "index.html").read_text(encoding="utf-8")
+    mistaken = {**notes, "items": [_sticky("node-01", "mistake")]}
+    (book / "index.html").write_text(annotation_data.replace_annotation_data(public, mistaken), encoding="utf-8")
+    proc = run_build_cli(book)
+    assert proc.returncode == 0 and "index.html held notes" in proc.stderr
+    assert [item["id"] for item in _read_notes(book)["items"]] == ["old"]
+    assert _read_notes(book, "index.html")["items"] == []
+    assert len(annotation_data.list_backups(book, "index.html")) == 2

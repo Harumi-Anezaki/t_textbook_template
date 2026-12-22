@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ハッシュ表は、計算した場所を直接見に行く</title>
+  <link rel="stylesheet" href="./assets/common.css">
+</head>
+<body>
+  <main class="lesson-container">
+    <header class="lesson-header">
+      <span class="lesson-kicker kind-explain">説明</span>
+      <h1>ハッシュ表は、計算した場所を直接見に行く</h1>
+      <p class="lesson-summary">ハッシュ表は、キーから計算した場所にデータを置くので、探す時も同じ計算で場所が分かり、平均 O(1) で見つかる。</p>
+      <div class="key-figure">入れる箱の番号 ＝ 学籍番号を 8 で割った余り</div>
+    </header>
+
+    <p>番号 0〜7 の 8 個の箱に、学生のデータを入れる。どの箱に入れるかは、学籍番号を 8 で割った余りで決める。</p>
+
+    <table>
+      <thead>
+        <tr><th>学籍番号</th><th>8 で割った余り</th><th>入れる箱</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>1003</td><td>3</td><td>箱 3</td></tr>
+        <tr><td>2045</td><td>5</td><td>箱 5</td></tr>
+        <tr><td>3018</td><td>2</td><td>箱 2</td></tr>
+        <tr><td>1011</td><td>3</td><td>箱 3（1003 と同じ箱）</td></tr>
+      </tbody>
+    </table>
+
+    <p>学籍番号 2045 の学生を探す時は、2045 を 8 で割った余り 5 を計算し、箱 5 だけを見ればよい。ほかの箱は調べないので、データが何個に増えても、見に行く箱は 1 つで済む。</p>
+
+    <p>このように、探す手がかりになる値（<strong>キー</strong>）から置き場所を計算する関数を<strong>ハッシュ関数</strong>、計算で出た番号を<strong>ハッシュ値</strong>、この方法でデータを置く表を<strong>ハッシュ表</strong>という。</p>
+
+    <div class="callout is-warning">1003 と 1011 のように、違うキーが同じ箱になることを<strong>衝突</strong>という。衝突した箱では、中のデータを順に比べる。箱が少なすぎたり、ハッシュ関数の結果が偏っていたりすると衝突が増え、最悪ではすべてのデータが 1 つの箱に入って O(n) になる。そのため、ハッシュ表の速さは「平均」O(1) と言う。</div>
+
+    <details class="accordion" id="detail-weak-point">
+      <summary>ハッシュ表が苦手なこと</summary>
+      <div class="accordion-panel">
+        <p>箱の番号は値の大小と関係がないので、データを小さい順に取り出したり、「学籍番号が 1000〜1999 の学生」のように範囲で探したりするのは苦手である。こうした処理には、並べ替えたデータを二分探索で探す方法（<a href="./02-01-01_二分探索のしくみ.html" target="_blank" rel="noopener">真ん中と比べるたびに、探す範囲が半分になる</a>）が向く。</p>
+      </div>
+    </details>
+  </main>
+<script src="./assets/resize_notifier.js"></script>
+</body>
+</html>

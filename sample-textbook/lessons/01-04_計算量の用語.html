@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>計算量とデータ構造の用語</title>
+  <link rel="stylesheet" href="./assets/common.css">
+</head>
+<body>
+  <main class="lesson-container">
+    <header class="lesson-header">
+      <span class="lesson-kicker kind-glossary">用語</span>
+      <h1>計算量とデータ構造の用語</h1>
+      <p class="lesson-summary">この章で出てきた用語と意味を、後から引けるように集める。</p>
+    </header>
+
+    <table>
+      <thead>
+        <tr><th>用語</th><th>意味</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>アルゴリズム</td><td>問題を解くための手順。</td></tr>
+        <tr><td>計算量</td><td>データの数 n が増えた時に、手間（処理の回数）がどう増えるか。</td></tr>
+        <tr><td>O記法（オーダー記法とも）</td><td>計算量を、一番速く増える項だけで O(n) のように書く方法。係数も省く。</td></tr>
+        <tr><td>最悪の場合</td><td>手間が一番かかる入力の場合。計算量は、ふつうこの場合で考える。</td></tr>
+        <tr><td>線形探索</td><td>先頭から順に 1 つずつ比べて探す方法。計算量は O(n)。</td></tr>
+        <tr><td>データ構造</td><td>データの並べ方・持ち方。配列や連結リストなど。</td></tr>
+        <tr><td>配列</td><td>データを番号順にすき間なく並べるデータ構造。何番目かを O(1) で取り出せる。</td></tr>
+        <tr><td>連結リスト（リンクリストとも）</td><td>それぞれのデータが次のデータの場所を持ち、つながって並ぶデータ構造。場所が分かっていれば、途中に O(1) で足せる。</td></tr>
+      </tbody>
+    </table>
+  </main>
+<script src="./assets/resize_notifier.js"></script>
+</body>
+</html>

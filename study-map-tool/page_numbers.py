@@ -7,12 +7,18 @@ import re
 from typing import Callable
 from urllib.parse import quote, unquote
 
-from annotation_data import parse_annotation_data, remap_page_ids, replace_annotation_data
+from annotation_data import (
+    PUBLIC_FILE_NAME,
+    STUDY_FILE_NAME,
+    parse_annotation_data,
+    remap_page_ids,
+    replace_annotation_data,
+)
 
 FILENAME_RE = re.compile(r"^(\d{2}(?:-\d{2})*)_(.+)\.html$")
 NUMBER_RE = re.compile(r"^\d{2}(?:-\d{2})*$")
 LINK_RE = re.compile(r"""(\b(?:href|src)\s*=\s*)(["'])([^"'#?]+)""", re.IGNORECASE)
-# The pages sit one level below index.html
+# The pages sit one level below index.html and study.html
 PAGES_DIR_NAME = "lessons"
 
 
@@ -116,15 +122,17 @@ def renumber_pages(target_dir: Path, rules: dict[str, str], allow_missing_parent
         check_parents(planned, pages_dir)
     renamed = {old: new for (_, old), (_, new) in zip(pages, planned) if old != new}
 
-    index_path = target_dir / "index.html"
-    new_index = None
-    if index_path.is_file():
-        index_html = index_path.read_bytes().decode("utf-8")
-        data = remap_page_ids(
-            parse_annotation_data(index_html),
-            lambda node_id: "node-" + renumber(node_id.removeprefix("node-"), rules),
-        )
-        new_index = replace_annotation_data(index_html, data).encode("utf-8")
+    # index.html holds notes only in a textbook last built before the two copies were split
+    new_viewers: list[tuple[Path, bytes]] = []
+    for name in (STUDY_FILE_NAME, PUBLIC_FILE_NAME):
+        viewer_path = target_dir / name
+        if viewer_path.is_file():
+            viewer_html = viewer_path.read_bytes().decode("utf-8")
+            data = remap_page_ids(
+                parse_annotation_data(viewer_html),
+                lambda node_id: "node-" + renumber(node_id.removeprefix("node-"), rules),
+            )
+            new_viewers.append((viewer_path, replace_annotation_data(viewer_html, data).encode("utf-8")))
 
     undo: list[Callable[[], object]] = []
 
@@ -147,8 +155,8 @@ def renumber_pages(target_dir: Path, rules: dict[str, str], allow_missing_parent
         for _, filename in planned:
             path = pages_dir / filename
             rewrite(path, update_links(path.read_bytes().decode("utf-8"), renamed).encode("utf-8"))
-        if new_index is not None:
-            rewrite(index_path, new_index)
+        for viewer_path, content in new_viewers:
+            rewrite(viewer_path, content)
     except Exception:
         for step in reversed(undo):
             step()

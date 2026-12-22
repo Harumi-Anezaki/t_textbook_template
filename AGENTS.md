@@ -13,8 +13,8 @@
 - **外部API利用**: なし（完全ローカル／オフライン完結・外部CDN不使用）
 - **技術スタック**:
   - **ビルドツール・テスト**: Python 3（Playwright for Python, Pillow, pytest）
-  - **ビューア・教材ランタイム**: バニラ HTML / CSS / JavaScript（`file://` 互換の単一 `index.html` インライン IIFE バンドル）
-- **現在の状態**: 実装完了（`study-map-tool/` 共通ビルドツール＆単一HTMLビューア、`sample-textbook/` 3階層6ファイル教材、`study-map-tool/tests/` 自動テスト）
+  - **ビューア・教材ランタイム**: バニラ HTML / CSS / JavaScript（`file://` 互換の単一 HTML インライン IIFE バンドル。公開用 `index.html` と自分用 `study.html`）
+- **現在の状態**: 実装完了（`study-map-tool/` 共通ビルドツール＆単一HTMLビューア、`sample-textbook/` 2章15ページの見本教材、`study-map-tool/tests/` 自動テスト）
 
 ### ディレクトリ構成図
 
@@ -32,8 +32,8 @@
 │   └── VERIFY.md                       # ビルド・pytest・ブラウザ動作確認・秘密情報検査手順
 ├── study-map-tool/                     # 共通ビルドツール・ビューアソース・自動テスト一式
 │   ├── requirements.txt                # playwright, Pillow, pytest
-│   ├── build.py                        # 教材スキャン・計測撮影・差分キャッシュ・単一HTMLバンドラ
-│   ├── annotation_data.py              # index.html 内の書き込み・学習の記録の読み取り・バックアップ・一覧表示
+│   ├── build.py                        # 教材スキャン・計測撮影・差分キャッシュ・公開用と自分用の単一HTMLバンドラ
+│   ├── annotation_data.py              # study.html 内の書き込み・学習の記録の読み取り・バックアップ・一覧表示
 │   ├── page_numbers.py                 # ページ番号の規則・検査と `--renumber`、ページを置く `lessons/`
 │   ├── page_folder.py                  # `lessons/` の確認と、古い構成を移す `--move-pages`
 │   ├── page_text.py                    # 検索用の本文と、クイズの問題数を教材から読み取る
@@ -44,7 +44,7 @@
 │   │   ├── template.html               # ビューアベースHTML（ツールバー・パネル・ミニマップ等）
 │   │   ├── style.css                   # ビューアUI・ノードカード・アノテーションCSS
 │   │   ├── core_canvas.js              # 無限キャンバス操作・モード管理・ミニマップ・ショートカット
-│   │   ├── layout_engine.js            # 左→右ツリー座標計算・LOD/カリング・アンカー視点補正
+│   │   ├── layout_engine.js            # 最上位ページごとの横並び・左→右ツリー座標計算・LOD/カリング・アンカー視点補正
 │   │   ├── annotation_engine.js        # 7種Miro風ツール＋消去・レイヤー・Undo/Redo
 │   │   ├── search_panel.js             # 教材の本文・タイトル・書き込みの検索と、教材内の強調
 │   │   ├── page_nav.js                 # 教材操作モードで、番号順に前後の教材へ移る
@@ -55,24 +55,23 @@
 │   └── tests/
 │       ├── conftest.py                 # pytest フィクスチャ・分離コピー・Playwright設定・ビューアテスト共通の補助関数
 │       ├── test_build.py               # build.py のCLI・ツリー・キャッシュ・引き継ぎテスト
-│       ├── test_notes.py               # 書き込みの引き継ぎ・バックアップ・番号変更のテスト
+│       ├── test_notes.py               # 公開用と自分用の分離・書き込みの引き継ぎ・バックアップ・番号変更のテスト
 │       ├── test_check.py               # check_textbook.py の点検と問題用紙のテスト
 │       ├── test_viewer_map.py          # ビューアE2E：地図の表示・操作モード・LOD・ページの高さ
 │       ├── test_viewer_annotations.py  # ビューアE2E：書き込みのツール・コネクタ・入力中のショートカット
 │       ├── test_viewer_search.py       # ビューアE2E：検索・番号順のページ移動・クリックでページを開く
 │       ├── test_viewer_save.py         # ビューアE2E：自己複製保存・自動保存・操作状態
 │       └── test_viewer_records.py      # ビューアE2E：学習の記録・設定・リセット
-└── sample-textbook/                    # サンプル教材（3階層6ファイル＋生成物）
-    ├── index.html                      # 生成された自己完結型 Study Map ビューア（最終成果物）
-    ├── lessons/                        # 教材ページ
-    │   ├── 01_overview.html            # 第1章 概要
-    │   ├── 01-01_core_concepts.html    # 第1章-1 基礎概念
-    │   ├── 01-01-01_interactive_accordion.html # 第1章-1-1 アコーディオン付き教材
-    │   ├── 02_practice.html            # 第2章 実践演習とクイズの概要
-    │   ├── 02-01_exercises.html        # 第2章-1 演習
-    │   ├── 02-01-01_quiz.html          # 第2章-1-1 インタラクティブクイズ
+└── sample-textbook/                    # サンプル教材（2章・15ページ＋生成物。docs/TEXTBOOK_GUIDE.md の見本）
+    ├── index.html                      # 生成された自己完結型 Study Map ビューア（公開用。書き込みは入らない）
+    ├── study.html                      # 同じビューアの自分用（書き込みと学習の記録が入る。Git には入れない）
+    ├── lessons/                        # 教材ページ（演習込みの教材で使うページの型を一通り含む）
+    │   ├── 01_計算量で速さを比べる.html  # 第1章の案内
+    │   ├── 01-*.html                   # 第1章：O記法（説明・例題・確認クイズ）、配列と連結リストの比較、用語
+    │   ├── 02_探し方で手間が変わる.html  # 第2章の案内（ビューアのテストでは外して仮の親ノードにする）
+    │   ├── 02-*.html                   # 第2章：二分探索（説明・演習・確認クイズ）、ハッシュ表、まとめ
     │   └── assets/                     # build.py が配置する共通アセット
-    │       ├── common.css
+    │       ├── common.css              # default_common.css と同じ内容
     │       └── resize_notifier.js
     ├── thumbnails/                     # build.py が撮影する WebP サムネイル
     │   └── node-*.webp
@@ -98,7 +97,7 @@
 ### 命名規則
 - **ファイル名**
   - **ツール／ビューアモジュール (`study-map-tool/`)**: Python・JavaScript モジュールおよび共通CSSは `snake_case` に統一する（例: `build.py`, `resize_notifier.js`, `default_common.css`, `core_canvas.js`, `layout_engine.js`, `annotation_engine.js`, `persistence.js`）。
-  - **教材HTMLファイル（例: `sample-textbook/lessons/` 配下）**: `^(\d{2}(?:-\d{2})*)_(.+)\.html$`（2桁ゼロ埋め階層番号＋`_`＋名前）に従う。名前は日本語でページの題名を短くしたものにし、使えない文字は `docs/TEXTBOOK_GUIDE.md` に従う（例: `01_はじめに.html`, `01-01-01_確認クイズ.html`。既存のサンプル教材は英語名のまま）。子ページを作るときは、すべての上位階層のページも必ず作る（例: `02-01_*.html` には `02_*.html` が必要）。完成した教材のビルドに `--allow-missing-parents` を使わない。
+  - **教材HTMLファイル（例: `sample-textbook/lessons/` 配下）**: `^(\d{2}(?:-\d{2})*)_(.+)\.html$`（2桁ゼロ埋め階層番号＋`_`＋名前）に従う。名前は日本語でページの題名を短くしたものにし、使えない文字は `docs/TEXTBOOK_GUIDE.md` に従う（例: `01_はじめに.html`, `01-01-01_確認クイズ.html`）。子ページを作るときは、すべての上位階層のページも必ず作る（例: `02-01_*.html` には `02_*.html` が必要）。完成した教材のビルドに `--allow-missing-parents` を使わない。
   - **新規追加コンテンツ・一般アセット**: 新規教材テンプレートや追加UIアセットを新設する場合は、既存ディレクトリ規約（`snake_case` または一般Webアセットでの `kebab-case`）をディレクトリ単位で統一し、大文字小文字や区切り文字を混在させない。
 - **関数・変数・クラス・定数**
   - **JavaScript**: 関数・変数は `camelCase`、定数は `UPPER_SNAKE_CASE`、公開名前空間は `window.StudyMap` とする。ES Module（`import`/`export`）は `file://` 互換性維持のため使用せず、IIFE 形式で記述する。
@@ -106,7 +105,7 @@
 - **CSS クラス**
   - `kebab-case` とし、状態フラグには `.is-*` プレフィックス（例: `.is-active`, `.is-hidden`, `.is-culled`, `.is-interacting`, `.is-locked`）を使用する。
 - **永続化キー**
-  - `localStorage` のキーは `study_map_autosave_v1_` プレフィックス定数（`AUTOSAVE_KEY_PREFIX`）に正規化済み `window.location.pathname` を連結した `study_map_autosave_v1_<encoded_pathname>` 形式で `persistence.js` に集約する。生文字列キーを他ファイルへ散在させない。
+  - `localStorage` のキーは `study_map_autosave_v1_` プレフィックス定数（`AUTOSAVE_KEY_PREFIX`）に正規化済み `window.location.pathname` を連結した `study_map_autosave_v1_<encoded_pathname>` 形式（公開用の `index.html` は `study_map_autosave_v1_public_<encoded_pathname>`）で `persistence.js` に集約する。生文字列キーを他ファイルへ散在させない。
 
 ### 状態管理の正本
 - ビューア全体の状態は `window.StudyMap.state` を単一正本として管理し、モジュール間通知は `window.StudyMap.bus` を通じて行う。

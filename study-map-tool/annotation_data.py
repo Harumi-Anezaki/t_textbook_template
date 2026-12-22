@@ -1,4 +1,4 @@
-"""Read, back up, and rewrite the notes, page states and study records stored in index.html."""
+"""Read, back up, and rewrite the notes, page states and study records stored in study.html."""
 
 from __future__ import annotations
 
@@ -15,8 +15,13 @@ ANNOTATION_DATA_RE = re.compile(
     re.IGNORECASE,
 )
 
+# index.html is the public copy, built without notes; study.html is the personal copy that keeps them
+PUBLIC_FILE_NAME = "index.html"
+STUDY_FILE_NAME = "study.html"
+
 BACKUP_DIR_NAME = "backups"
-BACKUP_NAME_RE = re.compile(r"^index_\d{8}-\d{6}(?:-\d+)?\.html$")
+BACKUP_NAME_RE = re.compile(r"^(?:index|study)_\d{8}-\d{6}(?:-\d+)?\.html$")
+# Kept for each of the two files
 MAX_BACKUPS = 10
 MAX_NOTE_TEXT = 40
 
@@ -80,13 +85,30 @@ def extract_existing_annotations(index_path: Path) -> dict[str, Any]:
         return default_annotation_data()
 
 
+def has_notes(data: dict[str, Any]) -> bool:
+    return bool(data["items"] or data["pageStates"] or data.get("records"))
+
+
+def find_notes_file(target_dir: Path) -> Path:
+    """study.html, or index.html in a textbook last built before the two copies were split."""
+    study_path = target_dir / STUDY_FILE_NAME
+    return study_path if study_path.is_file() else target_dir / PUBLIC_FILE_NAME
+
+
 # === Backup ===
-def list_backups(target_dir: Path) -> list[Path]:
+def list_backups(target_dir: Path, file_name: str | None = None) -> list[Path]:
+    """Backups oldest first, of one file (index.html or study.html) or of both."""
     backup_dir = target_dir / BACKUP_DIR_NAME
     if not backup_dir.is_dir():
         return []
-    found = [path for path in backup_dir.iterdir() if path.is_file() and BACKUP_NAME_RE.match(path.name)]
-    return sorted(found, key=lambda path: (path.name[:21], len(path.name), path.name))
+    prefix = f"{Path(file_name).stem}_" if file_name else ""
+    found = [
+        path
+        for path in backup_dir.iterdir()
+        if path.is_file() and BACKUP_NAME_RE.match(path.name) and path.name.startswith(prefix)
+    ]
+    # Both prefixes are 6 characters long, so the date and time follow at the same place
+    return sorted(found, key=lambda path: (path.name[6:21], len(path.name), path.name))
 
 
 def get_stored_content(index_path: Path) -> str:
@@ -96,32 +118,31 @@ def get_stored_content(index_path: Path) -> str:
     return match.group(2) if match else html_text
 
 
-def back_up_index(target_dir: Path) -> Path | None:
-    """Copy index.html to backups/ unless it holds no notes or was already backed up."""
-    index_path = target_dir / "index.html"
-    if not index_path.is_file():
+def back_up_notes(target_dir: Path, file_name: str) -> Path | None:
+    """Copy index.html or study.html to backups/ unless it holds no notes or was already backed up."""
+    source = target_dir / file_name
+    if not source.is_file():
         return None
     try:
-        data = parse_annotation_data(index_path.read_text(encoding="utf-8"))
-        if not data["items"] and not data["pageStates"] and not data.get("records"):
+        if not has_notes(parse_annotation_data(source.read_text(encoding="utf-8"))):
             return None
     except ValueError:
         pass  # Unreadable notes are the ones that most need a copy
 
-    backups = list_backups(target_dir)
-    if backups and get_stored_content(backups[-1]) == get_stored_content(index_path):
+    backups = list_backups(target_dir, file_name)
+    if backups and get_stored_content(backups[-1]) == get_stored_content(source):
         return None
 
     backup_dir = target_dir / BACKUP_DIR_NAME
     backup_dir.mkdir(exist_ok=True)
-    stem = datetime.now().strftime("index_%Y%m%d-%H%M%S")
+    stem = source.stem + datetime.now().strftime("_%Y%m%d-%H%M%S")
     backup_path = backup_dir / f"{stem}.html"
     suffix = 2
     while backup_path.exists():
         backup_path = backup_dir / f"{stem}-{suffix}.html"
         suffix += 1
-    shutil.copy2(index_path, backup_path)
-    for old in list_backups(target_dir)[:-MAX_BACKUPS]:
+    shutil.copy2(source, backup_path)
+    for old in list_backups(target_dir, file_name)[:-MAX_BACKUPS]:
         old.unlink()
     return backup_path
 

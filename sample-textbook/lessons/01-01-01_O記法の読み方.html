@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>O記法は、データが増えた時の手間の増え方を表す</title>
+  <link rel="stylesheet" href="./assets/common.css">
+</head>
+<body>
+  <main class="lesson-container">
+    <header class="lesson-header">
+      <span class="lesson-kicker kind-explain">説明</span>
+      <h1>O記法は、データが増えた時の手間の増え方を表す</h1>
+      <p class="lesson-summary">O(n) は「データが 2 倍なら手間もほぼ 2 倍」、O(n²) は「ほぼ 4 倍」を表し、細かい回数や係数は気にしない。</p>
+      <div class="key-figure">
+        <table>
+          <thead>
+            <tr><th>データの数 n</th><th>O(1)</th><th>O(log n)</th><th>O(n)</th><th>O(n²)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>10</td><td>1</td><td>約 3</td><td>10</td><td>100</td></tr>
+            <tr><td>1,000</td><td>1</td><td>約 10</td><td>1,000</td><td>1,000,000</td></tr>
+            <tr><td>1,000,000</td><td>1</td><td>約 20</td><td>1,000,000</td><td>1,000,000,000,000</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </header>
+
+    <p>1,000 人の名簿から、ある人を先頭から順に 1 人ずつ比べて探すとする。この探し方を<strong>線形探索</strong>という。一番手間がかかるのは、探す人が最後にいるか、名簿にいない時で、1,000 回比べる。名簿が 100 万人になれば 100 万回になる。比べる回数がデータの数に比例して増えるので、線形探索の手間は O(n) と書く。</p>
+
+    <p>このように、データの数を n として、手間（処理の回数）が n のどんな式に比例して増えるかを<strong>計算量</strong>といい、O(…) の形で書く方法を<strong>O記法</strong>（オーダー記法とも）という。上の表は、それぞれの計算量で、n が増えると手間がどう増えるかを示している。例えば O(n²) では、n が 1,000 倍になると手間は 100 万倍になる。</p>
+
+    <p>O記法では、一番速く増える項だけを残し、係数も省く。3n + 5 回の処理は O(n)、n² + n 回の処理は O(n²) と書く。</p>
+
+    <details class="accordion" id="detail-constant">
+      <summary>なぜ係数や小さい項を省くのか</summary>
+      <div class="accordion-panel">
+        <p>n = 1,000 のとき、n² + n は 1,001,000、n² は 1,000,000 で、差は 0.1% しかない。n が大きくなるほど、一番速く増える項以外は無視できるほど小さくなる。</p>
+        <p>係数の 3 倍のような差は、パソコンの速さやプログラムの書き方でも変わる。一方、n が 10 倍になった時に手間が 10 倍になるか 100 倍になるかは、どのパソコンで動かしても変わらない。この増え方こそがアルゴリズムの性質なので、O記法はそれだけを表す。</p>
+      </div>
+    </details>
+
+    <details class="accordion" id="detail-log">
+      <summary>log n とは何か</summary>
+      <div class="accordion-panel">
+        <p>log₂ n（この教材では log n と書く）は、「n を何回 2 で割ると 1 になるか」を表す。1,024 は 2 で 10 回割ると 1 になるので、log₂ 1,024 = 10 である。</p>
+        <p>n が 2 倍になっても、log n は 1 しか増えない。データが 100 万個に増えても約 20 にしかならないので、O(log n) のアルゴリズムは、データが多いほど有利になる。探す範囲を毎回半分にする探し方が、この性質を持つ（<a href="./02-01-01_二分探索のしくみ.html" target="_blank" rel="noopener">真ん中と比べるたびに、探す範囲が半分になる</a>）。</p>
+      </div>
+    </details>
+
+    <details class="accordion" id="detail-worst">
+      <summary>手間は、一番かかる場合で考える</summary>
+      <div class="accordion-panel">
+        <p>線形探索では、探す人がたまたま先頭にいれば 1 回で見つかるが、最後にいるか、名簿にいなければ n 回かかる。このように、手間は入力によって変わる。計算量は、ふつう一番手間がかかる場合（<strong>最悪の場合</strong>）で考える。どんな入力でもそれ以上はかからない、という保証になるからである。</p>
+      </div>
+    </details>
+  </main>
+<script src="./assets/resize_notifier.js"></script>
+</body>
+</html>

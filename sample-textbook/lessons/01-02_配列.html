@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>配列は、何番目のデータでもすぐ取り出せる</title>
+  <link rel="stylesheet" href="./assets/common.css">
+</head>
+<body>
+  <main class="lesson-container">
+    <header class="lesson-header">
+      <span class="lesson-kicker kind-compare">比較</span>
+      <h1>配列は、何番目のデータでもすぐ取り出せる</h1>
+      <p class="lesson-summary">配列は、何番目のデータでも O(1) で取り出せるが、途中に足すと後ろのデータをずらすので O(n) かかる。</p>
+      <div class="key-figure">
+        <svg viewBox="0 0 400 90" width="400" height="90" role="img" aria-label="配列の図：A、B、C、D が番号 0 から 3 の場所に、すき間なく並んでいる">
+          <g fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="40" y="10" width="80" height="44"/>
+            <rect x="120" y="10" width="80" height="44"/>
+            <rect x="200" y="10" width="80" height="44"/>
+            <rect x="280" y="10" width="80" height="44"/>
+          </g>
+          <g fill="currentColor" font-size="20" text-anchor="middle">
+            <text x="80" y="39">A</text>
+            <text x="160" y="39">B</text>
+            <text x="240" y="39">C</text>
+            <text x="320" y="39">D</text>
+          </g>
+          <g fill="currentColor" font-size="14" text-anchor="middle">
+            <text x="80" y="80">番号 0</text>
+            <text x="160" y="80">番号 1</text>
+            <text x="240" y="80">番号 2</text>
+            <text x="320" y="80">番号 3</text>
+          </g>
+        </svg>
+      </div>
+    </header>
+
+    <p>配列は、データをメモリ（データを置いておく場所）の上に、番号順にすき間なく並べる。番号は 0 から数える。番号 k のデータの場所は「先頭の場所 ＋ k × データ 1 つの大きさ」の計算で分かるので、何番目のデータでも 1 回で取り出せる。その代わり、途中にデータを足す時は、そこから後ろのデータをすべて 1 つずつずらして場所を空ける。</p>
+
+    <table>
+      <thead>
+        <tr><th>操作</th><th>計算量</th><th>理由</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>何番目かを取り出す</td><td>O(1)</td><td>場所を計算で求められる</td></tr>
+        <tr><td>途中に足す・消す</td><td>O(n)</td><td>後ろのデータを 1 つずつずらす</td></tr>
+        <tr><td>末尾に足す</td><td>O(1)（空きがある場合）</td><td>ずらすデータがない</td></tr>
+      </tbody>
+    </table>
+
+    <p>向いているのは、番号を指定して何度も取り出す処理である。例えば、出席番号で成績を引く、表の 30 番目の行を見る、といった処理が速い。</p>
+
+    <div class="callout">途中にデータを足すことが多いなら、<a href="./01-03_連結リスト.html" target="_blank" rel="noopener">連結リストは、途中にデータをすぐ足せる</a>と見比べよう。</div>
+  </main>
+<script src="./assets/resize_notifier.js"></script>
+</body>
+</html>

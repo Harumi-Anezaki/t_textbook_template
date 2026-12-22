@@ -44,9 +44,9 @@ def test_viewer_initial_load_tree_and_modes(viewer_page: Page) -> None:
     )
     assert state_info["mode"] == "nav"
     assert state_info["rootIds"] == ["node-01", "node-02"]
-    assert state_info["nodeCount"] == 6
+    assert state_info["nodeCount"] == 15
     assert not _nodes_overlap(state_info["rects"])
-    assert page.locator("#tree-nodes-layer .node-card").count() == 6
+    assert page.locator("#tree-nodes-layer .node-card").count() == 15
     assert page.locator("#tree-edges-layer path").count() >= 4
 
     # Focus a real node at close LOD so iframe is mounted
@@ -110,6 +110,32 @@ def test_viewer_initial_load_tree_and_modes(viewer_page: Page) -> None:
 
     page.keyboard.press("h")
     assert page.evaluate("() => window.StudyMap.state.mode") == "nav"
+
+
+def test_viewer_places_top_level_groups_side_by_side(viewer_page: Page) -> None:
+    # Each top-level page and its descendants form a group; groups line up left to right, top-aligned
+    groups = viewer_page.evaluate(
+        """() => {
+            const sm = window.StudyMap;
+            const nodes = sm.state.tree.nodes;
+            return sm.state.tree.rootIds.map(rootId => {
+                const ids = [];
+                (function visit(id) { ids.push(id); nodes[id].childrenIds.forEach(visit); })(rootId);
+                const rects = ids.map(id => sm.layout.getNodeRect(id));
+                return {
+                    left: Math.min(...rects.map(r => r.x)),
+                    right: Math.max(...rects.map(r => r.x + r.width)),
+                    top: Math.min(...rects.map(r => r.y)),
+                    rootX: nodes[rootId].x,
+                };
+            });
+        }"""
+    )
+    assert len(groups) == 2
+    for group in groups:
+        assert abs(group["top"] - 60) < 0.5
+        assert abs(group["rootX"] - group["left"]) < 0.5
+    assert abs(groups[1]["left"] - (groups[0]["right"] + 400)) < 0.5
 
 
 def test_viewer_accordion_resize_anchor_compensation_and_annotation_tracking(viewer_page: Page) -> None:
@@ -302,12 +328,14 @@ def test_viewer_interact_mode_never_picks_a_target(viewer_page: Page) -> None:
     assert page.evaluate(status)[1] is None
 
 
-def test_viewer_pinch_zooms_more_than_wheel(viewer_page: Page) -> None:
+def test_viewer_zoom_is_faster_when_far_and_finer_when_near(viewer_page: Page) -> None:
     page = viewer_page
+    set_scale = "(s) => window.StudyMap.canvas.zoomAt(s / window.StudyMap.state.viewport.scale, 640, 400)"
+    read_scale = "() => window.StudyMap.state.viewport.scale"
 
-    def zoom_ratio(delta: int, pinch: bool) -> float:
-        page.evaluate("() => window.StudyMap.canvas.fitAll()")
-        before = page.evaluate("() => window.StudyMap.state.viewport.scale")
+    def zoom_ratio(scale: float, delta: int, pinch: bool = False) -> float:
+        page.evaluate(set_scale, scale)
+        before = page.evaluate(read_scale)
         page.mouse.move(640, 400)
         if pinch:
             page.keyboard.down("Control")
@@ -316,17 +344,31 @@ def test_viewer_pinch_zooms_more_than_wheel(viewer_page: Page) -> None:
         if pinch:
             page.keyboard.up("Control")
         page.wait_for_timeout(150)
-        return page.evaluate("() => window.StudyMap.state.viewport.scale") / before
+        return page.evaluate(read_scale) / before
 
-    assert abs(zoom_ratio(-10, pinch=False) - 1.162) < 0.02
-    assert abs(zoom_ratio(-10, pinch=True) - 1.492) < 0.02
-    assert abs(zoom_ratio(10, pinch=True) - 0.670) < 0.02
+    # At 100% a pinch zooms more than the wheel
+    assert abs(zoom_ratio(1.0, -10) - 1.158) < 0.005
+    assert abs(zoom_ratio(1.0, -10, pinch=True) - 1.459) < 0.005
+    assert abs(zoom_ratio(1.0, 10, pinch=True) - 0.653) < 0.005
+
+    # The same gesture zooms more when zoomed out and less when zoomed in
+    assert abs(zoom_ratio(0.1, -10) - 1.332) < 0.005
+    assert abs(zoom_ratio(2.5, -10) - 1.119) < 0.005
+
+    # Zooming back by the same amount returns to the same scale
+    page.evaluate(set_scale, 0.3)
+    for delta in [-10] * 10 + [10] * 10:
+        page.mouse.wheel(0, delta)
+    page.wait_for_timeout(150)
+    assert abs(page.evaluate(read_scale) - 0.3) < 1e-6
 
 
 def test_viewer_pinch_inside_textbook_zooms_the_map(viewer_page: Page) -> None:
     page = viewer_page
     ensure_close_lod_on_node(page, "node-01")
     page.evaluate("() => window.StudyMap.canvas.setMode('interact', 'node-01')")
+    # The zoom speed depends on the scale, so the pinch starts at 100%
+    page.evaluate("() => window.StudyMap.canvas.zoomAt(1 / window.StudyMap.state.viewport.scale)")
     frame = page.frame(name="node-01")
     assert frame is not None
     # Runs after the page's own handlers; an unprevented pinch would zoom the whole browser
@@ -355,8 +397,8 @@ def test_viewer_pinch_inside_textbook_zooms_the_map(viewer_page: Page) -> None:
 
     anchor = world_under_cursor()
     page.keyboard.down("Control")
-    assert abs(wheel(-10, 10) - 1.492) < 0.02
-    assert abs(wheel(10, 20) - 0.449) < 0.02
+    assert abs(wheel(-10, 10) - 1.459) < 0.02
+    assert abs(wheel(10, 20) - 0.448) < 0.02
     after = world_under_cursor()
     assert abs(after[0] - anchor[0]) < 3 and abs(after[1] - anchor[1]) < 3
     pinches = frame.evaluate("() => window.pinches")
@@ -460,7 +502,7 @@ def test_viewer_pages_have_no_scrollbars_at_display_scale(
 def test_viewer_resized_page_centers_its_image_when_zoomed_out(viewer_page: Page) -> None:
     page = viewer_page
     node_id = "node-01-01-01"
-    enter_interact_mode(page, node_id).locator(".accordion-btn").nth(1).click()
+    enter_interact_mode(page, node_id).locator("summary").nth(1).click()
     page.wait_for_timeout(300)
     page.evaluate("() => window.StudyMap.canvas.zoomAt(0.4 / window.StudyMap.state.viewport.scale)")
     image = page.locator(f'.node-card[data-node-id="{node_id}"] img.node-thumb')

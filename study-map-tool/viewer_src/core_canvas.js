@@ -105,6 +105,9 @@
   const WHEEL_ZOOM_RATE = 0.0015;
   const PINCH_ZOOM_RATE = 0.004;
   const PINCH_MAX_DELTA = 50;
+  // Wheel and pinch zoom faster when zoomed out and more finely when zoomed in:
+  // the speed at 100% times (1 / scale) ^ ZOOM_SPEED_CURVE, about 2x at 10% and 0.7x at 300%
+  const ZOOM_SPEED_CURVE = 0.3;
 
   const MULTI_CLICK_MS = 500;
   const MULTI_CLICK_DISTANCE = 10;
@@ -267,9 +270,19 @@
     renderMinimap();
   }
 
+  // A positive amount zooms out. Each step moves scale ^ ZOOM_SPEED_CURVE evenly, which gives the
+  // speeds above and brings the same amount back to the same scale
+  function zoomByAmount(amount, clientX, clientY) {
+    if (!Number.isFinite(amount)) return;
+    const scale = state.viewport.scale;
+    const curved = Math.pow(scale, ZOOM_SPEED_CURVE) - ZOOM_SPEED_CURVE * amount;
+    const nextScale = curved > 0 ? Math.pow(curved, 1 / ZOOM_SPEED_CURVE) : state.viewport.minScale;
+    zoomAt(nextScale / scale, clientX, clientY);
+  }
+
   function pinchAt(deltaY, clientX, clientY) {
     const delta = clamp(deltaY, -PINCH_MAX_DELTA, PINCH_MAX_DELTA);
-    zoomAt(Math.exp(-delta * PINCH_ZOOM_RATE), clientX, clientY);
+    zoomByAmount(delta * PINCH_ZOOM_RATE, clientX, clientY);
   }
 
   // A pinch inside a textbook iframe is forwarded with coordinates local to that iframe
@@ -1029,7 +1042,7 @@
           if (e.ctrlKey) {
             pinchAt(e.deltaY, e.clientX, e.clientY);
           } else {
-            zoomAt(Math.exp(-e.deltaY * WHEEL_ZOOM_RATE), e.clientX, e.clientY);
+            zoomByAmount(e.deltaY * WHEEL_ZOOM_RATE, e.clientX, e.clientY);
           }
         },
         { passive: false }

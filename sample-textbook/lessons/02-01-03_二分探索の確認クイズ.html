@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>確認クイズ：二分探索（3問）</title>
+  <link rel="stylesheet" href="./assets/common.css">
+</head>
+<body>
+  <main class="lesson-container">
+    <header class="lesson-header">
+      <span class="lesson-kicker kind-quiz">確認クイズ</span>
+      <h1>確認クイズ：二分探索（3問）</h1>
+      <p class="lesson-summary">3 問とも解ければ、二分探索を使える条件と、比べる回数の増え方を説明できる。</p>
+    </header>
+
+    <section class="quiz" id="quiz-1" data-answer="b">
+      <p class="quiz-question">Q1. 二分探索を使うために、データに必要な条件はどれか。</p>
+      <div class="quiz-options">
+        <label class="quiz-option"><input type="radio" name="quiz-1" id="quiz-1-a" value="a"> データの数が 2 の累乗（2、4、8、16 …）である</label>
+        <label class="quiz-option"><input type="radio" name="quiz-1" id="quiz-1-b" value="b"> データが小さい順（または大きい順）に並んでいる</label>
+        <label class="quiz-option"><input type="radio" name="quiz-1" id="quiz-1-c" value="c"> 同じ値のデータが 2 つ以上ない</label>
+      </div>
+      <details class="accordion quiz-hint" id="quiz-1-hint">
+        <summary>ヒント</summary>
+        <div class="accordion-panel"><p>真ん中より左の値が、すべて真ん中より小さいと言えるのは、どんな時か。</p></div>
+      </details>
+      <button type="button" class="btn">答えを確認</button>
+      <p class="quiz-feedback" data-explanation="正解は B です。真ん中と比べて片側を丸ごと捨てられるのは、データが並んでいて、真ん中より左は小さく、右は大きいと分かるから。データの数や、同じ値があるかどうかは関係ない。"></p>
+    </section>
+
+    <section class="quiz" id="quiz-2" data-answer="a">
+      <p class="quiz-question">Q2. 1,000 個の並べ替え済みのデータを二分探索で探す。比べる回数は、最悪でおよそ何回か。</p>
+      <div class="quiz-options">
+        <label class="quiz-option"><input type="radio" name="quiz-2" id="quiz-2-a" value="a"> 約 10 回</label>
+        <label class="quiz-option"><input type="radio" name="quiz-2" id="quiz-2-b" value="b"> 約 100 回</label>
+        <label class="quiz-option"><input type="radio" name="quiz-2" id="quiz-2-c" value="c"> 約 500 回</label>
+      </div>
+      <details class="accordion quiz-hint" id="quiz-2-hint">
+        <summary>ヒント</summary>
+        <div class="accordion-panel"><p>1 回比べるごとに、範囲はほぼ半分になる。1,000 を何回 2 で割ると 1 になるか。</p></div>
+      </details>
+      <button type="button" class="btn">答えを確認</button>
+      <p class="quiz-feedback" data-explanation="正解は A です。2 を 10 回かけると 1,024 になるので、範囲を 10 回ほど半分にすれば 1 個になる。最悪でも 10 回で済む。"></p>
+    </section>
+
+    <section class="quiz" id="quiz-3" data-answer="c">
+      <p class="quiz-question">Q3. データの数が 2 倍になると、二分探索で比べる回数（最悪の場合）はどうなるか。</p>
+      <div class="quiz-options">
+        <label class="quiz-option"><input type="radio" name="quiz-3" id="quiz-3-a" value="a"> 2 倍になる</label>
+        <label class="quiz-option"><input type="radio" name="quiz-3" id="quiz-3-b" value="b"> 4 倍になる</label>
+        <label class="quiz-option"><input type="radio" name="quiz-3" id="quiz-3-c" value="c"> 1 回ほど増える</label>
+      </div>
+      <details class="accordion quiz-hint" id="quiz-3-hint">
+        <summary>ヒント</summary>
+        <div class="accordion-panel"><p>2 倍に増えた範囲を、1 回半分にするとどうなるか。</p></div>
+      </details>
+      <button type="button" class="btn">答えを確認</button>
+      <p class="quiz-feedback" data-explanation="正解は C です。最初の 1 回で範囲が半分になり、元の大きさに戻るので、増えるのは約 1 回。データが増えても手間がほとんど増えないのが、O(log n) の特徴。"></p>
+    </section>
+
+    <p>3 問とも解けたら済にしよう。分からなかった問題は、<a href="./02-01-01_二分探索のしくみ.html" target="_blank" rel="noopener">真ん中と比べるたびに、探す範囲が半分になる</a>を読み直そう。</p>
+    <button type="button" class="btn" id="quiz-reset">やり直す</button>
+  </main>
+
+  <script>
+    (function () {
+      const quizzes = Array.from(document.querySelectorAll(".quiz"));
+
+      function showResult(quiz) {
+        const selected = quiz.querySelector("input:checked");
+        const feedback = quiz.querySelector(".quiz-feedback");
+        const isCorrect = Boolean(selected) && selected.value === quiz.dataset.answer;
+        const result = isCorrect ? "正解！ " : "不正解。 ";
+        feedback.textContent = selected ? result + feedback.dataset.explanation : "選択肢を選んでください。";
+        feedback.classList.add("is-visible");
+      }
+
+      // 選択・ヒント・答え合わせを、最初の状態に戻す
+      function resetAll() {
+        quizzes.forEach((quiz) => {
+          quiz.querySelectorAll("input").forEach((input) => { input.checked = false; });
+          quiz.querySelectorAll("details").forEach((detail) => { detail.open = false; });
+          const feedback = quiz.querySelector(".quiz-feedback");
+          feedback.textContent = "";
+          feedback.classList.remove("is-visible");
+        });
+      }
+
+      quizzes.forEach((quiz) => {
+        quiz.querySelector(".btn").addEventListener("click", () => showResult(quiz));
+      });
+      document.getElementById("quiz-reset").addEventListener("click", resetAll);
+
+      // 答え合わせ済みの問題を保存・復元する
+      document.addEventListener("study-map:save-state", (event) => {
+        event.detail.checked = quizzes
+          .filter((quiz) => quiz.querySelector(".quiz-feedback").classList.contains("is-visible"))
+          .map((quiz) => quiz.id);
+      });
+      document.addEventListener("study-map:restore-state", (event) => {
+        const checked = event.detail.checked || [];
+        quizzes.filter((quiz) => checked.includes(quiz.id)).forEach(showResult);
+      });
+    })();
+  </script>
+<script src="./assets/resize_notifier.js"></script>
+</body>
+</html>

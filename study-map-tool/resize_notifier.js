@@ -568,11 +568,26 @@
     window.CSS.highlights.set(name, highlight);
   }
 
-  // Text in a closed section has no box, so the nearest shown ancestor stands in for it
+  // The outermost closed <details> that hides a node, if any; its own summary stays shown
+  function closedDetailsAround(node) {
+    var found = null;
+    var child = node;
+    for (var el = node.parentElement; el && el !== document.body; el = el.parentElement) {
+      if (el.tagName === "DETAILS" && !el.open && child !== el.querySelector(":scope > summary")) {
+        found = el;
+      }
+      child = el;
+    }
+    return found;
+  }
+
+  // Text in a closed section is not shown, so the nearest shown ancestor stands in for it.
+  // A browser may still give the text of a closed <details> a box, so that case is found by name
   function locateRange(range) {
     var rect = range.getBoundingClientRect();
-    var hidden = rect.width === 0 && rect.height === 0;
-    for (var el = range.startContainer.parentElement; hidden && el && el !== document.body; el = el.parentElement) {
+    var closedDetails = closedDetailsAround(range.startContainer);
+    var hidden = closedDetails !== null || (rect.width === 0 && rect.height === 0);
+    for (var el = closedDetails || range.startContainer.parentElement; hidden && el && el !== document.body; el = el.parentElement) {
       var box = el.getBoundingClientRect();
       if (box.width > 0 && box.height > 0) {
         rect = box;

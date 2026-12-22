@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>確認クイズ：O記法を読み取る（2問）</title>
+  <link rel="stylesheet" href="./assets/common.css">
+</head>
+<body>
+  <main class="lesson-container">
+    <header class="lesson-header">
+      <span class="lesson-kicker kind-quiz">確認クイズ</span>
+      <h1>確認クイズ：O記法を読み取る（2問）</h1>
+      <p class="lesson-summary">2 問とも解ければ、O記法の式から手間の増え方を読み取れている。</p>
+    </header>
+
+    <section class="quiz" id="quiz-1" data-answer="a">
+      <p class="quiz-question">Q1. 計算量が O(n) の処理で、データの数が 3 倍になった。手間はおよそ何倍になるか。</p>
+      <div class="quiz-options">
+        <label class="quiz-option"><input type="radio" name="quiz-1" id="quiz-1-a" value="a"> 3 倍</label>
+        <label class="quiz-option"><input type="radio" name="quiz-1" id="quiz-1-b" value="b"> 6 倍</label>
+        <label class="quiz-option"><input type="radio" name="quiz-1" id="quiz-1-c" value="c"> 9 倍</label>
+      </div>
+      <details class="accordion quiz-hint" id="quiz-1-hint">
+        <summary>ヒント</summary>
+        <div class="accordion-panel"><p>O(n) は、手間がデータの数 n に比例することを表す。</p></div>
+      </details>
+      <button type="button" class="btn">答えを確認</button>
+      <p class="quiz-feedback" data-explanation="正解は A です。O(n) は手間がデータの数に比例するので、データが 3 倍なら手間も約 3 倍になる。9 倍になるのは O(n²) の場合。"></p>
+    </section>
+
+    <section class="quiz" id="quiz-2" data-answer="b">
+      <p class="quiz-question">Q2. 3n² + 100n + 5 回の処理の計算量は、O記法でどう書くか。</p>
+      <div class="quiz-options">
+        <label class="quiz-option"><input type="radio" name="quiz-2" id="quiz-2-a" value="a"> O(n)</label>
+        <label class="quiz-option"><input type="radio" name="quiz-2" id="quiz-2-b" value="b"> O(n²)</label>
+        <label class="quiz-option"><input type="radio" name="quiz-2" id="quiz-2-c" value="c"> O(3n² + 100n + 5)</label>
+      </div>
+      <details class="accordion quiz-hint" id="quiz-2-hint">
+        <summary>ヒント</summary>
+        <div class="accordion-panel"><p>n がとても大きい時に、一番速く増える項はどれか。係数はどう扱うか。</p></div>
+      </details>
+      <button type="button" class="btn">答えを確認</button>
+      <p class="quiz-feedback" data-explanation="正解は B です。一番速く増える項 3n² だけを残し、係数の 3 も省くので O(n²) になる。C のように式をそのまま書かないのが O記法の決まり。"></p>
+    </section>
+
+    <p>2 問とも解けたら済にしよう。分からなかった問題は、<a href="./01-01-01_O記法の読み方.html" target="_blank" rel="noopener">O記法は、データが増えた時の手間の増え方を表す</a>を読み直そう。</p>
+    <button type="button" class="btn" id="quiz-reset">やり直す</button>
+  </main>
+
+  <script>
+    (function () {
+      const quizzes = Array.from(document.querySelectorAll(".quiz"));
+
+      function showResult(quiz) {
+        const selected = quiz.querySelector("input:checked");
+        const feedback = quiz.querySelector(".quiz-feedback");
+        const isCorrect = Boolean(selected) && selected.value === quiz.dataset.answer;
+        const result = isCorrect ? "正解！ " : "不正解。 ";
+        feedback.textContent = selected ? result + feedback.dataset.explanation : "選択肢を選んでください。";
+        feedback.classList.add("is-visible");
+      }
+
+      // 選択・ヒント・答え合わせを、最初の状態に戻す
+      function resetAll() {
+        quizzes.forEach((quiz) => {
+          quiz.querySelectorAll("input").forEach((input) => { input.checked = false; });
+          quiz.querySelectorAll("details").forEach((detail) => { detail.open = false; });
+          const feedback = quiz.querySelector(".quiz-feedback");
+          feedback.textContent = "";
+          feedback.classList.remove("is-visible");
+        });
+      }
+
+      quizzes.forEach((quiz) => {
+        quiz.querySelector(".btn").addEventListener("click", () => showResult(quiz));
+      });
+      document.getElementById("quiz-reset").addEventListener("click", resetAll);
+
+      // 答え合わせ済みの問題を保存・復元する
+      document.addEventListener("study-map:save-state", (event) => {
+        event.detail.checked = quizzes
+          .filter((quiz) => quiz.querySelector(".quiz-feedback").classList.contains("is-visible"))
+          .map((quiz) => quiz.id);
+      });
+      document.addEventListener("study-map:restore-state", (event) => {
+        const checked = event.detail.checked || [];
+        quizzes.filter((quiz) => checked.includes(quiz.id)).forEach(showResult);
+      });
+    })();
+  </script>
+<script src="./assets/resize_notifier.js"></script>
+</body>
+</html>

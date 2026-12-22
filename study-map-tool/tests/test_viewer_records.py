@@ -24,9 +24,9 @@ _MINIMAP_DONE_PIXELS = """() => { const c = document.getElementById('minimap-can
     return n; }"""
 
 
-def _open_book(context: BrowserContext, book: Path) -> Page:
+def _open_study_copy(context: BrowserContext, book: Path) -> Page:
     page = context.new_page()
-    page.goto((book / "index.html").resolve().as_uri())
+    page.goto((book / "study.html").resolve().as_uri())
     page.wait_for_function("() => Boolean(window.StudyMap && window.StudyMap.state && window.StudyMap.records)")
     page.wait_for_timeout(300)
     return page
@@ -48,46 +48,46 @@ def test_viewer_study_records_and_settings_are_saved_and_restored(
     assert page.evaluate("() => window.StudyMap.state.toolOptions.penColor") == "#123456"
 
     # Quiz results come from the page once the user answers
-    quiz = enter_interact_mode(page, "node-02-01-01")
-    quiz.locator("[name=q1][value=b]").check()
-    quiz.locator(".check-btn").nth(0).click()
-    quiz.locator("[name=q2][value=c]").check()
-    quiz.locator(".check-btn").nth(1).click()
-    page.wait_for_function("() => (window.StudyMap.state.records.quizResults['node-02-01-01'] || {}).answered === 2")
-    assert page.evaluate(_RECORDS)["quizResults"] == {"node-02-01-01": {"total": 3, "answered": 2, "correct": 1}}
+    quiz = enter_interact_mode(page, "node-02-01-03")
+    quiz.locator("[name=quiz-1][value=b]").check()
+    quiz.locator(".quiz .btn").nth(0).click()
+    quiz.locator("[name=quiz-2][value=c]").check()
+    quiz.locator(".quiz .btn").nth(1).click()
+    page.wait_for_function("() => (window.StudyMap.state.records.quizResults['node-02-01-03'] || {}).answered === 2")
+    assert page.evaluate(_RECORDS)["quizResults"] == {"node-02-01-03": {"total": 3, "answered": 2, "correct": 1}}
     assert page.locator(".page-nav-read").inner_text().strip() == "済"
     # The page shows its own title, so the bar and the header show only the number
     nav_text = page.locator("#page-nav").inner_text()
-    assert "02-01-01" in nav_text and "Quiz" not in nav_text
-    header = page.locator('.node-card[data-node-id="node-02-01-01"] .node-card-header')
-    assert header.inner_text().strip() == "02-01-01" and "Quiz" in header.get_attribute("title")
+    assert "02-01-03" in nav_text and "確認クイズ" not in nav_text
+    header = page.locator('.node-card[data-node-id="node-02-01-03"] .node-card-header')
+    assert header.inner_text().strip() == "02-01-03" and "確認クイズ" in header.get_attribute("title")
     page.locator("#page-nav-read").check()
-    assert page.evaluate(_RECORDS)["readPages"] == ["node-01", "node-02-01-01"]
-    page.wait_for_function("() => (window.StudyMap.state.records.studyTime['node-02-01-01'] || 0) >= 1.5")
+    assert page.evaluate(_RECORDS)["readPages"] == ["node-01", "node-02-01-03"]
+    page.wait_for_function("() => (window.StudyMap.state.records.studyTime['node-02-01-03'] || 0) >= 1.5")
 
     page.locator("#btn-toggle-records").click()
-    assert "2 / 5" in page.locator("#record-summary").inner_text()
-    assert "正解 1 / 解答 2（全 3 問）" in page.locator("#record-summary").inner_text()
+    assert "2 / 14" in page.locator("#record-summary").inner_text()
+    assert "正解 1 / 解答 2（全 5 問）" in page.locator("#record-summary").inner_text()
     page.locator("#btn-add-bookmark").click()
     page.locator(".bookmark-name").fill("復習するところ")
     page.locator(".bookmark-name").press("Enter")
     mark = page.evaluate(_RECORDS)["bookmarks"][0]
-    assert mark["name"] == "復習するところ" and mark["nodeId"] == "node-02-01-01"
+    assert mark["name"] == "復習するところ" and mark["nodeId"] == "node-02-01-03"
     rows = page.locator(".record-page-row")
-    assert rows.count() == 5 and rows.nth(4).locator(".record-read-toggle").is_checked()
+    assert rows.count() == 14 and rows.nth(11).locator(".record-read-toggle").is_checked()
 
     page.evaluate(STUB_PICKER, "ok")
     page.keyboard.press("Control+s")
     page.wait_for_function("() => window.__saved.html !== null")
     saved = extract_script_json(page.evaluate("() => window.__saved.html"), "annotation-data")
-    assert saved["records"]["readPages"] == ["node-01", "node-02-01-01"]
-    assert saved["records"]["studyTime"]["node-02-01-01"] >= 1
-    assert saved["settings"]["interactNodeId"] == "node-02-01-01"
+    assert saved["records"]["readPages"] == ["node-01", "node-02-01-03"]
+    assert saved["records"]["studyTime"]["node-02-01-03"] >= 1
+    assert saved["settings"]["interactNodeId"] == "node-02-01-03"
     assert saved["settings"]["toolOptions"]["penColor"] == "#123456"
 
     saved_book = copy_built_textbook(built_sample_book, tmp_path / "saved")
-    (saved_book / "index.html").write_text(page.evaluate("() => window.__saved.html"), encoding="utf-8", newline="\n")
-    reopened = _open_book(viewer_context, saved_book)
+    (saved_book / "study.html").write_text(page.evaluate("() => window.__saved.html"), encoding="utf-8", newline="\n")
+    reopened = _open_study_copy(viewer_context, saved_book)
     records = reopened.evaluate(_RECORDS)
     assert records["readPages"] == saved["records"]["readPages"]
     assert records["quizResults"] == saved["records"]["quizResults"]
@@ -95,13 +95,13 @@ def test_viewer_study_records_and_settings_are_saved_and_restored(
     state = reopened.evaluate(
         "() => [window.StudyMap.state.mode, window.StudyMap.state.activeInteractNodeId, window.StudyMap.state.ui.dirty]"
     )
-    assert state == ["interact", "node-02-01-01", False]
+    assert state == ["interact", "node-02-01-03", False]
     assert reopened.evaluate("() => window.StudyMap.state.toolOptions.penColor") == "#123456"
     assert reopened.locator("#page-nav-read").is_checked()
-    assert reopened.locator('.node-card[data-node-id="node-02-01-01"]').get_attribute("class").count("is-read") == 1
+    assert reopened.locator('.node-card[data-node-id="node-02-01-03"]').get_attribute("class").count("is-read") == 1
 
     # A bookmark brings back the place where it was added
-    rect = reopened.evaluate("() => window.StudyMap.layout.getNodeRect('node-02-01-01')")
+    rect = reopened.evaluate("() => window.StudyMap.layout.getNodeRect('node-02-01-03')")
     expected = {"x": rect["x"] + mark["dx"], "y": rect["y"] + mark["dy"]}
     reopened.evaluate("() => window.StudyMap.canvas.focusNode('node-01')")
     reopened.locator("#btn-toggle-records").click()
@@ -155,7 +155,7 @@ def test_viewer_reset_returns_everything_to_plain(viewer_page: Page) -> None:
     assert page.locator("#opt-sticky-color").input_value() == "#fef08a"
     assert page.locator(".node-read-toggle:checked").count() == 0
     assert page.evaluate(_MINIMAP_DONE_PIXELS) == 0
-    assert "0 / 5" in page.locator("#record-summary").inner_text()
+    assert "0 / 14" in page.locator("#record-summary").inner_text()
     # The reset reaches the browser autosave, so a reload does not bring the notes back silently
     page.wait_for_function("""() => {
         const raw = localStorage.getItem(window.StudyMap.persistence.getAutosaveKey());

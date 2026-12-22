@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>探す回数と準備の手間で、探し方を選ぶ</title>
+  <link rel="stylesheet" href="./assets/common.css">
+</head>
+<body>
+  <main class="lesson-container">
+    <header class="lesson-header">
+      <span class="lesson-kicker kind-summary">まとめ</span>
+      <h1>探す回数と準備の手間で、探し方を選ぶ</h1>
+      <p class="lesson-summary">1 回だけ探すなら線形探索、並べ替え済みなら二分探索、同じキーで何度も探すならハッシュ表が向く。</p>
+      <div class="key-figure">
+        <table>
+          <thead>
+            <tr><th>探し方</th><th>前もってする準備</th><th>1 回探す手間</th><th>苦手なこと</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>線形探索</td><td>なし</td><td>O(n)</td><td>データが多いと遅い</td></tr>
+            <tr><td>二分探索</td><td>並べ替えておく</td><td>O(log n)</td><td>並べ替えていないと使えない</td></tr>
+            <tr><td>ハッシュ表</td><td>ハッシュ表に入れておく</td><td>平均 O(1)</td><td>順番どおりに取り出すこと、範囲で探すこと</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </header>
+
+    <p>表の探し方は、前もってどれだけ準備するかで分かれる。準備をしない線形探索、並べ替えておく二分探索、置き場所を計算で決めておくハッシュ表の順に、準備の手間は増え、1 回探す手間は減る。</p>
+
+    <ul>
+      <li>データが少ないか、1 回しか探さない：線形探索で十分である（<a href="./01-01-01_O記法の読み方.html" target="_blank" rel="noopener">O記法は、データが増えた時の手間の増え方を表す</a>）。</li>
+      <li>何度も探し、順番どおりに取り出したり、範囲で探したりもする：並べ替えて二分探索を使う（<a href="./02-01-01_二分探索のしくみ.html" target="_blank" rel="noopener">真ん中と比べるたびに、探す範囲が半分になる</a>）。</li>
+      <li>決まったキーで何度も探す：ハッシュ表を使う（<a href="./02-02_ハッシュ表.html" target="_blank" rel="noopener">ハッシュ表は、計算した場所を直接見に行く</a>）。</li>
+    </ul>
+
+    <p>どの探し方も、データが少ないうちは差が小さい。データが増えるほど、計算量の差がそのまま待ち時間の差になる。</p>
+  </main>
+<script src="./assets/resize_notifier.js"></script>
+</body>
+</html>
