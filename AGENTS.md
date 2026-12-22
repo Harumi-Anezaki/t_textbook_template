@@ -81,7 +81,7 @@
 
 ### 詳細ドキュメント参照・同期ルール
 - **編集前**: 本ファイル、`docs/SPEC.md`、`docs/DECISIONS.md` を確認し、既存仕様と Non-Goals を把握する。
-- **教材の規則を変えた時**: `docs/TEXTBOOK_GUIDE.md` を更新する。グローバルスキル `textbook`（作業ごとの手順書 `workflows/` と、共通の手順・規則 `common/` を含む）もこのファイルと `build.py`・`check_textbook.py` の引数に依存するため、ファイル名や引数を変える場合はスキル側も直す。
+- **教材の規則を変えた時**: `docs/TEXTBOOK_GUIDE.md` を更新する。グローバルスキル `textbook`（作業ごとの手順書 `workflows/` と、共通の手順・規則 `common/` を含む）もこのファイルと `build.py`・`check_textbook.py` の引数に依存するため、ファイル名や引数を変える場合はスキル側も直す。教材フォルダの構成（`backups/` などの名前や、Git に入れないもの）を変える場合は、グローバルスキル `project_guardrails` の教材のひな形（`.gitignore`・`AGENTS.md`）も直す。
 - **変更後**: `docs/VERIFY.md` の手順に沿ってビルド・`pytest`・動作確認・秘密情報検査を実施する。
 - **完了前（同期義務）**: 機能・UI・操作方法・設定項目などのユーザー可視仕様を変更した場合は、`docs/SPEC.md` および `README.md` / `README.ja.md` / `README.zh-CN.md` の3言語を必ず同期更新する。
 
