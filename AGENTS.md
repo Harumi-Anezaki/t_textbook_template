@@ -37,6 +37,7 @@
 │   ├── page_numbers.py                 # ページ番号の規則・検査と `--renumber`、ページを置く `lessons/`
 │   ├── page_folder.py                  # `lessons/` の確認と、古い構成を移す `--move-pages`
 │   ├── page_text.py                    # 検索用の本文と、クイズの問題数を教材から読み取る
+│   ├── check_textbook.py               # 教材の点検（正解の値・リンク・id・書き方の規則）と、答えを除いたクイズの出力
 │   ├── default_common.css              # 教材用デフォルト共通CSS（オフライン完結）
 │   ├── resize_notifier.js              # 教材iframe側の通知（リサイズ／ショートカット／ピンチ）と操作状態の読み書き
 │   ├── viewer_src/
@@ -52,10 +53,15 @@
 │   │   ├── record_panel.js             # 「記録」パネル・しおりの操作・保存情報のリセット
 │   │   └── persistence.js              # 単一ブート入口・自己複製保存・localStorage自動保存
 │   └── tests/
-│       ├── conftest.py                 # pytest フィクスチャ・分離コピー・Playwright設定
+│       ├── conftest.py                 # pytest フィクスチャ・分離コピー・Playwright設定・ビューアテスト共通の補助関数
 │       ├── test_build.py               # build.py のCLI・ツリー・キャッシュ・引き継ぎテスト
 │       ├── test_notes.py               # 書き込みの引き継ぎ・バックアップ・番号変更のテスト
-│       └── test_viewer.py              # ビューアE2Eテスト（操作モード・追従・保存・LOD等）
+│       ├── test_check.py               # check_textbook.py の点検と問題用紙のテスト
+│       ├── test_viewer_map.py          # ビューアE2E：地図の表示・操作モード・LOD・ページの高さ
+│       ├── test_viewer_annotations.py  # ビューアE2E：書き込みのツール・コネクタ・入力中のショートカット
+│       ├── test_viewer_search.py       # ビューアE2E：検索・番号順のページ移動・クリックでページを開く
+│       ├── test_viewer_save.py         # ビューアE2E：自己複製保存・自動保存・操作状態
+│       └── test_viewer_records.py      # ビューアE2E：学習の記録・設定・リセット
 └── sample-textbook/                    # サンプル教材（3階層6ファイル＋生成物）
     ├── index.html                      # 生成された自己完結型 Study Map ビューア（最終成果物）
     ├── lessons/                        # 教材ページ
@@ -75,7 +81,7 @@
 
 ### 詳細ドキュメント参照・同期ルール
 - **編集前**: 本ファイル、`docs/SPEC.md`、`docs/DECISIONS.md` を確認し、既存仕様と Non-Goals を把握する。
-- **教材の規則を変えた時**: `docs/TEXTBOOK_GUIDE.md` を更新する。グローバルスキル（`textbook_create` / `textbook_update`）もこのファイルと `build.py` の引数に依存するため、ファイル名や引数を変える場合はスキル側も直す。
+- **教材の規則を変えた時**: `docs/TEXTBOOK_GUIDE.md` を更新する。グローバルスキル `textbook`（作業ごとの手順書 `workflows/` と、共通の手順・規則 `common/` を含む）もこのファイルと `build.py`・`check_textbook.py` の引数に依存するため、ファイル名や引数を変える場合はスキル側も直す。
 - **変更後**: `docs/VERIFY.md` の手順に沿ってビルド・`pytest`・動作確認・秘密情報検査を実施する。
 - **完了前（同期義務）**: 機能・UI・操作方法・設定項目などのユーザー可視仕様を変更した場合は、`docs/SPEC.md` および `README.md` / `README.ja.md` / `README.zh-CN.md` の3言語を必ず同期更新する。
 
@@ -92,7 +98,7 @@
 ### 命名規則
 - **ファイル名**
   - **ツール／ビューアモジュール (`study-map-tool/`)**: Python・JavaScript モジュールおよび共通CSSは `snake_case` に統一する（例: `build.py`, `resize_notifier.js`, `default_common.css`, `core_canvas.js`, `layout_engine.js`, `annotation_engine.js`, `persistence.js`）。
-  - **教材HTMLファイル（例: `sample-textbook/lessons/` 配下）**: `^(\d{2}(?:-\d{2})*)_(.+)\.html$`（2桁ゼロ埋め階層番号＋`_`＋スラッグ名）に従う（例: `01_overview.html`, `01-01-01_interactive_accordion.html`）。子ページを作るときは、すべての上位階層のページも必ず作る（例: `02-01_*.html` には `02_*.html` が必要）。完成した教材のビルドに `--allow-missing-parents` を使わない。
+  - **教材HTMLファイル（例: `sample-textbook/lessons/` 配下）**: `^(\d{2}(?:-\d{2})*)_(.+)\.html$`（2桁ゼロ埋め階層番号＋`_`＋名前）に従う。名前は日本語でページの題名を短くしたものにし、使えない文字は `docs/TEXTBOOK_GUIDE.md` に従う（例: `01_はじめに.html`, `01-01-01_確認クイズ.html`。既存のサンプル教材は英語名のまま）。子ページを作るときは、すべての上位階層のページも必ず作る（例: `02-01_*.html` には `02_*.html` が必要）。完成した教材のビルドに `--allow-missing-parents` を使わない。
   - **新規追加コンテンツ・一般アセット**: 新規教材テンプレートや追加UIアセットを新設する場合は、既存ディレクトリ規約（`snake_case` または一般Webアセットでの `kebab-case`）をディレクトリ単位で統一し、大文字小文字や区切り文字を混在させない。
 - **関数・変数・クラス・定数**
   - **JavaScript**: 関数・変数は `camelCase`、定数は `UPPER_SNAKE_CASE`、公開名前空間は `window.StudyMap` とする。ES Module（`import`/`export`）は `file://` 互換性維持のため使用せず、IIFE 形式で記述する。

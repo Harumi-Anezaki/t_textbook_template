@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 
@@ -187,3 +188,25 @@ def test_study_records_survive_rebuild_and_renumbering(tmp_path: Path) -> None:
         "bookmarks": [{**records["bookmarks"][0], "nodeId": "node-03"}],
     }
     assert notes["settings"]["interactNodeId"] == "node-03-01"
+
+
+def test_japanese_page_names_are_renumbered_with_their_links(tmp_path: Path) -> None:
+    names = ["01_はじめに.html", "02_原価計算.html", "02-01_公式法変動予算（予算差異・操業度差異）.html", "02-01-01_森鷗外と①の確認.html"]
+    book = _write_book(tmp_path / "book", names)
+    first = pages_of(book) / names[0]
+    encoded_link = f'<a href="./{quote(names[2])}">encoded</a>'
+    first.write_text(first.read_text(encoding="utf-8").replace("</body>", encoded_link + "</body>"), encoding="utf-8")
+    assert run_build_cli(book).returncode == 0
+    tree = extract_script_json((book / "index.html").read_text(encoding="utf-8"), "tree-data")
+    assert tree["nodes"]["node-02-01"]["file"] == "./lessons/" + names[2]
+    _save_notes(book, [_sticky("node-02-01", "メモ")], {})
+
+    assert run_build_cli(book, "--renumber", "02=03").returncode == 0
+    renamed = ["01_はじめに.html", "03_原価計算.html", "03-01_公式法変動予算（予算差異・操業度差異）.html", "03-01-01_森鷗外と①の確認.html"]
+    assert sorted(path.name for path in pages_of(book).glob("*.html")) == sorted(renamed)
+    links = first.read_text(encoding="utf-8")
+    # Links written as they are and links written percent-encoded both follow the new number
+    assert f'href="./{renamed[2]}#top"' in links and f'href="./{quote(renamed[2])}"' in links
+    assert 'href="./02-' not in links
+    assert _read_notes(book)["items"][0]["anchorNodeId"] == "node-03-01"
+    assert f"{renamed[2]}\n  - sticky" in run_build_cli(book, "--show-notes").stdout

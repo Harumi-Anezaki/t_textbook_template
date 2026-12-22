@@ -1,0 +1,296 @@
+from __future__ import annotations
+
+import pytest
+from playwright.sync_api import Page
+
+from conftest import ensure_close_lod_on_node, wait_view_still
+
+
+def test_viewer_search_minimap_and_lod_switching(viewer_page: Page) -> None:
+    page = viewer_page
+
+    # Search: Ctrl+F opens and focuses; pressing Ctrl+F again keeps it open (never toggles closed)
+    page.keyboard.press("Control+f")
+    assert page.locator("#search-bar").is_visible()
+    assert page.evaluate("() => document.activeElement === document.getElementById('search-input')") is True
+
+    page.keyboard.press("Control+f")
+    assert page.locator("#search-bar").is_visible()
+    assert page.evaluate("() => document.activeElement === document.getElementById('search-input')") is True
+
+    page.locator("#search-input").fill("Accordion")
+    page.wait_for_timeout(100)
+    assert page.evaluate("() => window.StudyMap.state.search.results.length") >= 1
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(100)
+    page.keyboard.press("Escape")
+
+    # Minimap click/drag moves viewport pan
+    pan_before = page.evaluate("() => ({ panX: window.StudyMap.state.viewport.panX, panY: window.StudyMap.state.viewport.panY })")
+    mm_box = page.locator("#minimap-canvas").bounding_box()
+    assert mm_box is not None
+    page.mouse.click(mm_box["x"] + mm_box["width"] * 0.8, mm_box["y"] + mm_box["height"] * 0.8)
+    page.wait_for_timeout(80)
+    pan_after = page.evaluate("() => ({ panX: window.StudyMap.state.viewport.panX, panY: window.StudyMap.state.viewport.panY })")
+    assert pan_after != pan_before
+
+    # LOD switching: scale < 0.45 -> .node-thumb <img>, zero <iframe>
+    page.evaluate(
+        """() => {
+            const sm = window.StudyMap;
+            sm.canvas.fitAll();
+            while (sm.state.viewport.scale >= 0.45) {
+                sm.canvas.zoomAt(0.7, 640, 400);
+            }
+        }"""
+    )
+    page.wait_for_timeout(120)
+    assert page.evaluate("() => window.StudyMap.state.viewport.scale < 0.45") is True
+    assert page.locator(".node-card img.node-thumb").count() >= 1
+    assert page.locator(".node-card iframe.node-frame").count() == 0
+
+    # LOD switching: scale >= 0.45 -> mounts <iframe> on visible node
+    ensure_close_lod_on_node(page, "node-01", min_scale=0.6)
+    assert page.locator('.node-card[data-node-id="node-01"] iframe.node-frame').count() == 1
+    assert page.locator('.node-card[data-node-id="node-01"] img.node-thumb').count() == 0
+
+
+_VIEW = "() => { const v = window.StudyMap.state.viewport; return [v.scale, v.panX, v.panY]; }"
+
+
+# The world point shown at the center, which does not depend on the scale
+_CENTER_Y = "() => { const v = window.StudyMap.state.viewport; return ((window.innerHeight + 40) / 2 - v.panY) / v.scale; }"
+
+
+def test_viewer_search_moves_between_matches_with_animation(viewer_page: Page) -> None:
+    page = viewer_page
+    page.keyboard.press("Control+f")
+    page.locator("#search-input").fill("二分")
+    hits = page.evaluate("() => window.StudyMap.state.search.results.map(r => [r.kind, r.nodeId, r.index])")
+    first = hits.index(["page-text", "node-02-01", 0])
+    assert hits[first + 1] == ["page-text", "node-02-01", 1]
+    row = '#search-results [data-result-index="{}"]'
+
+    page.locator(row.format(first)).click()
+    page.wait_for_function("() => document.querySelector('iframe[name=\"node-02-01\"]')")
+    wait_view_still(page)
+    frame = page.frame(name="node-02-01")
+    frame.evaluate("() => { window.__sameFrame = true; }")
+
+    # A second match in the same page is reached by one smooth move, without reloading the page
+    start = page.evaluate(_VIEW)
+    page.locator(row.format(first + 1)).click()
+    page.wait_for_timeout(90)
+    middle = page.evaluate(_VIEW)
+    assert page.evaluate("() => window.StudyMap.state.viewport.isAnimating") is True
+    wait_view_still(page)
+    end = page.evaluate(_VIEW)
+    end_center = page.evaluate(_CENTER_Y)
+    assert middle != start and middle != end and abs(end[2] - start[2]) > 20
+    assert frame.evaluate("() => window.__sameFrame") is True
+
+    # Zooming during the move stops it there
+    page.locator(row.format(first)).click()
+    page.wait_for_timeout(40)
+    page.evaluate("() => window.StudyMap.canvas.zoomAt(1.05)")
+    page.wait_for_timeout(60)
+    assert page.evaluate("() => window.StudyMap.state.viewport.isAnimating") is False
+
+    # With reduced motion the view jumps
+    page.emulate_media(reduced_motion="reduce")
+    page.locator(row.format(first + 1)).click()
+    for _ in range(6):
+        assert page.evaluate("() => window.StudyMap.state.viewport.isAnimating") is False
+        page.wait_for_timeout(50)
+    assert abs(page.evaluate(_CENTER_Y) - end_center) < 30
+
+
+def test_viewer_search_finds_page_text_and_highlights_it(viewer_page: Page) -> None:
+    page = viewer_page
+    page.evaluate("() => window.StudyMap.canvas.fitAll()")
+    page.evaluate(
+        """() => window.StudyMap.annotations.createItem({
+            type: 'sticky', anchorNodeId: 'node-01', dx: 10, dy: 10, width: 160, height: 90,
+            data: { text: '不変条件を復習する', color: '#fef08a', fontSize: 14 },
+        })"""
+    )
+    page.keyboard.press("Control+f")
+    assert "検索します" in page.locator("#search-results").text_content()
+
+    # The text of a closed section is found although no page is loaded at this scale
+    page.locator("#search-input").fill("  不変条件 ")
+    assert page.locator("iframe.node-frame").count() == 0
+    results = page.evaluate("() => window.StudyMap.state.search.results.map(r => [r.kind, r.nodeId || r.type])")
+    assert results == [["page-text", "node-01-01-01"], ["annotation", "sticky"]]
+    assert page.locator(".search-group-title").all_text_contents() == ["教材1", "書き込み1"]
+    assert page.locator("#search-results mark").all_text_contents() == ["不変条件", "不変条件"]
+    assert page.locator("#search-count").text_content() == "1 / 2"
+
+    # Choosing it shows the page live, highlights the match and says it is in a closed part
+    page.keyboard.press("Enter")
+    page.wait_for_function("() => document.querySelector('.toast')")
+    wait_view_still(page)
+    frame = page.frame(name="node-01-01-01")
+    assert frame is not None
+    assert "閉じている部分" in page.locator(".toast").first.text_content()
+    assert page.evaluate("() => window.StudyMap.state.viewport.scale") >= 0.45
+    highlights = "() => [...CSS.highlights.keys()].sort().map(k => k + ':' + CSS.highlights.get(k).size)"
+    assert frame.evaluate(highlights) == ["study-map-search:1", "study-map-search-active:1"]
+    assert page.evaluate("() => window.StudyMap.state.pageStates") == {}
+
+    # A shown match is centered left of the search panel
+    frame.evaluate("() => document.querySelector('.accordion-btn').click()")
+    page.locator("#search-input").fill("不変条件")
+    page.keyboard.press("Enter")
+    wait_view_still(page)
+    box = frame.evaluate(
+        """() => { const r = CSS.highlights.get('study-map-search-active').values().next().value.getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }"""
+    )
+    frame_box = page.locator('iframe[name="node-01-01-01"]').bounding_box()
+    panel_left = page.locator("#search-bar").bounding_box()["x"]
+    scale = page.evaluate("() => window.StudyMap.state.viewport.scale")
+    assert abs(frame_box["x"] + box["x"] * scale - panel_left / 2) < 40
+
+    # Closing the search removes the highlights
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(200)
+    assert frame.evaluate(highlights) == []
+
+    page.keyboard.press("Control+f")
+    page.keyboard.press("Enter")
+    assert page.evaluate("() => window.StudyMap.state.selection.ids.length") == 1
+
+
+def test_viewer_page_nav_steps_through_pages_in_number_order(viewer_page: Page) -> None:
+    page = viewer_page
+    nav = page.locator("#page-nav")
+    page.evaluate("() => window.StudyMap.canvas.setMode('interact')")
+    assert nav.is_hidden() and page.locator("#interact-banner").is_visible()
+
+    # node-02 is only a placeholder in this book, so it is skipped
+    order = ["node-01", "node-01-01", "node-01-01-01", "node-02-01", "node-02-01-01"]
+    assert page.evaluate("() => window.StudyMap.pageNav.getPageOrder()") == order
+    page.evaluate("() => window.StudyMap.canvas.setMode('interact', 'node-01')")
+    assert nav.is_visible()
+    assert page.locator("#btn-page-prev").is_disabled()
+    assert page.locator("#page-nav-position").text_content() == "1 / 5"
+    assert page.locator("#btn-page-next").get_attribute("title").startswith("次の教材：01-01 ")
+
+    for index, node_id in enumerate(order[1:], start=2):
+        page.locator("#btn-page-next").click()
+        assert page.evaluate("() => window.StudyMap.state.activeInteractNodeId") == node_id
+        assert page.locator("#page-nav-number").text_content() == node_id.removeprefix("node-")
+        assert page.locator("#page-nav-position").text_content() == f"{index} / 5"
+        wait_view_still(page)
+        # The page is shown live below the bar and can be used right away
+        card = page.locator(f'.node-card[data-node-id="{node_id}"]').bounding_box()
+        assert card["y"] >= nav.bounding_box()["y"] + nav.bounding_box()["height"]
+        assert card["y"] < 800 and card["x"] < 1280 and card["x"] + card["width"] > 0
+        page.wait_for_function(f"() => document.querySelector('iframe[name=\"{node_id}\"]')")
+    assert page.locator("#btn-page-next").is_disabled()
+
+    page.locator("#btn-page-prev").click()
+    assert page.evaluate("() => window.StudyMap.state.activeInteractNodeId") == "node-02-01"
+    page.keyboard.press("Escape")
+    assert page.evaluate("() => window.StudyMap.state.mode") == "nav" and nav.is_hidden()
+
+
+@pytest.mark.parametrize("scale", [0.3, 0.6])
+def test_viewer_repeated_clicks_and_link_open_pages(viewer_page: Page, scale: float) -> None:
+    page = viewer_page
+    page.evaluate(
+        """(scale) => {
+            const c = window.StudyMap.canvas;
+            c.focusNode('node-01-01');
+            c.zoomAt(scale / window.StudyMap.state.viewport.scale);
+        }""",
+        scale,
+    )
+    page.wait_for_timeout(500)
+    status = "() => [window.StudyMap.state.mode, window.StudyMap.state.activeInteractNodeId]"
+    view = "() => JSON.stringify(window.StudyMap.state.viewport)"
+    card = page.locator('.node-card[data-node-id="node-01-01"]')
+
+    def point() -> tuple[float, float]:
+        box = card.bounding_box()
+        assert box is not None
+        return box["x"] + box["width"] * 0.25, box["y"] + box["height"] * 0.3
+
+    def click_times(count: int) -> None:
+        x, y = point()
+        page.mouse.move(x, y)
+        for i in range(count):
+            page.mouse.down(click_count=i + 1)
+            page.mouse.up(click_count=i + 1)
+            page.wait_for_timeout(80)
+
+    def reset() -> None:
+        page.wait_for_timeout(600)
+        page.keyboard.press("Escape")
+        page.evaluate("(v) => { Object.assign(window.StudyMap.state.viewport, JSON.parse(v)); }", view_before)
+        page.evaluate("() => window.StudyMap.canvas.setMode('nav')")
+
+    view_before = page.evaluate(view)
+
+    # Two clicks enter interact mode without opening a tab
+    click_times(2)
+    assert page.evaluate(status) == ["interact", "node-01-01"]
+    page.wait_for_timeout(600)
+    assert len(page.context.pages) == 1
+    reset()
+
+    # Three clicks open the page in a new tab and leave the map as it was
+    with page.context.expect_page() as opened:
+        click_times(3)
+    opened.value.wait_for_load_state()
+    assert opened.value.url.endswith("/lessons/01-01_core_concepts.html")
+    assert page.evaluate(status) == ["nav", None]
+    assert page.evaluate(view) == view_before
+    opened.value.close()
+
+    # In interact mode the first click already selects the page
+    page.wait_for_timeout(600)
+    page.evaluate("() => window.StudyMap.canvas.setMode('interact')")
+    with page.context.expect_page() as opened:
+        click_times(3)
+    opened.value.close()
+    assert page.evaluate(status) == ["interact", "node-01-01"]
+    reset()
+
+    # The link opens the page, but a drag that starts on it only pans
+    link = card.locator("a.node-open-link")
+    link_box, card_box = link.bounding_box(), card.bounding_box()
+    assert link_box is not None and card_box is not None
+    assert link_box["y"] + link_box["height"] <= card_box["y"]
+    assert abs(link_box["x"] + link_box["width"] - card_box["x"] - card_box["width"]) < 4
+    x, y = link_box["x"] + link_box["width"] / 2, link_box["y"] + link_box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 60, y + 30, steps=4)
+    page.mouse.up()
+    page.wait_for_timeout(300)
+    assert len(page.context.pages) == 1
+    assert page.evaluate(view) != view_before
+    with page.context.expect_page() as opened:
+        link.click()
+    assert opened.value.url.endswith("/lessons/01-01_core_concepts.html")
+    opened.value.close()
+    assert page.locator(".node-card.is-virtual a.node-open-link").count() == 0
+
+
+def test_viewer_quick_click_elsewhere_reaches_selected_page(viewer_page: Page) -> None:
+    page = viewer_page
+    ensure_close_lod_on_node(page, "node-01-01-01")
+    page.evaluate("() => window.StudyMap.canvas.setMode('interact')")
+    box = page.locator('.node-card[data-node-id="node-01-01-01"]').bounding_box()
+    assert box is not None
+    button = page.frame_locator('iframe[name="node-01-01-01"]').locator(".accordion-btn").first
+    target = button.bounding_box()
+    assert target is not None
+    page.mouse.click(box["x"] + 20, box["y"] + 20)
+    page.mouse.move(target["x"] + 60, target["y"] + 10, steps=3)
+    page.mouse.down()
+    page.mouse.up()
+    page.wait_for_timeout(100)
+    assert button.get_attribute("aria-expanded") == "true"

@@ -11,6 +11,7 @@ A fully offline toolkit that lays out local hierarchical HTML textbooks on a lef
 - **Three interaction modes**: Switch cleanly between Navigation mode (`H`), Textbook Interact mode (press `I` and click the page you want, or double-click a node, to operate accordions and quizzes), and Annotate mode (`V`). In Interact mode, the Previous / Next buttons at the top move to the neighboring page in number order.
 - **Pages in `lessons/`, the built `index.html` at the top**: Pages and shared assets live in `lessons/`; the build writes `index.html` directly in the textbook folder. Older textbooks with pages at the top can be moved with `--move-pages`.
 - **Update textbooks without losing notes**: Each build keeps the previous `index.html` in `backups/` when it contains notes, and `--renumber` changes chapter numbers together with links and attached notes.
+- **Textbook checks**: `check_textbook.py` finds quiz answer keys that are not one of the choices, broken links, duplicate `id`s, and breaks of the page rules (headings, the one-line summary, external files, `100vh`, chapter numbers written in the text, and so on). It can also print the quizzes without answers (`--quiz-sheet`) and the answers alone (`--answer-key`), so the quizzes can be solved again blind. It never changes files.
 - **Open a page on its own**: Click the small link at the top right of a page, or triple-click the page, to open its HTML in a new tab.
 - **Seven Miro-style tools + eraser**: Create and edit sticky notes (`N`), text boxes (`T`), pen (`P`), highlighter, eraser, comment pins (`C`), shapes (`S`: rectangle, circle, callout), connectors (`L`: bezier or straight with labels; can be moved and reattached after placement), and frames (`F`).
 - **Organized tools & immediate typing**: Modes and save sit at the top, annotation tools on the left, and zoom controls below the minimap. Settings appear only when they apply to the active tool or selected item, and you can type into notes and comments as soon as you create them.
@@ -54,6 +55,12 @@ A fully offline toolkit that lays out local hierarchical HTML textbooks on a lef
    python -m pytest ./study-map-tool/tests -v
    ```
 
+6. Check a textbook (exit code 1 when there is an `error` or a rule violation):
+
+   ```sh
+   python ./study-map-tool/check_textbook.py ./sample-textbook
+   ```
+
 ## Configuration
 
 No API keys or environment variables are required because this project uses no external APIs. The build and persistence workflow uses the following options and files:
@@ -70,7 +77,7 @@ No API keys or environment variables are required because this project uses no e
 ## Notes & Limitations
 
 - See [`docs/TEXTBOOK_GUIDE.md`](docs/TEXTBOOK_GUIDE.md) (Japanese) for page authoring rules and a starter template.
-- Textbook HTML filenames must match `^(\d{2}(?:-\d{2})*)_(.+)\.html$` (two-digit zero-padded hierarchical segments + `_` + slug, e.g., `01_overview.html`, `01-01_core_concepts.html`). Duplicate numeric prefixes, zero matching files, or missing parent pages fail the build.
+- Textbook HTML filenames must match `^(\d{2}(?:-\d{2})*)_(.+)\.html$` (two-digit zero-padded hierarchical segments + `_` + name, e.g., `01_overview.html`, `01-01_core_concepts.html`). The name may be Japanese (for example, `01-01_基本の考え方.html`), and the authoring guide asks for Japanese names. Duplicate numeric prefixes, zero matching files, or missing parent pages fail the build.
 - `Ctrl+S` (or the Save button) opens a dialog for choosing where to save. Select the original `index.html` in the textbook folder to overwrite it (pages are loaded through relative paths, so they will not appear if you save to a different folder). Browsers without this dialog, such as Firefox and Safari, download the file instead; move it into the textbook folder.
 - Textbook state, including typed text and answers, is stored in `index.html` and in the browser autosave. Keep this in mind when sharing the file. Password and file inputs are never recorded.
 - To save a page's own state, handle these two events in the textbook HTML and pass JSON-compatible values through `event.detail` (see `sample-textbook/lessons/02-01-01_quiz.html`).

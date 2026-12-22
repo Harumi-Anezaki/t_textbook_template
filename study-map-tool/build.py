@@ -60,6 +60,7 @@ DEFAULT_COMMON_CSS = TOOL_DIR / "default_common.css"
 RESIZE_NOTIFIER_JS = TOOL_DIR / "resize_notifier.js"
 
 
+# === Page Helpers ===
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -98,6 +99,7 @@ def inject_resize_notifier(html_text: str) -> tuple[str, bool]:
     return f"{html_text}{separator}{tag}\n", True
 
 
+# === Tree Scanning ===
 def scan_and_build_tree(
     target_dir: Path, allow_missing_parents: bool = False
 ) -> tuple[dict[str, dict[str, Any]], list[str]]:
@@ -188,6 +190,7 @@ def scan_and_build_tree(
     return sorted_nodes, root_ids
 
 
+# === Shared Assets ===
 def deploy_shared_assets(target_dir: Path) -> tuple[str, str]:
     assets_dir = get_pages_dir(target_dir) / "assets"
     assets_dir.mkdir(parents=True, exist_ok=True)
@@ -202,6 +205,7 @@ def deploy_shared_assets(target_dir: Path) -> tuple[str, str]:
     return sha256_file(common_css_dest), sha256_file(notifier_dest)
 
 
+# === Build Cache ===
 def load_cache(cache_path: Path) -> dict[str, Any]:
     if not cache_path.exists():
         return {"version": CACHE_VERSION, "sharedHashes": {}, "pages": {}}
@@ -248,6 +252,7 @@ def is_cache_hit(
     return entry
 
 
+# === Measuring & Thumbnails ===
 def measure_and_capture_pages(
     miss_nodes: list[dict[str, Any]],
     target_dir: Path,
@@ -330,6 +335,7 @@ def prune_orphan_thumbnails(target_dir: Path, valid_node_ids: set[str]) -> None:
                 entry.unlink()
 
 
+# === Viewer Bundling ===
 def bundle_viewer_html(
     target_dir: Path,
     tree_data: dict[str, Any],
@@ -393,6 +399,7 @@ def bundle_viewer_html(
     return out_path
 
 
+# === Build ===
 def build_study_map(target_dir: Path, force: bool = False, allow_missing_parents: bool = False) -> Path:
     if not target_dir.exists() or not target_dir.is_dir():
         raise ValueError(f"Target directory does not exist or is not a directory: {target_dir}")
@@ -507,6 +514,7 @@ def build_study_map(target_dir: Path, force: bool = False, allow_missing_parents
     return out_path
 
 
+# === Command Line ===
 def show_notes(target_dir: Path) -> None:
     check_page_folder(target_dir)
     filenames = {f"node-{number}": filename for number, filename in list_pages(target_dir)}

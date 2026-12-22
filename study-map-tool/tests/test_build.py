@@ -10,6 +10,7 @@ import pytest
 
 from conftest import (
     DEFAULT_COMMON_CSS,
+    REPO_ROOT,
     RESIZE_NOTIFIER_JS,
     copy_clean_textbook,
     pages_of,
@@ -24,6 +25,7 @@ SCRIPT_INJECT_RE = re.compile(
 )
 
 
+# === Command Line & Page Text ===
 def _write_html(path: Path, body: str, *, title: str | None = None, wrap_body: bool = True, closing_tag: str = "</body>") -> Path:
     head = f"<head><meta charset='utf-8'><title>{title}</title></head>" if title is not None else "<head><meta charset='utf-8'></head>"
     if wrap_body:
@@ -73,6 +75,7 @@ def test_build_stores_page_text_for_search(tmp_path: Path) -> None:
     assert tree["nodes"]["node-01"]["text"] == "Heading & more OpenInside closed partlast"
 
 
+# === Page Folder ===
 def _write_old_layout(book: Path) -> dict[str, bytes]:
     """A textbook made before lessons/: pages, assets/ and images/ next to index.html."""
     book.mkdir()
@@ -131,6 +134,7 @@ def test_build_move_failure_restores_every_file(tmp_path: Path, monkeypatch: pyt
     assert {path.relative_to(book).as_posix(): path.read_bytes() for path in book.rglob("*") if path.is_file()} == before
 
 
+# === Tree & Parent Pages ===
 def test_build_requires_every_parent_page(fresh_sample_book: Path, tmp_path: Path, run_build: Callable) -> None:
     # Missing at the top, in the middle, and twice in one branch
     book = tmp_path / "gaps"
@@ -246,6 +250,7 @@ def test_build_tree_virtual_parent_and_numeric_sorting(
     assert sorted_tree["nodes"]["node-01-02"]["title"]
 
 
+# === Assets & Thumbnails ===
 def test_build_assets_and_script_injection_idempotency(
     fresh_sample_book: Path,
     tmp_path: Path,
@@ -387,6 +392,7 @@ def test_build_webp_thumbnails_tight_height_and_differential_cache(
     assert "03_short.html" not in cache_after["pages"]
 
 
+# === Notes Inheritance ===
 def test_build_annotation_inheritance_and_corrupt_fallback(
     fresh_sample_book: Path,
     run_build: Callable,
@@ -461,6 +467,7 @@ def test_build_annotation_inheritance_and_corrupt_fallback(
     assert fallback_ann["items"] == []
 
 
+# === Quizzes & Guide Template ===
 def test_build_counts_quiz_questions(tmp_path: Path) -> None:
     body = (
         '<section class="quiz" data-answer="b"><p>Q1</p></section>'
@@ -474,3 +481,10 @@ def test_build_counts_quiz_questions(tmp_path: Path) -> None:
     nodes = extract_script_json((tmp_path / "index.html").read_text(encoding="utf-8"), "tree-data")["nodes"]
     assert nodes["node-01"]["quizCount"] == 2
     assert nodes["node-01-01"]["quizCount"] == 0
+
+
+def test_guide_template_has_only_the_page_title_as_heading() -> None:
+    # Sections that would need a heading become child pages, so the template shows none
+    guide = (REPO_ROOT / "docs" / "TEXTBOOK_GUIDE.md").read_text(encoding="utf-8")
+    template = guide.split("```html\n", 1)[1].split("```", 1)[0]
+    assert re.findall(r"<h[1-6]\b", template, re.IGNORECASE) == ["<h1"]

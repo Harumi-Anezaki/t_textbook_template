@@ -42,7 +42,7 @@ python ./study-map-tool/build.py <target_dir> [--force] [--allow-missing-parents
 
 ### 2.2 ファイルスキャン・親ページの確認・ツリー構築
 1. `<target_dir>/lessons/` 直下の通常ファイルを非再帰でスキャンする。`lessons/` に教材ページがなく `<target_dir>` 直下にある場合は、ファイルを変更せず、`--move-pages` を案内するエラーで終了する。
-2. 正規表現 `^(\d{2}(?:-\d{2})*)_(.+)\.html$`（2桁ゼロ埋め階層番号＋`_`＋スラッグ）に一致する教材 HTML を抽出する。
+2. 正規表現 `^(\d{2}(?:-\d{2})*)_(.+)\.html$`（2桁ゼロ埋め階層番号＋`_`＋名前）に一致する教材 HTML を抽出する。名前には日本語を使える（教材の規則では日本語にする。`docs/TEXTBOOK_GUIDE.md`）。ビューアはファイル名を URL として符号化して読み込み、`--renumber` は教材内のリンクを、そのまま書いたものも符号化したものも書き換える。
    - 一致するファイルが 0 件、または同一の階層番号（例: `01_a.html` と `01_b.html`）が重複している場合は `stderr` にエラーを出力して終了コード `1` で終了する。
 3. **タイトル解決**: `<title>...</title>` 内の空白正規化済みテキストを優先し、未設定または空の場合はファイル名スラッグの `_` をスペースへ変換してフォールバックする。
 4. **親ページの確認**: 深さ 2 以上のノード（例: `02-01`）は、すべての上位プレフィックス（例: `02`）の HTML を必須とする。欠けている場合は、必要なファイル名とその子ファイル名をすべて `stderr` に出力して終了コード `1` で終了する。このとき教材フォルダ内のファイルは変更しない。
@@ -70,6 +70,18 @@ python ./study-map-tool/build.py <target_dir> [--force] [--allow-missing-parents
 3. ツリー JSON の `file` は `./lessons/<ファイル名>`、`thumbnail` は `./thumbnails/<nodeId>.webp` とする。
 4. 検索用に、各教材の本文を `page_text.py` で読み取り、ツリー JSON の `nodes[*].text` に入れる。`<head>`・`<script>`・`<style>`・`<noscript>`・`<template>` の中は除き、閉じた `<details>` や `hidden` の中は含める。連続する空白は 1 つにまとめる。キャッシュの有無にかかわらず毎回読み取る。
 5. 学習の記録用に、各教材のクイズの問題数（`data-answer` 属性を持つ要素の数。本文と同じく `<script>`・`<template>` などの中は数えない）を `nodes[*].quizCount` に入れる。
+
+### 2.6 教材の点検 (`study-map-tool/check_textbook.py`)
+```sh
+python ./study-map-tool/check_textbook.py <target_dir> [--quiz-sheet | --answer-key]
+```
+- `lessons/` の教材ページを読み、ファイルは変更しない。結果はページごとに英語で出し、最後に件数をまとめる。`error` または `rule` が 1 件でもあれば終了コード `1`、なければ `0`。教材ページがない場合は `stderr` にエラーを出して終了コード `1`。
+- `error`（確実に壊れている）: `data-answer` が空、または選択肢の `value` にない値。ラジオボタンの問題に正解が複数。選択肢も入力欄もない問題。同じページの別の問題とラジオボタンの `name` が同じ。`id` の重複。存在しないファイルへの相対リンク（`href` / `src`。ビルドで置かれる `assets/common.css`・`assets/resize_notifier.js` は除く）。
+- `rule`（`docs/TEXTBOOK_GUIDE.md` の規則違反）: 先頭が `<!DOCTYPE html>` でない。ファイル名に空白や `\ / : * ? " < > | # % '`。`<h2>`〜`<h6>`。外部の `script`・`link`・`img`・`iframe` など。`target="_blank"` のない外部リンク。`100vh`・`height: 100%`・`position: fixed / sticky`。`<script type="module">`。`alert`・`confirm`・`prompt`。結論の一文（中身のある `.lesson-summary`）がない。
+- `check`（誤りかもしれない）: 1 つの問題の中で、ラジオボタンの `name` が違う。`.quiz-feedback` がない。問題の文や `data-explanation` にある「正解は X」が `data-answer` と違う。`<title>` がない。型の札（`kind-*` の付いた `.lesson-kicker`）がない。`<title>` か `<h1>` が番号（`01.` など）で始まる。`<h1>` 以外の本文に「第N章・節・部」や `02-01` の形の番号がある（`--renumber` で変わらないため。最初の 3 つを示す）。画像（`img`・`svg`・`canvas`）があり、本文の文字が 80 文字未満。
+- `<template>`・`<noscript>`・`<script>` の中は調べない。
+- `--quiz-sheet`: クイズのあるページごとに、問題文と選択肢（`value` とラベル）だけを出して終了する。`.quiz-feedback`・`.quiz-hint`・`hidden` の付いた要素・ボタン・入力欄は問題文に含めない。選択肢がない問題は `(written answer)` と出す。
+- `--answer-key`: クイズのあるページごとに、各問題の `data-answer` だけを出して終了する。
 
 ---
 

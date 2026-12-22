@@ -1010,16 +1010,6 @@ img.node-thumb {
   background: var(--accent-soft);
 }
 
-.layer-row-title,
-.frame-row-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-}
-
 .layer-row button,
 .frame-row button {
   padding: 2px 6px;
@@ -1435,7 +1425,6 @@ img.node-thumb {
   border-color: rgba(37, 99, 235, 0.45);
 }
 
-.ann-inline-editor,
 .ann-inline-textarea,
 .ann-inline-input {
   width: 100%;
@@ -1449,7 +1438,6 @@ img.node-thumb {
   outline: none;
 }
 
-.ann-inline-editor,
 .ann-inline-textarea {
   height: 100%;
   min-height: 24px;
@@ -1472,47 +1460,11 @@ img.node-thumb {
   cursor: pointer;
 }
 
-.ann-comment-pin {
-  width: 28px;
-  height: 28px;
-  border-radius: 50% 50% 50% 0;
-  transform: rotate(-45deg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 2px solid #ffffff;
-  box-shadow: var(--shadow-md);
-  cursor: pointer;
-}
-
-.ann-comment-pin-inner {
-  transform: rotate(45deg);
-  font-size: 12px;
-  font-weight: 700;
-  color: #ffffff;
-}
-
-.ann-comment-pin.is-resolved {
-  opacity: 0.65;
-}
-
 .ann-shape svg {
   display: block;
   width: 100%;
   height: 100%;
   overflow: visible;
-}
-
-.ann-shape-label {
-  position: absolute;
-  inset: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  word-break: break-word;
-  white-space: pre-wrap;
-  pointer-events: none;
 }
 
 .ann-connector {
@@ -1759,7 +1711,6 @@ img.node-thumb {
   pointer-events: none;
 }
 
-.toast-item,
 .toast {
   padding: 8px 12px;
   border-radius: var(--radius-sm);
@@ -2050,7 +2001,7 @@ img.node-thumb {
   </div>
 
   <script id="tree-data" type="application/json">
-{"version": 1, "generatedAt": "2026-12-22T14:16:40Z", "rootIds": ["node-01", "node-02"], "nodes": {"node-01": {"id": "node-01", "path": "01", "segments": [1], "title": "01. コース概要と学習マップ | Course Overview", "file": "./lessons/01_overview.html", "thumbnail": "./thumbnails/node-01.webp", "isVirtual": false, "depth": 0, "parentId": null, "childrenIds": ["node-01-01"], "width": 960, "height": 640, "text": "UNIT 01 · LEVEL 1 データ構造とアルゴリズム基礎 — コース概要 Introduction to Data Structures & Algorithms — Overview and Study Map 学習目標 (Learning Objectives) 計算量（時間・空間）の直感的な見積もり方を理解する。 配列・連結リスト・探索アルゴリズムの基本特性を比較できる。 演習と確認クイズを通じて、境界条件のバグを防ぐ力を養う。 空間マップ学習のコツ (Study Tips) ズームアウトで全体構造を俯瞰し、単元間のつながりを把握する。 教材操作モード（ダブルクリック / I）でアコーディオンやクイズを操作する。 気づきは付箋（N）やコメント（C）で単元横にメモする。 カリキュラム構成 (3-Level Curriculum) 01 / 01-01 基礎概念の整理 O記法と基本データ構造のトレードオフを学ぶ。 01-01-01 探索・ソート詳解 展開式アコーディオンで手順トレースを確認する。 02 / 02-01 / 02-01-01 実践演習とクイズ 手を動かして理解度をチェックする。 オフライン教材設計: この教材セットは外部ネットワーク通信を一切行わず、ローカル環境のみで完結します。", "quizCount": 0}, "node-01-01": {"id": "node-01-01", "path": "01-01", "segments": [1, 1], "title": "01-01. 計算量と基本データ構造 | Core Concepts", "file": "./lessons/01-01_core_concepts.html", "thumbnail": "./thumbnails/node-01-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-01", "childrenIds": ["node-01-01-01"], "width": 960, "height": 745, "text": "UNIT 01-01 · LEVEL 2 計算量（O記法）と基本データ構造 Time Complexity (Big-O Notation) & Fundamental Data Structures 1. オーダー記法（Big-O）の直感 データ数 n が増えたときに処理時間やメモリ使用量がどの程度伸びるかを表す指標が O記法（Big-O notation） です。定数倍よりも「増加の傾き（スケーラビリティ）」に注目します。 計算量 名称 代表的な処理例 n = 1,000,000 時の目安 O(1) 定数時間 配列の添字アクセス arr[i] 1回 O(log n) 対数時間 ソート済み配列への二分探索 約 20回 O(n) 線形時間 未ソート配列の先頭からの線形探索 1,000,000回 O(n log n) 線形対数時間 マージソート・クイックソート（平均） 約 20,000,000回 2. 配列と連結リストの比較 配列 (Contiguous Memory) [0] 10 [1] 24 [2] 37 [3] 52 連結リスト (Linked Nodes) 10 | next 24 | next 37 | null 配列はランダムアクセスが O(1) で高速な反面、途中の挿入・削除に O(n) かかります。連結リストはポインタ繋ぎ替えによる挿入・削除が O(1) です。", "quizCount": 0}, "node-01-01-01": {"id": "node-01-01-01", "path": "01-01-01", "segments": [1, 1, 1], "title": "01-01-01. 探索・ソート詳細解説（アコーディオン） | Interactive Accordion", "file": "./lessons/01-01-01_interactive_accordion.html", "thumbnail": "./thumbnails/node-01-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-01-01", "childrenIds": [], "width": 960, "height": 342, "text": "UNIT 01-01-01 · LEVEL 3 探索・ソートアルゴリズム詳細（展開解説） 各セクションをクリックして詳細なステップとコード例を展開・格納できます。 1. 二分探索（Binary Search）の正確な境界設計 + 開く アルゴリズムの核心: 探索区間 [left, right] の不変条件 ソート済み配列から目的の値 target を探す際、毎ステップで候補範囲を半分に絞り込むため計算量は O(log n) になります。実装バグを防ぐには「探索範囲を閉区間 [left, right] として維持する」など、境界の意味を最初に固定することが重要です。 function binarySearch(sortedArr, target) { let left = 0; let right = sortedArr.length - 1; while (left <= right) { const mid = left + Math.floor((right - left) / 2); if (sortedArr[mid] === target) { return mid; } if (sortedArr[mid] < target) { left = mid + 1; } else { right = mid - 1; } } return -1; } Step 1: 配列 [3, 8, 12, 19, 25, 31, 40] から 25 を探す場合、最初は left=0, right=6, mid=3 (値19)。 Step 2: 19 < 25 なので left = 4 に更新し、右半分 [25, 31, 40] に絞る。 Step 3: 次の mid = 5 (値31) は大きいため right = 4 とし、最後に mid = 4 (値25) で一致を返す。 チェックポイント: Math.floor((left + right) / 2) ではなく left + Math.floor((right - left) / 2) と書くことで、整数オーバーフローを防止できます。 2. マージソート（Merge Sort）の分割統治フロー + 開く 分割（Divide）と併合（Merge）の仕組み マージソートは配列を要素1つになるまで再帰的に半分へ分割し、ソート済みの2つの部分配列を先頭から比較しながら統合（マージ）する安定ソートです。最悪計算量も常に O(n log n) に収まります。 function mergeSort(arr) { if (arr.length <= 1) return arr; const mid = Math.floor(arr.length / 2); const left = mergeSort(arr.slice(0, mid)); const right = mergeSort(arr.slice(mid)); return merge(left, right); } 深さ方向: 配列長を毎回半分にするため、再帰の深さは log2(n) 段になります。 各段の作業量: すべての段で全 n 要素を1回ずつ走査してマージするため、合計 O(n log n) です。 空間計算量: 統合用の一時配列として O(n) の追加メモリを必要とします。 使い分け: 同値要素の元の順序を保ちたい「安定性」が必須な場合や、最悪ケースの遅延を絶対に避けたい場合に最適です。 3. ハッシュテーブル（Hash Table）と衝突解決 + 開く 平均 O(1) 検索を支える仕組み キーをハッシュ関数に通して配列の添字に変換することで、平均 O(1) で挿入・検索・削除を行えます。異なるキーが同じ添字になる「衝突（Collision）」への対処が品質を左右します。 // チェイン法（Separate Chaining）の概念イメージ bucketIndex = hash(key) % tableSize; bucket[bucketIndex].push({ key, value }); チェイン法: 各バケットに連結リストや動的配列を持ち、衝突した要素を繋いで保持します。 オープンアドレス法: 衝突時に次の空きスロットを一定の規則で探索して格納します。 リハッシュ: 負荷率（要素数 / テーブルサイズ）が閾値を超えたら配列を拡張して再配置します。 実務の注意点: 最悪ケース（全キーが衝突）では O(n) に劣化するため、良質なハッシュ関数と適切な負荷率管理が不可欠です。", "quizCount": 0}, "node-02": {"id": "node-02", "path": "02", "segments": [2], "title": "02. 実践演習とクイズ | Practice and Quiz", "file": "./lessons/02_practice.html", "thumbnail": "./thumbnails/node-02.webp", "isVirtual": false, "depth": 0, "parentId": null, "childrenIds": ["node-02-01"], "width": 960, "height": 423, "text": "UNIT 02 · LEVEL 1 実践演習とクイズ — 第2章の概要 Practice and Quiz — Chapter Overview この章のねらい 第1章で学んだ計算量とデータ構造を、手を動かして確かめます。読むだけでは気づきにくい境界条件の間違いを見つけることが目標です。 進め方 02-01 実践演習課題: 二分探索のトレースと計算量の見積もりを、紙やメモに書き出す。 02-01-01 セルフチェッククイズ: 3 問に答えて、理解できていない点を確認する。 間違えた問題は付箋で残し、第1章の該当箇所と接続線で結ぶ。", "quizCount": 0}, "node-02-01": {"id": "node-02-01", "path": "02-01", "segments": [2, 1], "title": "02-01. 実践演習課題 | Practical Exercises", "file": "./lessons/02-01_exercises.html", "thumbnail": "./thumbnails/node-02-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-02", "childrenIds": ["node-02-01-01"], "width": 960, "height": 612, "text": "UNIT 02-01 · LEVEL 2 実践演習課題（トレースと計算量見積もり） Practical Exercises — Hands-on Algorithm Tracing & Complexity Analysis 演習 1: 二分探索の境界トレース 配列 [2, 5, 9, 14, 21, 30] に対して値 14 と 7 を二分探索する際、各反復での left, right, mid の値を書き出してください。 存在しない値 7 を探索したとき、どの条件でループが終了するか確認する。 要素数が 1 個の配列 [10] でも正しく終了するか検証する。 演習 2: 二重ループの計算量判定 外側のループが i = 0 .. n-1、内側のループが j = i + 1 .. n-1 で回る場合、総比較回数と Big-O 計算量を求めてください。 総比較回数 n(n - 1) / 2 から最高次数の項を抜き出す。 定数係数 1/2 を除いたオーダーが O(n^2) になる理由を説明する。 演習 3: 構造の選択 「直近の操作を最大100件まで取り消す（Undo）機能」と「100万件のIDから高速に存在確認する機能」には、それぞれどのデータ構造が適しているか理由とともに整理してください。", "quizCount": 0}, "node-02-01-01": {"id": "node-02-01-01", "path": "02-01-01", "segments": [2, 1, 1], "title": "02-01-01. 理解度確認クイズ | Self-Check Quiz", "file": "./lessons/02-01-01_quiz.html", "thumbnail": "./thumbnails/node-02-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-02-01", "childrenIds": [], "width": 960, "height": 1044, "text": "UNIT 02-01-01 · LEVEL 3 理解度確認セルフチェッククイズ 選択肢を選んで「回答を確認」を押すと即時に解説が表示されます。 Q1. ソート済み配列（要素数 n）に対する二分探索の最悪時間計算量はどれですか？ O(1) O(log n) O(n) 回答を確認 ヒントを表示 ヒント: 1回の比較ごとに探索対象の要素数が「半分」に減ります。 Q2. インデックス指定によるランダムアクセス（arr[i]）が O(1) で行える構造はどれですか？ 配列（連続メモリ配置） 単方向連結リスト 二分探索木 回答を確認 ヒントを表示 ヒント: 先頭アドレス + (要素サイズ × インデックス) で位置を一発計算できる構造を選びます。 Q3. マージソート（Merge Sort）の特徴として正しいものはどれですか？ 最悪時間計算量は O(n^2) である 追加メモリを一切使わない（O(1) 空間） 安定ソートであり、最悪時間計算量も O(n log n) である 回答を確認 ヒントを表示 ヒント: 分割統治によって常に均等に半分へ分け、統合時にもとの相対順序を保持します。 進捗: 0 / 3 問チェック済み リセット", "quizCount": 3}}}
+{"version": 1, "generatedAt": "2026-12-22T16:43:04Z", "rootIds": ["node-01", "node-02"], "nodes": {"node-01": {"id": "node-01", "path": "01", "segments": [1], "title": "01. コース概要と学習マップ | Course Overview", "file": "./lessons/01_overview.html", "thumbnail": "./thumbnails/node-01.webp", "isVirtual": false, "depth": 0, "parentId": null, "childrenIds": ["node-01-01"], "width": 960, "height": 640, "text": "UNIT 01 · LEVEL 1 データ構造とアルゴリズム基礎 — コース概要 Introduction to Data Structures & Algorithms — Overview and Study Map 学習目標 (Learning Objectives) 計算量（時間・空間）の直感的な見積もり方を理解する。 配列・連結リスト・探索アルゴリズムの基本特性を比較できる。 演習と確認クイズを通じて、境界条件のバグを防ぐ力を養う。 空間マップ学習のコツ (Study Tips) ズームアウトで全体構造を俯瞰し、単元間のつながりを把握する。 教材操作モード（ダブルクリック / I）でアコーディオンやクイズを操作する。 気づきは付箋（N）やコメント（C）で単元横にメモする。 カリキュラム構成 (3-Level Curriculum) 01 / 01-01 基礎概念の整理 O記法と基本データ構造のトレードオフを学ぶ。 01-01-01 探索・ソート詳解 展開式アコーディオンで手順トレースを確認する。 02 / 02-01 / 02-01-01 実践演習とクイズ 手を動かして理解度をチェックする。 オフライン教材設計: この教材セットは外部ネットワーク通信を一切行わず、ローカル環境のみで完結します。", "quizCount": 0}, "node-01-01": {"id": "node-01-01", "path": "01-01", "segments": [1, 1], "title": "01-01. 計算量と基本データ構造 | Core Concepts", "file": "./lessons/01-01_core_concepts.html", "thumbnail": "./thumbnails/node-01-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-01", "childrenIds": ["node-01-01-01"], "width": 960, "height": 745, "text": "UNIT 01-01 · LEVEL 2 計算量（O記法）と基本データ構造 Time Complexity (Big-O Notation) & Fundamental Data Structures 1. オーダー記法（Big-O）の直感 データ数 n が増えたときに処理時間やメモリ使用量がどの程度伸びるかを表す指標が O記法（Big-O notation） です。定数倍よりも「増加の傾き（スケーラビリティ）」に注目します。 計算量 名称 代表的な処理例 n = 1,000,000 時の目安 O(1) 定数時間 配列の添字アクセス arr[i] 1回 O(log n) 対数時間 ソート済み配列への二分探索 約 20回 O(n) 線形時間 未ソート配列の先頭からの線形探索 1,000,000回 O(n log n) 線形対数時間 マージソート・クイックソート（平均） 約 20,000,000回 2. 配列と連結リストの比較 配列 (Contiguous Memory) [0] 10 [1] 24 [2] 37 [3] 52 連結リスト (Linked Nodes) 10 | next 24 | next 37 | null 配列はランダムアクセスが O(1) で高速な反面、途中の挿入・削除に O(n) かかります。連結リストはポインタ繋ぎ替えによる挿入・削除が O(1) です。", "quizCount": 0}, "node-01-01-01": {"id": "node-01-01-01", "path": "01-01-01", "segments": [1, 1, 1], "title": "01-01-01. 探索・ソート詳細解説（アコーディオン） | Interactive Accordion", "file": "./lessons/01-01-01_interactive_accordion.html", "thumbnail": "./thumbnails/node-01-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-01-01", "childrenIds": [], "width": 960, "height": 342, "text": "UNIT 01-01-01 · LEVEL 3 探索・ソートアルゴリズム詳細（展開解説） 各セクションをクリックして詳細なステップとコード例を展開・格納できます。 1. 二分探索（Binary Search）の正確な境界設計 + 開く アルゴリズムの核心: 探索区間 [left, right] の不変条件 ソート済み配列から目的の値 target を探す際、毎ステップで候補範囲を半分に絞り込むため計算量は O(log n) になります。実装バグを防ぐには「探索範囲を閉区間 [left, right] として維持する」など、境界の意味を最初に固定することが重要です。 function binarySearch(sortedArr, target) { let left = 0; let right = sortedArr.length - 1; while (left <= right) { const mid = left + Math.floor((right - left) / 2); if (sortedArr[mid] === target) { return mid; } if (sortedArr[mid] < target) { left = mid + 1; } else { right = mid - 1; } } return -1; } Step 1: 配列 [3, 8, 12, 19, 25, 31, 40] から 25 を探す場合、最初は left=0, right=6, mid=3 (値19)。 Step 2: 19 < 25 なので left = 4 に更新し、右半分 [25, 31, 40] に絞る。 Step 3: 次の mid = 5 (値31) は大きいため right = 4 とし、最後に mid = 4 (値25) で一致を返す。 チェックポイント: Math.floor((left + right) / 2) ではなく left + Math.floor((right - left) / 2) と書くことで、整数オーバーフローを防止できます。 2. マージソート（Merge Sort）の分割統治フロー + 開く 分割（Divide）と併合（Merge）の仕組み マージソートは配列を要素1つになるまで再帰的に半分へ分割し、ソート済みの2つの部分配列を先頭から比較しながら統合（マージ）する安定ソートです。最悪計算量も常に O(n log n) に収まります。 function mergeSort(arr) { if (arr.length <= 1) return arr; const mid = Math.floor(arr.length / 2); const left = mergeSort(arr.slice(0, mid)); const right = mergeSort(arr.slice(mid)); return merge(left, right); } 深さ方向: 配列長を毎回半分にするため、再帰の深さは log2(n) 段になります。 各段の作業量: すべての段で全 n 要素を1回ずつ走査してマージするため、合計 O(n log n) です。 空間計算量: 統合用の一時配列として O(n) の追加メモリを必要とします。 使い分け: 同値要素の元の順序を保ちたい「安定性」が必須な場合や、最悪ケースの遅延を絶対に避けたい場合に最適です。 3. ハッシュテーブル（Hash Table）と衝突解決 + 開く 平均 O(1) 検索を支える仕組み キーをハッシュ関数に通して配列の添字に変換することで、平均 O(1) で挿入・検索・削除を行えます。異なるキーが同じ添字になる「衝突（Collision）」への対処が品質を左右します。 // チェイン法（Separate Chaining）の概念イメージ bucketIndex = hash(key) % tableSize; bucket[bucketIndex].push({ key, value }); チェイン法: 各バケットに連結リストや動的配列を持ち、衝突した要素を繋いで保持します。 オープンアドレス法: 衝突時に次の空きスロットを一定の規則で探索して格納します。 リハッシュ: 負荷率（要素数 / テーブルサイズ）が閾値を超えたら配列を拡張して再配置します。 実務の注意点: 最悪ケース（全キーが衝突）では O(n) に劣化するため、良質なハッシュ関数と適切な負荷率管理が不可欠です。", "quizCount": 0}, "node-02": {"id": "node-02", "path": "02", "segments": [2], "title": "02. 実践演習とクイズ | Practice and Quiz", "file": "./lessons/02_practice.html", "thumbnail": "./thumbnails/node-02.webp", "isVirtual": false, "depth": 0, "parentId": null, "childrenIds": ["node-02-01"], "width": 960, "height": 423, "text": "UNIT 02 · LEVEL 1 実践演習とクイズ — 第2章の概要 Practice and Quiz — Chapter Overview この章のねらい 第1章で学んだ計算量とデータ構造を、手を動かして確かめます。読むだけでは気づきにくい境界条件の間違いを見つけることが目標です。 進め方 02-01 実践演習課題: 二分探索のトレースと計算量の見積もりを、紙やメモに書き出す。 02-01-01 セルフチェッククイズ: 3 問に答えて、理解できていない点を確認する。 間違えた問題は付箋で残し、第1章の該当箇所と接続線で結ぶ。", "quizCount": 0}, "node-02-01": {"id": "node-02-01", "path": "02-01", "segments": [2, 1], "title": "02-01. 実践演習課題 | Practical Exercises", "file": "./lessons/02-01_exercises.html", "thumbnail": "./thumbnails/node-02-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-02", "childrenIds": ["node-02-01-01"], "width": 960, "height": 612, "text": "UNIT 02-01 · LEVEL 2 実践演習課題（トレースと計算量見積もり） Practical Exercises — Hands-on Algorithm Tracing & Complexity Analysis 演習 1: 二分探索の境界トレース 配列 [2, 5, 9, 14, 21, 30] に対して値 14 と 7 を二分探索する際、各反復での left, right, mid の値を書き出してください。 存在しない値 7 を探索したとき、どの条件でループが終了するか確認する。 要素数が 1 個の配列 [10] でも正しく終了するか検証する。 演習 2: 二重ループの計算量判定 外側のループが i = 0 .. n-1、内側のループが j = i + 1 .. n-1 で回る場合、総比較回数と Big-O 計算量を求めてください。 総比較回数 n(n - 1) / 2 から最高次数の項を抜き出す。 定数係数 1/2 を除いたオーダーが O(n^2) になる理由を説明する。 演習 3: 構造の選択 「直近の操作を最大100件まで取り消す（Undo）機能」と「100万件のIDから高速に存在確認する機能」には、それぞれどのデータ構造が適しているか理由とともに整理してください。", "quizCount": 0}, "node-02-01-01": {"id": "node-02-01-01", "path": "02-01-01", "segments": [2, 1, 1], "title": "02-01-01. 理解度確認クイズ | Self-Check Quiz", "file": "./lessons/02-01-01_quiz.html", "thumbnail": "./thumbnails/node-02-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-02-01", "childrenIds": [], "width": 960, "height": 1044, "text": "UNIT 02-01-01 · LEVEL 3 理解度確認セルフチェッククイズ 選択肢を選んで「回答を確認」を押すと即時に解説が表示されます。 Q1. ソート済み配列（要素数 n）に対する二分探索の最悪時間計算量はどれですか？ O(1) O(log n) O(n) 回答を確認 ヒントを表示 ヒント: 1回の比較ごとに探索対象の要素数が「半分」に減ります。 Q2. インデックス指定によるランダムアクセス（arr[i]）が O(1) で行える構造はどれですか？ 配列（連続メモリ配置） 単方向連結リスト 二分探索木 回答を確認 ヒントを表示 ヒント: 先頭アドレス + (要素サイズ × インデックス) で位置を一発計算できる構造を選びます。 Q3. マージソート（Merge Sort）の特徴として正しいものはどれですか？ 最悪時間計算量は O(n^2) である 追加メモリを一切使わない（O(1) 空間） 安定ソートであり、最悪時間計算量も O(n log n) である 回答を確認 ヒントを表示 ヒント: 分割統治によって常に均等に半分へ分け、統合時にもとの相対順序を保持します。 進捗: 0 / 3 問チェック済み リセット", "quizCount": 3}}}
 </script>
   <script id="annotation-data" type="application/json">
 {"version": 1, "updatedAt": "2026-12-20T11:54:58Z", "items": [], "pageStates": {}}

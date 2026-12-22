@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 import pytest
-from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, Frame, Page, sync_playwright
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 STUDY_MAP_TOOL_DIR = REPO_ROOT / "study-map-tool"
@@ -91,21 +91,6 @@ def run_build_cli(target_dir: Path, *extra_args: str) -> subprocess.CompletedPro
     )
 
 
-@pytest.fixture(scope="session")
-def repo_root() -> Path:
-    return REPO_ROOT
-
-
-@pytest.fixture(scope="session")
-def build_script() -> Path:
-    return BUILD_SCRIPT
-
-
-@pytest.fixture(scope="session")
-def sample_textbook_src() -> Path:
-    return SAMPLE_TEXTBOOK_DIR
-
-
 @pytest.fixture
 def run_build() -> Callable[..., subprocess.CompletedProcess[str]]:
     return run_build_cli
@@ -184,3 +169,63 @@ def viewer_page(
 
     assert errors["pageerror"] == [], f"Unexpected pageerror(s): {errors['pageerror']}"
     assert errors["console_error"] == [], f"Unexpected console.error(s): {errors['console_error']}"
+
+
+def ensure_close_lod_on_node(page: Page, node_id: str, min_scale: float = 0.6) -> None:
+    page.evaluate(
+        """([nid, minScale]) => {
+            const sm = window.StudyMap;
+            sm.canvas.focusNode(nid);
+            if (sm.state.viewport.scale < minScale) {
+                const r = sm.layout.getNodeRect(nid);
+                const center = sm.canvas.worldToScreen(r.x + r.width / 2, r.y + r.height / 2);
+                const factor = minScale / sm.state.viewport.scale;
+                sm.canvas.zoomAt(factor, center.x, center.y);
+            }
+        }""",
+        [node_id, min_scale],
+    )
+    page.wait_for_selector(f'.node-card[data-node-id="{node_id}"] iframe.node-frame', state="attached")
+    page.wait_for_timeout(150)
+
+
+def wait_view_still(page: Page) -> None:
+    page.wait_for_timeout(150)
+    page.wait_for_function("() => !window.StudyMap.state.viewport.isAnimating")
+
+
+STUB_PICKER = """(outcome) => {
+    window.__saved = { calls: 0, options: null, html: null };
+    window.showSaveFilePicker = async (options) => {
+        window.__saved.calls += 1;
+        window.__saved.options = options;
+        if (outcome === 'cancel') throw new DOMException('cancelled', 'AbortError');
+        return {
+            name: 'index.html',
+            createWritable: async () => {
+                let pending = null;
+                return {
+                    write: async (blob) => {
+                        if (outcome === 'fail') throw new DOMException('denied', 'NotAllowedError');
+                        pending = await blob.text();
+                    },
+                    close: async () => { window.__saved.html = pending; },
+                };
+            },
+        };
+    };
+}"""
+
+
+VIEW_CENTER = """() => { const c = window.StudyMap.canvas; const r = c.getViewportRect();
+    return c.screenToWorld(r.left + r.width / 2, r.top + (r.height + 40) / 2); }"""
+
+
+def enter_interact_mode(page: Page, node_id: str) -> Frame:
+    """Zoom in on a page, make it the interact target and wait until its state is restored."""
+    ensure_close_lod_on_node(page, node_id)
+    page.evaluate("(id) => window.StudyMap.canvas.setMode('interact', id)", node_id)
+    page.wait_for_timeout(400)
+    frame = page.frame(name=node_id)
+    assert frame is not None
+    return frame

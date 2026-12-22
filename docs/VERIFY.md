@@ -24,6 +24,13 @@ python ./study-map-tool/build.py ./sample-textbook
 - `sample-textbook/thumbnails/node-*.webp`（実ノード 6 件分）および `sample-textbook/.build_cache.json` が生成されること。
 - 2 回目の実行で変更がない場合、差分キャッシュが効きサムネイル再撮影がスキップされること。
 
+### 1.3 教材の点検
+```sh
+python ./study-map-tool/check_textbook.py ./sample-textbook
+```
+
+**期待結果**: `0 errors` であること。サンプル教材は見出しと顔（`.lesson-summary`）の規則より前に作ったため、`rule` が 11 件出る（終了コード `1`）。新しく作った教材では `0 errors, 0 rule violations` になること。
+
 ---
 
 ## 2. 自動テスト（pytest）
@@ -35,7 +42,13 @@ python -m pytest ./study-map-tool/tests -v
 **確認項目**:
 - `test_build.py`: CLI エラー処理、従来の構成の検出と `--move-pages` による移行（失敗時の復元を含む）、親ページ欠落時の停止、`--allow-missing-parents` での仮想親ノード `node-02` 補完、数値配列ソート、アセット保持／注入冪等性、WebP 実寸計測・差分キャッシュ、既存 `#annotation-data` 引き継ぎ（`</script>` エスケープ・破損フォールバック含む）がすべてパスすること。
 - `test_notes.py`: `--renumber` による番号・リンク・書き込み・学習の記録の一括変更と失敗時の復元、`backups/` への自動バックアップ、`--show-notes`。
-- `test_viewer.py`: `file://` 読み込み時の `pageerror` / `console.error` ゼロ、3 モード切替、アコーディオン開閉時の `node-resize` 伸縮・視点アンカー補正・アノテーション追従、全 7 種 Miro ツール＋消しゴム・ロック・レイヤー・Undo/Redo・検索・ミニマップ・LOD 切替・自己複製保存・`localStorage` 自動保存復元・教材本文の検索と強調・学習の記録と設定の保存・リセットがすべてパスすること。
+- `test_check.py`: `check_textbook.py` の `error` / `rule` / `check` の判定、`--quiz-sheet` に答えとヒントが出ないこと、`--answer-key`、ひな形が点検を通ること。
+- `test_viewer_*.py`（ビューアの E2E）: どのテストでも `file://` 読み込み時の `pageerror` / `console.error` がゼロで、次がすべてパスすること。
+  - `test_viewer_map.py`: 3 モード切替、アコーディオン開閉時の `node-resize` 伸縮・視点アンカー補正・アノテーション追従、バーとパネルの重なり、ピンチ操作、ページの高さとスクロールバー、日本語のファイル名のページ。
+  - `test_viewer_annotations.py`: 全 7 種 Miro ツール＋消しゴム・ロック・レイヤー・Undo/Redo、ツールの設定、コネクタの付け替え、入力中の文字がショートカットにならないこと。
+  - `test_viewer_search.py`: 検索・ミニマップ・LOD 切替、教材本文の検索と強調、番号順のページ移動、クリックとリンクでページを開く操作。
+  - `test_viewer_save.py`: 自己複製保存・`localStorage` 自動保存復元、保存先の選択、教材の操作状態の保存と復元。
+  - `test_viewer_records.py`: 学習の記録と設定の保存・リセット。
 
 ---
 
