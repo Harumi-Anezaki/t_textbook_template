@@ -33,8 +33,10 @@
 ├── study-map-tool/                     # 共通ビルドツール・ビューアソース・自動テスト一式
 │   ├── requirements.txt                # playwright, Pillow, pytest
 │   ├── build.py                        # 教材スキャン・計測撮影・差分キャッシュ・単一HTMLバンドラ
-│   ├── annotation_data.py              # index.html 内の書き込みの読み取り・バックアップ・一覧表示
-│   ├── page_numbers.py                 # ページ番号の規則・検査と `--renumber`
+│   ├── annotation_data.py              # index.html 内の書き込み・学習の記録の読み取り・バックアップ・一覧表示
+│   ├── page_numbers.py                 # ページ番号の規則・検査と `--renumber`、ページを置く `lessons/`
+│   ├── page_folder.py                  # `lessons/` の確認と、古い構成を移す `--move-pages`
+│   ├── page_text.py                    # 検索用の本文と、クイズの問題数を教材から読み取る
 │   ├── default_common.css              # 教材用デフォルト共通CSS（オフライン完結）
 │   ├── resize_notifier.js              # 教材iframe側の通知（リサイズ／ショートカット／ピンチ）と操作状態の読み書き
 │   ├── viewer_src/
@@ -42,8 +44,12 @@
 │   │   ├── style.css                   # ビューアUI・ノードカード・アノテーションCSS
 │   │   ├── core_canvas.js              # 無限キャンバス操作・モード管理・ミニマップ・ショートカット
 │   │   ├── layout_engine.js            # 左→右ツリー座標計算・LOD/カリング・アンカー視点補正
-│   │   ├── annotation_engine.js        # 7種Miro風ツール＋消去・検索・レイヤー・Undo/Redo
+│   │   ├── annotation_engine.js        # 7種Miro風ツール＋消去・レイヤー・Undo/Redo
+│   │   ├── search_panel.js             # 教材の本文・タイトル・書き込みの検索と、教材内の強調
+│   │   ├── page_nav.js                 # 教材操作モードで、番号順に前後の教材へ移る
 │   │   ├── page_state.js               # 教材ごとの操作状態（開閉・入力・選択）の保持と受け渡し
+│   │   ├── study_record.js             # 学習の記録（読んだ印・学習時間・クイズの成績・しおり）
+│   │   ├── record_panel.js             # 「記録」パネル・しおりの操作・保存情報のリセット
 │   │   └── persistence.js              # 単一ブート入口・自己複製保存・localStorage自動保存
 │   └── tests/
 │       ├── conftest.py                 # pytest フィクスチャ・分離コピー・Playwright設定
@@ -51,19 +57,20 @@
 │       ├── test_notes.py               # 書き込みの引き継ぎ・バックアップ・番号変更のテスト
 │       └── test_viewer.py              # ビューアE2Eテスト（操作モード・追従・保存・LOD等）
 └── sample-textbook/                    # サンプル教材（3階層6ファイル＋生成物）
-    ├── 01_overview.html                # 第1章 概要
-    ├── 01-01_core_concepts.html        # 第1章-1 基礎概念
-    ├── 01-01-01_interactive_accordion.html # 第1章-1-1 アコーディオン付き教材
-    ├── 02_practice.html                # 第2章 実践演習とクイズの概要
-    ├── 02-01_exercises.html            # 第2章-1 演習
-    ├── 02-01-01_quiz.html              # 第2章-1-1 インタラクティブクイズ
-    ├── assets/                         # build.py が配置する共通アセット
-    │   ├── common.css
-    │   └── resize_notifier.js
+    ├── index.html                      # 生成された自己完結型 Study Map ビューア（最終成果物）
+    ├── lessons/                        # 教材ページ
+    │   ├── 01_overview.html            # 第1章 概要
+    │   ├── 01-01_core_concepts.html    # 第1章-1 基礎概念
+    │   ├── 01-01-01_interactive_accordion.html # 第1章-1-1 アコーディオン付き教材
+    │   ├── 02_practice.html            # 第2章 実践演習とクイズの概要
+    │   ├── 02-01_exercises.html        # 第2章-1 演習
+    │   ├── 02-01-01_quiz.html          # 第2章-1-1 インタラクティブクイズ
+    │   └── assets/                     # build.py が配置する共通アセット
+    │       ├── common.css
+    │       └── resize_notifier.js
     ├── thumbnails/                     # build.py が撮影する WebP サムネイル
     │   └── node-*.webp
-    ├── .build_cache.json               # 差分ビルドキャッシュ
-    └── index.html                      # 生成された自己完結型 Study Map ビューア
+    └── .build_cache.json               # 差分ビルドキャッシュ
 ```
 
 ### 詳細ドキュメント参照・同期ルール
@@ -85,7 +92,7 @@
 ### 命名規則
 - **ファイル名**
   - **ツール／ビューアモジュール (`study-map-tool/`)**: Python・JavaScript モジュールおよび共通CSSは `snake_case` に統一する（例: `build.py`, `resize_notifier.js`, `default_common.css`, `core_canvas.js`, `layout_engine.js`, `annotation_engine.js`, `persistence.js`）。
-  - **教材HTMLファイル（例: `sample-textbook/` 配下）**: `^(\d{2}(?:-\d{2})*)_(.+)\.html$`（2桁ゼロ埋め階層番号＋`_`＋スラッグ名）に従う（例: `01_overview.html`, `01-01-01_interactive_accordion.html`）。子ページを作るときは、すべての上位階層のページも必ず作る（例: `02-01_*.html` には `02_*.html` が必要）。完成した教材のビルドに `--allow-missing-parents` を使わない。
+  - **教材HTMLファイル（例: `sample-textbook/lessons/` 配下）**: `^(\d{2}(?:-\d{2})*)_(.+)\.html$`（2桁ゼロ埋め階層番号＋`_`＋スラッグ名）に従う（例: `01_overview.html`, `01-01-01_interactive_accordion.html`）。子ページを作るときは、すべての上位階層のページも必ず作る（例: `02-01_*.html` には `02_*.html` が必要）。完成した教材のビルドに `--allow-missing-parents` を使わない。
   - **新規追加コンテンツ・一般アセット**: 新規教材テンプレートや追加UIアセットを新設する場合は、既存ディレクトリ規約（`snake_case` または一般Webアセットでの `kebab-case`）をディレクトリ単位で統一し、大文字小文字や区切り文字を混在させない。
 - **関数・変数・クラス・定数**
   - **JavaScript**: 関数・変数は `camelCase`、定数は `UPPER_SNAKE_CASE`、公開名前空間は `window.StudyMap` とする。ES Module（`import`/`export`）は `file://` 互換性維持のため使用せず、IIFE 形式で記述する。

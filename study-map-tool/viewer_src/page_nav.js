@@ -1,0 +1,131 @@
+(function (global) {
+  "use strict";
+
+  // === Namespace & Constants ===
+  // While a page is being used, moves to the page before or after it in number order:
+  // a page, then its child pages, then the next page on the same level.
+  const StudyMap = (global.StudyMap = global.StudyMap || {});
+  const SCREEN_MARGIN = 24;
+  const LEFT_PADDING = 100;
+  const ANIMATED = { animate: true };
+
+  const dom = {};
+  let initialized = false;
+
+  // === Page Order ===
+  function getPageOrder() {
+    const nodes = StudyMap.state.tree.nodes || {};
+    const order = [];
+    function visit(ids) {
+      ids.forEach(function (id) {
+        const node = nodes[id];
+        if (!node) return;
+        if (!node.isVirtual) order.push(id);
+        visit(node.childrenIds || []);
+      });
+    }
+    visit(StudyMap.state.tree.rootIds || []);
+    return order;
+  }
+
+  function getNeighbors(nodeId) {
+    const order = getPageOrder();
+    const index = order.indexOf(nodeId);
+    return {
+      index: index,
+      total: order.length,
+      prev: index > 0 ? order[index - 1] : null,
+      next: index >= 0 && index < order.length - 1 ? order[index + 1] : null
+    };
+  }
+
+  function describe(nodeId) {
+    const node = StudyMap.state.tree.nodes[nodeId];
+    return node ? node.path + " " + StudyMap.layout.getPageLabel(node) : "";
+  }
+
+  // === Moving ===
+  // A page that fits is centered; a taller one shows its top just below this bar
+  function focusPage(nodeId) {
+    const rect = StudyMap.layout.getNodeRect(nodeId);
+    if (!rect) return;
+    const viewport = StudyMap.canvas.getViewportRect();
+    const vp = StudyMap.state.viewport;
+    const scale = Math.max(vp.scale, vp.lodThreshold * 1.1);
+    const top = dom.nav.getBoundingClientRect().bottom - viewport.top + SCREEN_MARGIN;
+    const availHeight = viewport.height - top - SCREEN_MARGIN;
+    const height = rect.height * scale;
+    const screenTop = height <= availHeight ? top + (availHeight - height) / 2 : top;
+    const centerY = (viewport.height + 40) / 2;
+    const wy = rect.y + (centerY - screenTop) / scale;
+    const fitsWidth = rect.width * scale <= viewport.width - LEFT_PADDING * 2;
+    const wx = fitsWidth ? rect.x + rect.width / 2 : rect.x + (viewport.width / 2 - LEFT_PADDING) / scale;
+    StudyMap.canvas.focusWorldPoint(wx, wy, scale, ANIMATED);
+  }
+
+  function goTo(nodeId) {
+    if (!nodeId) return;
+    StudyMap.canvas.setMode("interact", nodeId);
+    focusPage(nodeId);
+  }
+
+  // === Rendering ===
+  function setButton(button, nodeId, label) {
+    button.disabled = !nodeId;
+    button.title = nodeId ? label + "：" + describe(nodeId) : label + "はありません";
+  }
+
+  function render() {
+    const state = StudyMap.state;
+    const node = state.mode === "interact" ? state.tree.nodes[state.activeInteractNodeId] : null;
+    dom.nav.classList.toggle("is-hidden", !node);
+    if (!node) return;
+    const around = getNeighbors(node.id);
+    // The page below shows its title, so the bar shows only the number; the title is its tooltip
+    dom.number.textContent = node.path;
+    dom.number.title = describe(node.id);
+    dom.position.textContent = around.index + 1 + " / " + around.total;
+    setButton(dom.prev, around.prev, "前の教材");
+    setButton(dom.next, around.next, "次の教材");
+    dom.read.checked = StudyMap.records.isRead(node.id);
+  }
+
+  function step(delta) {
+    const around = getNeighbors(StudyMap.state.activeInteractNodeId);
+    goTo(delta < 0 ? around.prev : around.next);
+  }
+
+  // === Initialization ===
+  function init() {
+    if (initialized) return;
+    dom.nav = document.getElementById("page-nav");
+    dom.prev = document.getElementById("btn-page-prev");
+    dom.next = document.getElementById("btn-page-next");
+    dom.number = document.getElementById("page-nav-number");
+    dom.position = document.getElementById("page-nav-position");
+    dom.read = document.getElementById("page-nav-read");
+    if (!dom.nav || !dom.prev || !dom.next || !dom.read) return;
+    initialized = true;
+    dom.prev.addEventListener("click", function () {
+      step(-1);
+    });
+    dom.next.addEventListener("click", function () {
+      step(1);
+    });
+    dom.read.addEventListener("change", function () {
+      // A focused checkbox would keep the keyboard shortcuts from working
+      dom.read.blur();
+      StudyMap.records.setRead(StudyMap.state.activeInteractNodeId, dom.read.checked);
+    });
+    StudyMap.bus.on("mode:change", render);
+    StudyMap.bus.on("records:changed", render);
+    render();
+  }
+
+  // === Public Exports ===
+  StudyMap.pageNav = {
+    init: init,
+    getPageOrder: getPageOrder,
+    goTo: goTo
+  };
+})(window);

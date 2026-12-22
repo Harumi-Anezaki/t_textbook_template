@@ -6,11 +6,13 @@ from pathlib import Path
 from typing import Callable
 
 from PIL import Image
+import pytest
 
 from conftest import (
     DEFAULT_COMMON_CSS,
     RESIZE_NOTIFIER_JS,
     copy_clean_textbook,
+    pages_of,
     extract_script_json,
     remove_parent_page,
     run_build_cli,
@@ -52,11 +54,81 @@ def test_build_cli_error_cases(tmp_path: Path, run_build: Callable) -> None:
     # 3. Duplicate numeric prefix (01_a.html and 01_b.html)
     dup_dir = tmp_path / "dup_prefix"
     dup_dir.mkdir()
-    _write_html(dup_dir / "01_a.html", "<p>A</p>", title="A")
-    _write_html(dup_dir / "01_b.html", "<p>B</p>", title="B")
+    _write_html(pages_of(dup_dir) / "01_a.html", "<p>A</p>", title="A")
+    _write_html(pages_of(dup_dir) / "01_b.html", "<p>B</p>", title="B")
     proc_dup = run_build(dup_dir)
     assert proc_dup.returncode != 0
     assert proc_dup.stderr.strip() != ""
+
+
+def test_build_stores_page_text_for_search(tmp_path: Path) -> None:
+    body = (
+        "<h1>Heading &amp; more</h1>\n  <script>var hidden = 'script text';</script>"
+        "<style>.x { color: red; }</style><details><summary>Open</summary><p>Inside   closed\n part</p></details>"
+        "<template>template text</template><p>last</p>"
+    )
+    _write_html(pages_of(tmp_path) / "01_page.html", body, title="Page Title")
+    assert run_build_cli(tmp_path).returncode == 0
+    tree = extract_script_json((tmp_path / "index.html").read_text(encoding="utf-8"), "tree-data")
+    assert tree["nodes"]["node-01"]["text"] == "Heading & more OpenInside closed partlast"
+
+
+def _write_old_layout(book: Path) -> dict[str, bytes]:
+    """A textbook made before lessons/: pages, assets/ and images/ next to index.html."""
+    book.mkdir()
+    links = '<a href="./01_top.html#x">top</a><img src="./images/a.png"><a href="data/table.csv">csv</a>'
+    _write_html(book / "01_top.html", links + '<a href="https://example.com/">web</a>', title="Top")
+    _write_html(book / "01-01_child.html", '<link href="./assets/common.css">', title="Child")
+    for name, content in [("assets/common.css", "/* mine */"), ("images/a.png", "png"), ("data/table.csv", "1,2")]:
+        (book / name).parent.mkdir(exist_ok=True)
+        (book / name).write_text(content, encoding="utf-8")
+    note = {"id": "n", "type": "sticky", "anchorNodeId": "node-01-01", "dx": 0, "dy": 0, "data": {"text": "kept"}}
+    data = json.dumps({"version": 1, "updatedAt": "2026-01-01T00:00:00Z", "items": [note], "pageStates": {}})
+    (book / "index.html").write_text(f'<script id="annotation-data" type="application/json">{data}</script>', encoding="utf-8")
+    return {path.relative_to(book).as_posix(): path.read_bytes() for path in book.rglob("*") if path.is_file()}
+
+
+def test_build_moves_old_layout_into_lessons(tmp_path: Path) -> None:
+    book = tmp_path / "old"
+    before = _write_old_layout(book)
+
+    # Without the flag nothing changes, and the error says what to do
+    proc = run_build_cli(book)
+    assert proc.returncode == 1 and "--move-pages" in proc.stderr and "2 pages" in proc.stderr
+    assert {path.relative_to(book).as_posix(): path.read_bytes() for path in book.rglob("*") if path.is_file()} == before
+
+    proc = run_build_cli(book, "--move-pages")
+    assert proc.returncode == 0, proc.stderr
+    assert sorted(path.name for path in book.iterdir()) == [".build_cache.json", "backups", "data", "index.html", "lessons", "thumbnails"]
+    assert sorted(path.name for path in pages_of(book).iterdir()) == ["01-01_child.html", "01_top.html", "assets", "images"]
+    assert (pages_of(book) / "assets" / "common.css").read_text(encoding="utf-8") == "/* mine */"
+    # Only the link to a file left behind is reported
+    assert "01_top.html: data/table.csv" in proc.stderr and "a.png" not in proc.stderr and "example" not in proc.stderr
+    assert "Carried over 1 notes" in proc.stdout
+    tree = extract_script_json((book / "index.html").read_text(encoding="utf-8"), "tree-data")
+    assert tree["nodes"]["node-01-01"]["file"] == "./lessons/01-01_child.html"
+
+    proc = run_build_cli(book, "--move-pages")
+    assert proc.returncode == 1 and "no NN_title.html pages" in proc.stderr
+
+
+def test_build_move_failure_restores_every_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import page_folder
+
+    book = tmp_path / "old"
+    before = _write_old_layout(book)
+    rename = Path.rename
+
+    def fail_on_images(self: Path, target: Path) -> Path:
+        if self.name == "images" and target.parent.name == "lessons":
+            raise PermissionError("in use")
+        return rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", fail_on_images)
+    with pytest.raises(PermissionError):
+        page_folder.move_pages_into_folder(book)
+    assert not (book / "lessons").exists()
+    assert {path.relative_to(book).as_posix(): path.read_bytes() for path in book.rglob("*") if path.is_file()} == before
 
 
 def test_build_requires_every_parent_page(fresh_sample_book: Path, tmp_path: Path, run_build: Callable) -> None:
@@ -64,8 +136,8 @@ def test_build_requires_every_parent_page(fresh_sample_book: Path, tmp_path: Pat
     book = tmp_path / "gaps"
     book.mkdir()
     for name in ("01_top.html", "01-01-01_deep.html", "02-01_child.html", "03-01-01_deep.html"):
-        _write_html(book / name, "<p>page</p>", title=name)
-    before = {path.name: path.read_bytes() for path in book.iterdir()}
+        _write_html(pages_of(book) / name, "<p>page</p>", title=name)
+    before = {path.name: path.read_bytes() for path in pages_of(book).iterdir()}
 
     proc = run_build(book)
     assert proc.returncode == 1
@@ -77,7 +149,7 @@ def test_build_requires_every_parent_page(fresh_sample_book: Path, tmp_path: Pat
         ("03-01", "03-01-01_deep.html"),
     ]
     # A failed build leaves the folder untouched
-    assert {path.name: path.read_bytes() for path in book.iterdir()} == before
+    assert {path.name: path.read_bytes() for path in pages_of(book).iterdir()} == before
 
     # The sample is a model for real textbooks, so it must be complete
     assert run_build(fresh_sample_book).returncode == 0
@@ -135,7 +207,7 @@ def test_build_tree_virtual_parent_and_numeric_sorting(
     assert n01["depth"] == 0
     assert n01["parentId"] is None
     assert n01["childrenIds"] == ["node-01-01"]
-    assert n01["file"] == "./01_overview.html"
+    assert n01["file"] == "./lessons/01_overview.html"
     assert n01["thumbnail"] == "./thumbnails/node-01.webp"
 
     n02 = tree["nodes"]["node-02"]
@@ -157,9 +229,9 @@ def test_build_tree_virtual_parent_and_numeric_sorting(
     # Numeric sorting verification: 02 before 10, and 01-02 before 01-10
     sort_dir = tmp_path / "numeric_sort_book"
     copy_clean_textbook(fresh_sample_book, sort_dir)
-    _write_html(sort_dir / "10_extra_appendix.html", "<p>Appendix</p>", title="Appendix")
-    _write_html(sort_dir / "01-10_branch_ten.html", "<p>Ten</p>", title="Branch Ten")
-    _write_html(sort_dir / "01-02_branch_two.html", "<p>Two</p>")  # no <title> -> fallback
+    _write_html(pages_of(sort_dir) / "10_extra_appendix.html", "<p>Appendix</p>", title="Appendix")
+    _write_html(pages_of(sort_dir) / "01-10_branch_ten.html", "<p>Ten</p>", title="Branch Ten")
+    _write_html(pages_of(sort_dir) / "01-02_branch_two.html", "<p>Two</p>")  # no <title> -> fallback
 
     proc_sort = run_build(sort_dir, "--allow-missing-parents")
     assert proc_sort.returncode == 0, f"STDERR:\n{proc_sort.stderr}"
@@ -180,7 +252,7 @@ def test_build_assets_and_script_injection_idempotency(
     run_build: Callable,
 ) -> None:
     # Pre-seed custom assets/common.css and stale assets/resize_notifier.js
-    assets_dir = fresh_sample_book / "assets"
+    assets_dir = pages_of(fresh_sample_book) / "assets"
     assets_dir.mkdir(parents=True, exist_ok=True)
     custom_css = "/* user-custom-css */\nbody { background: #fafafa; }\n"
     (assets_dir / "common.css").write_text(custom_css, encoding="utf-8")
@@ -197,11 +269,11 @@ def test_build_assets_and_script_injection_idempotency(
     fresh2 = tmp_path / "fresh_css"
     copy_clean_textbook(fresh_sample_book, fresh2)
     assert run_build(fresh2).returncode == 0
-    assert (fresh2 / "assets" / "common.css").read_text(encoding="utf-8") == DEFAULT_COMMON_CSS.read_text(encoding="utf-8")
+    assert (pages_of(fresh2) / "assets" / "common.css").read_text(encoding="utf-8") == DEFAULT_COMMON_CSS.read_text(encoding="utf-8")
 
     # Rebuild twice to verify zero script duplication
     assert run_build(fresh_sample_book).returncode == 0
-    for html_file in fresh_sample_book.glob("*.html"):
+    for html_file in pages_of(fresh_sample_book).glob("*.html"):
         if html_file.name == "index.html":
             continue
         content = html_file.read_text(encoding="utf-8")
@@ -211,9 +283,9 @@ def test_build_assets_and_script_injection_idempotency(
     # Edge cases: uppercase </BODY>, missing </body>, and already-present without ./
     edge_dir = tmp_path / "inject_edges"
     edge_dir.mkdir()
-    _write_html(edge_dir / "01_upper.html", "<p>Upper</p>", title="Upper", closing_tag="</BODY>")
-    _write_html(edge_dir / "02_nobody.html", "<p>NoBody</p>", title="NoBody", wrap_body=False)
-    (edge_dir / "03_preinjected.html").write_text(
+    _write_html(pages_of(edge_dir) / "01_upper.html", "<p>Upper</p>", title="Upper", closing_tag="</BODY>")
+    _write_html(pages_of(edge_dir) / "02_nobody.html", "<p>NoBody</p>", title="NoBody", wrap_body=False)
+    (pages_of(edge_dir) / "03_preinjected.html").write_text(
         '<!DOCTYPE html><html><head><title>Pre</title></head><body><p>Pre</p><script src="assets/resize_notifier.js"></script></body></html>\n',
         encoding="utf-8",
     )
@@ -221,14 +293,14 @@ def test_build_assets_and_script_injection_idempotency(
     assert run_build(edge_dir).returncode == 0
     assert run_build(edge_dir).returncode == 0
 
-    upper_txt = (edge_dir / "01_upper.html").read_text(encoding="utf-8")
+    upper_txt = (pages_of(edge_dir) / "01_upper.html").read_text(encoding="utf-8")
     assert len(SCRIPT_INJECT_RE.findall(upper_txt)) == 1
     assert upper_txt.index("resize_notifier.js") < upper_txt.index("</BODY>")
 
-    nobody_txt = (edge_dir / "02_nobody.html").read_text(encoding="utf-8")
+    nobody_txt = (pages_of(edge_dir) / "02_nobody.html").read_text(encoding="utf-8")
     assert len(SCRIPT_INJECT_RE.findall(nobody_txt)) == 1
 
-    pre_txt = (edge_dir / "03_preinjected.html").read_text(encoding="utf-8")
+    pre_txt = (pages_of(edge_dir) / "03_preinjected.html").read_text(encoding="utf-8")
     assert len(SCRIPT_INJECT_RE.findall(pre_txt)) == 1
 
 
@@ -239,7 +311,7 @@ def test_build_webp_thumbnails_tight_height_and_differential_cache(
 ) -> None:
     # Add a deliberately short page to verify tight height measurement (< 800, no blank padding)
     _write_html(
-        fresh_sample_book / "03_short.html",
+        pages_of(fresh_sample_book) / "03_short.html",
         "<div style='height: 180px; margin: 0;'>Short content</div>",
         title="Short Page",
     )
@@ -278,7 +350,7 @@ def test_build_webp_thumbnails_tight_height_and_differential_cache(
         assert (thumbs_dir / f"{node_id}.webp").stat().st_mtime_ns == prev_mtime
 
     # Edit only 01_overview.html -> ONLY node-01.webp should be regenerated
-    overview_path = fresh_sample_book / "01_overview.html"
+    overview_path = pages_of(fresh_sample_book) / "01_overview.html"
     overview_path.write_text(
         overview_path.read_text(encoding="utf-8").replace("</body>", "<p>Edited</p></body>"),
         encoding="utf-8",
@@ -306,7 +378,7 @@ def test_build_webp_thumbnails_tight_height_and_differential_cache(
     # Orphan thumbnail & stale page cleanup + --force recaps all
     orphan_webp = thumbs_dir / "node-99.webp"
     orphan_webp.write_bytes(b"stale")
-    (fresh_sample_book / "03_short.html").unlink()
+    (pages_of(fresh_sample_book) / "03_short.html").unlink()
     proc5 = run_build(fresh_sample_book, "--force")
     assert proc5.returncode == 0
     assert not orphan_webp.exists()
@@ -387,3 +459,18 @@ def test_build_annotation_inheritance_and_corrupt_fallback(
     fallback_ann = extract_script_json(index_path.read_text(encoding="utf-8"), "annotation-data")
     assert fallback_ann["version"] == 1
     assert fallback_ann["items"] == []
+
+
+def test_build_counts_quiz_questions(tmp_path: Path) -> None:
+    body = (
+        '<section class="quiz" data-answer="b"><p>Q1</p></section>'
+        '<fieldset class="quiz-card" data-answer="a"><legend>Q2</legend></fieldset>'
+        '<template><section data-answer="c"></section></template>'
+        "<script>var markup = '<div data-answer=\"d\"></div>';</script>"
+    )
+    _write_html(pages_of(tmp_path) / "01_quiz.html", body, title="Quiz")
+    _write_html(pages_of(tmp_path) / "01-01_plain.html", "<p>no quiz</p>", title="Plain")
+    assert run_build_cli(tmp_path).returncode == 0
+    nodes = extract_script_json((tmp_path / "index.html").read_text(encoding="utf-8"), "tree-data")["nodes"]
+    assert nodes["node-01"]["quizCount"] == 2
+    assert nodes["node-01-01"]["quizCount"] == 0

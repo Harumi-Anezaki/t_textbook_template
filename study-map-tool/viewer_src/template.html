@@ -56,6 +56,10 @@
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h14v5H3zM3 12h14v4H3z"/></svg>
           <span>フレーム</span>
         </button>
+        <button type="button" id="btn-toggle-records" class="toolbar-btn" title="学習の記録・しおり・リセット" aria-label="記録">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5l1.5 1.5L7.5 4M3.5 10.5l1.5 1.5 2.5-2.5M10 5.5h6.5M10 11h6.5M4 15.5h3M10 15.5h6.5"/></svg>
+          <span>記録</span>
+        </button>
       </div>
       <div class="toolbar-sep" aria-hidden="true"></div>
         <button type="button" id="btn-save" class="toolbar-btn toolbar-btn-primary" title="index.html を保存 (Ctrl+S)" aria-label="保存">
@@ -161,13 +165,44 @@
       <button type="button" id="btn-exit-interact" title="移動モードへ戻る (Esc / H)">操作を終了</button>
     </div>
 
-    <section id="search-bar" class="floating-panel is-hidden" aria-label="Search">
+    <nav id="page-nav" class="is-hidden" aria-label="前後の教材">
+      <button type="button" id="btn-page-prev" class="page-nav-btn">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 5l-5 5 5 5"/></svg>
+        <span>前へ</span>
+      </button>
+      <div class="page-nav-current">
+        <span id="page-nav-number" class="page-nav-number"></span>
+        <span id="page-nav-position" class="page-nav-position"></span>
+      </div>
+      <label class="page-nav-read" title="読み終えた教材に「済」の印を付ける">
+        <input type="checkbox" id="page-nav-read">
+        <span>済</span>
+      </label>
+      <button type="button" id="btn-page-next" class="page-nav-btn">
+        <span>次へ</span>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 5l5 5-5 5"/></svg>
+      </button>
+    </nav>
+
+    <section id="search-bar" class="floating-panel is-hidden" aria-label="検索">
       <div class="search-row">
-        <input type="text" id="search-input" placeholder="単元・付箋・テキスト・コメント・フレームを検索..." autocomplete="off">
-        <span id="search-count">0/0</span>
-        <button type="button" id="search-prev" title="Previous result">▲</button>
-        <button type="button" id="search-next" title="Next result">▼</button>
-        <button type="button" id="search-close" title="Close search (Esc)">✕</button>
+        <label class="search-field">
+          <svg class="search-field-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M14 9A5 5 0 1 1 4 9a5 5 0 0 1 10 0zM12.6 12.6L17 17"/></svg>
+          <input type="text" id="search-input" placeholder="教材の本文・タイトル・書き込みを検索" autocomplete="off" spellcheck="false" aria-label="検索する言葉">
+          <button type="button" id="search-clear" class="search-icon-btn is-hidden" title="入力を消す" aria-label="入力を消す">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8"/></svg>
+          </button>
+        </label>
+        <span id="search-count" aria-live="polite"></span>
+        <button type="button" id="search-prev" class="search-icon-btn" title="前の結果 (Shift+Enter)" aria-label="前の結果">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 12.5l5-5 5 5"/></svg>
+        </button>
+        <button type="button" id="search-next" class="search-icon-btn" title="次の結果 (Enter)" aria-label="次の結果">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg>
+        </button>
+        <button type="button" id="search-close" class="search-icon-btn" title="閉じる (Esc)" aria-label="検索を閉じる">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+        </button>
       </div>
       <div id="search-results"></div>
     </section>
@@ -185,6 +220,46 @@
       </div>
       <div id="frame-list" class="panel-list"></div>
     </aside>
+
+    <aside id="record-panel" class="floating-panel is-hidden" aria-label="学習の記録">
+      <div class="panel-header record-panel-header">
+        <strong>学習の記録</strong>
+        <button type="button" id="record-close" class="search-icon-btn" title="閉じる" aria-label="学習の記録を閉じる">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+        </button>
+      </div>
+      <div id="record-panel-body" class="record-panel-body">
+        <div id="record-summary" class="record-summary"></div>
+        <section class="record-section" aria-label="しおり">
+          <div class="record-section-head">
+            <strong>しおり</strong>
+            <button type="button" id="btn-add-bookmark" class="record-small-btn">現在地を登録</button>
+          </div>
+          <div id="bookmark-list" class="record-list"></div>
+        </section>
+        <section class="record-section" aria-label="教材ごとの記録">
+          <div class="record-section-head">
+            <strong>教材ごとの記録</strong>
+          </div>
+          <div id="record-page-list" class="record-list"></div>
+        </section>
+      </div>
+      <div class="record-panel-footer">
+        <button type="button" id="btn-reset-all" class="record-reset-btn">保存した情報をすべてリセット</button>
+      </div>
+    </aside>
+
+    <div id="reset-dialog" class="is-hidden" role="dialog" aria-modal="true" aria-labelledby="reset-dialog-title">
+      <div class="reset-dialog-box">
+        <strong id="reset-dialog-title">保存した情報をすべてリセットしますか？</strong>
+        <p>書き込み、教材の操作状態、読んだ印、学習時間、クイズの成績、しおり、書き込みの設定をすべて消して、教材を作ったときの状態に戻します。</p>
+        <p>リセットは戻せません。ただし、保存するまでファイルは変わりません。</p>
+        <div class="reset-dialog-actions">
+          <button type="button" id="btn-reset-cancel" class="reset-dialog-btn">やめる</button>
+          <button type="button" id="btn-reset-confirm" class="reset-dialog-btn is-danger">リセットする</button>
+        </div>
+      </div>
+    </div>
 
     <div id="minimap" aria-label="Minimap">
       <canvas id="minimap-canvas" width="200" height="130"></canvas>

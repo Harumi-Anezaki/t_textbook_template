@@ -2,7 +2,7 @@
   "version": 1,
   "sharedHashes": {
     "commonCss": "9d8531f8906cf426b450575ddc454b977ecfb43f8d1985388afef003775fa342",
-    "resizeNotifierJs": "66d85a4a56d2839263bd5f732564a44dd8efce2c79a578fff877a1e0b5c3772f"
+    "resizeNotifierJs": "f06207531d10724e35e70273ecd79845a2df6637d466c3f737f244af45cafcc2"
   },
   "pages": {
     "01_overview.html": {
@@ -47,7 +47,7 @@
     },
     "02-01-01_quiz.html": {
       "nodeId": "node-02-01-01",
-      "htmlHash": "71a8660e51477c455293b5fdf56fbc6efd7b729ecee94f03049372dcb003e16e",
+      "htmlHash": "1b2aa5ff53611968486f5d372023029232a4fa4402f60cf9fad9fa90f52fdeff",
       "width": 960,
       "height": 1044,
       "title": "02-01-01. 理解度確認クイズ | Self-Check Quiz",

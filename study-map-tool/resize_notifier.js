@@ -31,6 +31,12 @@
   var baselineState = null;
   var lastStateJson = "null";
   var captureTimer = null;
+  var isSearchReady = false;
+  var pendingSearch = null;
+  var lastQuizJson = "";
+  var lastActivityPost = 0;
+  // The viewer counts study time only while the user is active, which these messages show
+  var ACTIVITY_INTERVAL_MS = 15000;
 
   // === Size Measurement ===
   // Measure with viewport-dependent sizing (100vh, quirks-mode fill) neutralized.
@@ -282,6 +288,7 @@
       lastStateJson = json;
       window.parent.postMessage({ type: "page-state", state: state }, "*");
     }
+    reportQuizResults();
   }
 
   function scheduleStateCapture() {
@@ -301,6 +308,68 @@
     if (event.isTrusted) {
       hasUserActed = true;
       scheduleStateCapture();
+    }
+  }
+
+  // === Quiz Results ===
+  // Every element with data-answer is a question. It counts as answered once a choice is
+  // made and the page shows its feedback, and as correct when the choice equals data-answer.
+  function trimValue(value) {
+    return String(value).trim();
+  }
+
+  function getChosenValues(quiz) {
+    var checked = quiz.querySelectorAll('input[type="radio"]:checked, input[type="checkbox"]:checked');
+    var values = Array.from(checked, function (el) {
+      return trimValue(el.value);
+    });
+    if (values.length === 0) {
+      quiz.querySelectorAll('select, input[type="text"], input:not([type])').forEach(function (el) {
+        if (trimValue(el.value)) values.push(trimValue(el.value));
+      });
+    }
+    return values;
+  }
+
+  function isShownFeedback(el) {
+    return el.getClientRects().length > 0 && trimValue(el.textContent) !== "";
+  }
+
+  function readQuizResults() {
+    var quizzes = document.querySelectorAll("[data-answer]");
+    var result = { total: quizzes.length, answered: 0, correct: 0 };
+    quizzes.forEach(function (quiz) {
+      var values = getChosenValues(quiz);
+      var feedback = quiz.querySelector(".quiz-feedback");
+      if (values.length === 0 || (feedback && !isShownFeedback(feedback))) {
+        return;
+      }
+      var expected = quiz.getAttribute("data-answer").split(",").map(trimValue).filter(Boolean);
+      result.answered += 1;
+      if (values.sort().join(",") === expected.sort().join(",")) {
+        result.correct += 1;
+      }
+    });
+    return result;
+  }
+
+  // Sent only after the user answers, so a page that does not show restored answers again
+  // leaves the saved results alone
+  function reportQuizResults() {
+    var result = readQuizResults();
+    var json = JSON.stringify(result);
+    if (result.total === 0 || json === lastQuizJson) {
+      return;
+    }
+    lastQuizJson = json;
+    window.parent.postMessage({ type: "quiz-result", total: result.total, answered: result.answered, correct: result.correct }, "*");
+  }
+
+  function onActivity() {
+    var now = Date.now();
+    if (now - lastActivityPost >= ACTIVITY_INTERVAL_MS) {
+      lastActivityPost = now;
+      window.parent.postMessage({ type: "page-activity" }, "*");
     }
   }
 
@@ -348,13 +417,26 @@
   }
 
   function startPostingSize() {
+    if (!canPostSize) {
+      lastQuizJson = JSON.stringify(readQuizResults());
+    }
     canPostSize = true;
     scheduleMeasure();
+    isSearchReady = true;
+    runPendingSearch();
   }
 
   function onMessage(event) {
     var data = event.data;
-    if (event.source !== window.parent || !data || data.type !== "page-restore" || isRestored) {
+    if (event.source !== window.parent || !data) {
+      return;
+    }
+    if (data.type === "search-highlight") {
+      pendingSearch = data;
+      runPendingSearch();
+      return;
+    }
+    if (data.type !== "page-restore" || isRestored) {
       return;
     }
     if (data.state) {
@@ -373,6 +455,160 @@
     baselineState = readPageState();
     window.parent.postMessage({ type: "page-ready" }, "*");
     window.setTimeout(startPostingSize, RESTORE_TIMEOUT_MS);
+  }
+
+  // === Search Highlighting ===
+  // The build reads this file's text in the same way (whitespace runs collapsed), so the
+  // n-th match the viewer lists is the n-th match found here
+  var SEARCH_SKIPPED_TAGS = ["script", "style", "noscript", "template"];
+  var SEARCH_HIGHLIGHT = "study-map-search";
+  var SEARCH_ACTIVE_HIGHLIGHT = "study-map-search-active";
+  var MAX_SEARCH_RANGES = 500;
+
+  function isSearchableText(node) {
+    for (var el = node.parentElement; el; el = el.parentElement) {
+      if (SEARCH_SKIPPED_TAGS.indexOf(el.localName) !== -1) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // Lowercased one character at a time, so every character keeps its own position
+  function toSearchKey(text) {
+    var key = "";
+    var lastWasSpace = true;
+    for (var i = 0; i < text.length; i += 1) {
+      var ch = text.charAt(i);
+      var isSpace = /\s/.test(ch);
+      if (isSpace && lastWasSpace) {
+        continue;
+      }
+      var lower = isSpace ? " " : ch.toLowerCase();
+      key += lower.length === 1 ? lower : ch;
+      lastWasSpace = isSpace;
+    }
+    return key.replace(/ $/, "");
+  }
+
+  function readSearchText() {
+    var chars = [];
+    var nodes = [];
+    var offsets = [];
+    var lastWasSpace = true;
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (var node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!isSearchableText(node)) {
+        continue;
+      }
+      for (var i = 0; i < node.data.length; i += 1) {
+        var ch = node.data.charAt(i);
+        var isSpace = /\s/.test(ch);
+        if (isSpace && lastWasSpace) {
+          continue;
+        }
+        var lower = isSpace ? " " : ch.toLowerCase();
+        chars.push(lower.length === 1 ? lower : ch);
+        nodes.push(node);
+        offsets.push(i);
+        lastWasSpace = isSpace;
+      }
+    }
+    return { text: chars.join(""), nodes: nodes, offsets: offsets };
+  }
+
+  function findSearchRanges(query) {
+    var ranges = [];
+    if (!query || !document.body) {
+      return ranges;
+    }
+    var index = readSearchText();
+    var from = 0;
+    while (ranges.length < MAX_SEARCH_RANGES) {
+      var at = index.text.indexOf(query, from);
+      if (at === -1) {
+        break;
+      }
+      var last = at + query.length - 1;
+      var range = document.createRange();
+      range.setStart(index.nodes[at], index.offsets[at]);
+      range.setEnd(index.nodes[last], index.offsets[last] + 1);
+      ranges.push(range);
+      from = at + query.length;
+    }
+    return ranges;
+  }
+
+  function canHighlight() {
+    return typeof Highlight === "function" && Boolean(window.CSS && window.CSS.highlights);
+  }
+
+  function ensureSearchStyle() {
+    if (document.getElementById("study-map-search-style")) {
+      return;
+    }
+    var style = document.createElement("style");
+    style.id = "study-map-search-style";
+    style.textContent =
+      "::highlight(" + SEARCH_HIGHLIGHT + "){background-color:#fde68a;color:inherit}" +
+      "::highlight(" + SEARCH_ACTIVE_HIGHLIGHT + "){background-color:#f97316;color:#ffffff}";
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  function setHighlight(name, ranges) {
+    if (ranges.length === 0) {
+      window.CSS.highlights.delete(name);
+      return;
+    }
+    var highlight = new Highlight();
+    ranges.forEach(function (range) {
+      highlight.add(range);
+    });
+    highlight.priority = name === SEARCH_ACTIVE_HIGHLIGHT ? 1 : 0;
+    window.CSS.highlights.set(name, highlight);
+  }
+
+  // Text in a closed section has no box, so the nearest shown ancestor stands in for it
+  function locateRange(range) {
+    var rect = range.getBoundingClientRect();
+    var hidden = rect.width === 0 && rect.height === 0;
+    for (var el = range.startContainer.parentElement; hidden && el && el !== document.body; el = el.parentElement) {
+      var box = el.getBoundingClientRect();
+      if (box.width > 0 && box.height > 0) {
+        rect = box;
+        break;
+      }
+    }
+    return {
+      rect: { x: rect.left + window.scrollX, y: rect.top + window.scrollY, width: rect.width, height: rect.height },
+      hidden: hidden
+    };
+  }
+
+  // Highlights never change the page itself, so its saved state stays as it was
+  function runPendingSearch() {
+    if (!isSearchReady || !pendingSearch) {
+      return;
+    }
+    var request = pendingSearch;
+    pendingSearch = null;
+    var ranges = findSearchRanges(toSearchKey(String(request.query || "")));
+    var activeIndex = Number(request.activeIndex);
+    var active = activeIndex >= 0 && ranges.length > 0 ? ranges[Math.min(activeIndex, ranges.length - 1)] : null;
+    if (canHighlight()) {
+      if (ranges.length > 0) {
+        ensureSearchStyle();
+      }
+      setHighlight(SEARCH_HIGHLIGHT, ranges);
+      setHighlight(SEARCH_ACTIVE_HIGHLIGHT, active ? [active] : []);
+    }
+    if (request.requestId) {
+      var found = active ? locateRange(active) : { rect: null, hidden: false };
+      window.parent.postMessage(
+        { type: "search-located", requestId: request.requestId, rect: found.rect, hidden: found.hidden },
+        "*"
+      );
+    }
   }
 
   // === Observers ===
@@ -509,6 +745,9 @@
   window.addEventListener("message", onMessage);
   ["click", "input", "change", "keydown"].forEach(function (type) {
     document.addEventListener(type, onUserInput, true);
+  });
+  ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"].forEach(function (type) {
+    document.addEventListener(type, onActivity, { capture: true, passive: true });
   });
 
   window.addEventListener("load", scheduleMeasure);

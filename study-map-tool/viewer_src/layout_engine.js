@@ -79,6 +79,8 @@
         path: String(src.path || ""),
         segments: Array.isArray(src.segments) ? src.segments.slice() : [],
         title: String(src.title || src.id),
+        text: String(src.text || ""),
+        quizCount: Number(src.quizCount) > 0 ? Math.floor(Number(src.quizCount)) : 0,
         file: src.file || null,
         thumbnail: src.thumbnail || null,
         isVirtual: isVirtual,
@@ -223,6 +225,17 @@
     };
   }
 
+  // The number is shown on its own, so a title that starts with it does not repeat it
+  function getPageLabel(node) {
+    const title = String(node.title || "").replace(/\s+/g, " ").trim() || node.path || node.id;
+    const path = String(node.path || "");
+    if (path && title.indexOf(path) === 0) {
+      const rest = title.slice(path.length).replace(/^[\s.:：、。_-]+/, "");
+      if (rest) return rest;
+    }
+    return title;
+  }
+
   function findAnchorNodeAt(wx, wy) {
     const nodes = StudyMap.state.tree.nodes || {};
     let bestReal = null;
@@ -331,24 +344,42 @@
     return link;
   }
 
+  // The user marks a page as read here; the mark belongs to the study records
+  function createReadToggle(node) {
+    const toggle = global.document.createElement("input");
+    toggle.type = "checkbox";
+    toggle.className = "node-read-toggle";
+    toggle.title = "済（読み終えた印）";
+    toggle.setAttribute("aria-label", node.title + " を済にする");
+    toggle.tabIndex = -1;
+    toggle.checked = StudyMap.records.isRead(node.id);
+    toggle.addEventListener("change", function () {
+      // A focused checkbox would keep the keyboard shortcuts from working
+      toggle.blur();
+      StudyMap.records.setRead(node.id, toggle.checked);
+    });
+    return toggle;
+  }
+
   function createNodeCard(node) {
     const doc = global.document;
     const card = doc.createElement("div");
     card.className = "node-card" + (node.isVirtual ? " is-virtual" : "");
     card.setAttribute("data-node-id", node.id);
 
+    // The page shows its own title, so the header holds only the number; the title is its tooltip
     const header = doc.createElement("div");
     header.className = "node-card-header";
+    header.title = node.title;
+    if (!node.isVirtual) {
+      header.appendChild(createReadToggle(node));
+      card.classList.toggle("is-read", StudyMap.records.isRead(node.id));
+    }
 
     const pathBadge = doc.createElement("span");
     pathBadge.className = "node-path-badge";
     pathBadge.textContent = node.path || node.id;
     header.appendChild(pathBadge);
-
-    const titleSpan = doc.createElement("span");
-    titleSpan.className = "node-title-text";
-    titleSpan.textContent = node.title;
-    header.appendChild(titleSpan);
 
     card.appendChild(header);
 
@@ -365,8 +396,7 @@
         card: card,
         contentBox: null,
         mediaEl: null,
-        mediaKind: "virtual",
-        titleSpan: titleSpan
+        mediaKind: "virtual"
       };
     }
 
@@ -379,8 +409,7 @@
       card: card,
       contentBox: contentBox,
       mediaEl: null,
-      mediaKind: "none",
-      titleSpan: titleSpan
+      mediaKind: "none"
     };
   }
 
@@ -488,7 +517,8 @@
       }
 
       card.classList.remove("is-culled");
-      if (isCloseLod) {
+      // A page passed during an animated move keeps its image
+      if (isCloseLod && (entry.mediaKind === "iframe" || !state.viewport.isAnimating)) {
         setCardMedia(entry, node, "iframe");
       } else {
         setCardMedia(entry, node, node.thumbnail ? "thumb" : "culled");
@@ -588,6 +618,7 @@
     init: init,
     computeLayout: computeLayout,
     getNodeRect: getNodeRect,
+    getPageLabel: getPageLabel,
     findAnchorNodeAt: findAnchorNodeAt,
     renderTreeNodes: renderTreeNodes,
     reloadPages: reloadPages

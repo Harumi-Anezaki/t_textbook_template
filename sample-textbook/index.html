@@ -22,6 +22,9 @@
   --accent-contrast: #ffffff;
   --danger: #dc2626;
   --danger-soft: #fee2e2;
+  --danger-strong: #b91c1c;
+  --success: #16a34a;
+  --success-soft: #dcfce7;
   --warning-bg: #fef3c7;
   --warning-border: #f59e0b;
   --shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.08);
@@ -269,6 +272,24 @@ html, body {
 /* Clicks belong to the annotation tools in this mode */
 #app[data-mode="annotate"] .node-open-link {
   visibility: hidden;
+}
+
+.node-read-toggle {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--success);
+  cursor: pointer;
+}
+
+#app[data-mode="annotate"] .node-read-toggle {
+  pointer-events: none;
+}
+
+.node-card.is-read .node-path-badge {
+  background: var(--success-soft);
+  color: var(--success);
 }
 
 .node-card.is-interacting .node-card-header {
@@ -594,6 +615,110 @@ img.node-thumb {
   background: rgba(255, 255, 255, 0.28);
 }
 
+/* === Previous / Next Page Bar === */
+#page-nav {
+  position: fixed;
+  top: calc(var(--toolbar-bottom, 56px) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 49;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100vw - 176px);
+  padding: 4px;
+  background: rgba(255, 255, 255, 0.97);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+
+.page-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.page-nav-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.page-nav-btn:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.page-nav-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.page-nav-current {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 10px;
+  border-left: 1px solid var(--bg-hover);
+  border-right: 1px solid var(--bg-hover);
+  font-size: 12px;
+}
+
+.page-nav-number {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.page-nav-position {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.page-nav-read {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 8px;
+  border-right: 1px solid var(--bg-hover);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.page-nav-read input {
+  margin: 0;
+  accent-color: var(--success);
+}
+
+@media (max-width: 800px) {
+  .page-nav-btn span,
+  .page-nav-read span {
+    display: none;
+  }
+}
+
 /* === Floating Panels (Search, Layers, Frames) === */
 .floating-panel {
   position: fixed;
@@ -607,83 +732,237 @@ img.node-thumb {
 #search-bar {
   top: calc(var(--toolbar-bottom, 50px) + 54px);
   right: 16px;
-  width: 360px;
+  width: 400px;
   max-width: calc(100vw - 32px);
-  padding: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - var(--toolbar-bottom, 50px) - 80px);
 }
 
 .search-row {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+}
+
+.search-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 4px 0 10px;
+  margin-right: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  cursor: text;
+}
+
+.search-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.search-field-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+#search-bar svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 #search-input {
   flex: 1;
   min-width: 0;
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  font-size: 12px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+#search-input::placeholder {
+  color: var(--text-muted);
 }
 
 #search-count {
-  min-width: 38px;
+  min-width: 44px;
+  padding: 0 4px;
   text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.search-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.search-icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.search-icon-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.search-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+#search-clear {
+  width: 24px;
+  height: 24px;
+}
+
+#search-results {
+  flex: 1;
+  min-height: 0;
+  max-height: 420px;
+  overflow-y: auto;
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.search-empty {
+  margin: 4px 0;
+  padding: 10px 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.search-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.search-group-title:not(:first-child) {
+  margin-top: 6px;
+  border-top: 1px solid var(--bg-hover);
+}
+
+.search-group-count {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.search-page-row,
+.search-result-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-page-row:hover,
+.search-result-row:hover {
+  background: var(--bg-surface-muted);
+}
+
+.search-page-row.is-active,
+.search-result-row.is-active {
+  background: var(--accent-soft);
+}
+
+.search-page-number {
+  flex-shrink: 0;
   font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.search-page-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.search-page-count {
+  flex-shrink: 0;
   font-size: 11px;
   color: var(--text-muted);
 }
 
-#search-bar button {
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface-muted);
-  cursor: pointer;
-}
-
-#search-bar button:hover {
-  background: var(--bg-hover);
-}
-
-#search-results {
-  max-height: 240px;
-  overflow-y: auto;
-  margin-top: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.search-result-row,
-.search-result-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  font-size: 12px;
-}
-
-.search-result-row:hover,
-.search-result-row.is-active,
-.search-result-item:hover,
-.search-result-item.is-active {
-  background: var(--accent-soft);
+.search-result-row.is-page-text {
+  padding-left: 20px;
 }
 
 .search-result-kind {
-  font-size: 10px;
-  padding: 1px 5px;
+  flex-shrink: 0;
+  padding: 0 6px;
   border-radius: 4px;
   background: var(--bg-hover);
   color: var(--text-secondary);
-  flex-shrink: 0;
+  font-size: 10px;
+  line-height: 18px;
+}
+
+.search-snippet {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-all;
+}
+
+#search-results mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: #fde68a;
+  color: var(--text-primary);
 }
 
 .side-panel {
@@ -754,6 +1033,294 @@ img.node-thumb {
 .layer-row button:hover,
 .frame-row button:hover {
   background: var(--bg-hover);
+}
+
+/* === Study Records Panel === */
+#record-panel {
+  top: calc(var(--toolbar-bottom, 50px) + 54px);
+  right: 16px;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - var(--toolbar-bottom, 50px) - 80px);
+  display: flex;
+  flex-direction: column;
+}
+
+.record-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 6px 6px 12px;
+}
+
+.record-panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.record-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-muted);
+}
+
+.record-summary-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.record-summary-label {
+  flex-shrink: 0;
+  width: 72px;
+  color: var(--text-secondary);
+}
+
+.record-summary-value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.record-progress {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-hover);
+  overflow: hidden;
+}
+
+.record-progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--success);
+}
+
+.record-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.record-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.record-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.record-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+}
+
+.record-row:hover {
+  background: var(--bg-surface-muted);
+}
+
+.record-read-toggle {
+  flex-shrink: 0;
+  margin: 0 2px;
+  accent-color: var(--success);
+  cursor: pointer;
+}
+
+.record-page-link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.record-page-link:hover .record-page-title {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.record-page-number {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.record-page-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.record-page-meta {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.bookmark-name {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+}
+
+.bookmark-name:hover,
+.bookmark-name:focus {
+  border-color: var(--border-subtle);
+  background: var(--bg-surface);
+  outline: none;
+}
+
+.record-small-btn,
+.record-icon-btn {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.record-icon-btn {
+  width: 26px;
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.record-small-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.record-icon-btn:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.record-empty {
+  margin: 0;
+  padding: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.record-panel-footer {
+  padding: 10px 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.record-reset-btn {
+  width: 100%;
+  height: 32px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--danger);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.record-reset-btn:hover {
+  background: var(--danger-soft);
+}
+
+/* === Reset Dialog === */
+#reset-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.reset-dialog-box {
+  width: 420px;
+  max-width: 100%;
+  padding: 18px 20px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-lg);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.reset-dialog-box p {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+}
+
+.reset-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.reset-dialog-btn {
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.reset-dialog-btn:hover {
+  background: var(--bg-hover);
+}
+
+.reset-dialog-btn.is-danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--accent-contrast);
+}
+
+.reset-dialog-btn.is-danger:hover {
+  background: var(--danger-strong);
 }
 
 /* === Minimap === */
@@ -1254,6 +1821,10 @@ img.node-thumb {
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h14v5H3zM3 12h14v4H3z"/></svg>
           <span>フレーム</span>
         </button>
+        <button type="button" id="btn-toggle-records" class="toolbar-btn" title="学習の記録・しおり・リセット" aria-label="記録">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5l1.5 1.5L7.5 4M3.5 10.5l1.5 1.5 2.5-2.5M10 5.5h6.5M10 11h6.5M4 15.5h3M10 15.5h6.5"/></svg>
+          <span>記録</span>
+        </button>
       </div>
       <div class="toolbar-sep" aria-hidden="true"></div>
         <button type="button" id="btn-save" class="toolbar-btn toolbar-btn-primary" title="index.html を保存 (Ctrl+S)" aria-label="保存">
@@ -1359,13 +1930,44 @@ img.node-thumb {
       <button type="button" id="btn-exit-interact" title="移動モードへ戻る (Esc / H)">操作を終了</button>
     </div>
 
-    <section id="search-bar" class="floating-panel is-hidden" aria-label="Search">
+    <nav id="page-nav" class="is-hidden" aria-label="前後の教材">
+      <button type="button" id="btn-page-prev" class="page-nav-btn">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 5l-5 5 5 5"/></svg>
+        <span>前へ</span>
+      </button>
+      <div class="page-nav-current">
+        <span id="page-nav-number" class="page-nav-number"></span>
+        <span id="page-nav-position" class="page-nav-position"></span>
+      </div>
+      <label class="page-nav-read" title="読み終えた教材に「済」の印を付ける">
+        <input type="checkbox" id="page-nav-read">
+        <span>済</span>
+      </label>
+      <button type="button" id="btn-page-next" class="page-nav-btn">
+        <span>次へ</span>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 5l5 5-5 5"/></svg>
+      </button>
+    </nav>
+
+    <section id="search-bar" class="floating-panel is-hidden" aria-label="検索">
       <div class="search-row">
-        <input type="text" id="search-input" placeholder="単元・付箋・テキスト・コメント・フレームを検索..." autocomplete="off">
-        <span id="search-count">0/0</span>
-        <button type="button" id="search-prev" title="Previous result">▲</button>
-        <button type="button" id="search-next" title="Next result">▼</button>
-        <button type="button" id="search-close" title="Close search (Esc)">✕</button>
+        <label class="search-field">
+          <svg class="search-field-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M14 9A5 5 0 1 1 4 9a5 5 0 0 1 10 0zM12.6 12.6L17 17"/></svg>
+          <input type="text" id="search-input" placeholder="教材の本文・タイトル・書き込みを検索" autocomplete="off" spellcheck="false" aria-label="検索する言葉">
+          <button type="button" id="search-clear" class="search-icon-btn is-hidden" title="入力を消す" aria-label="入力を消す">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8"/></svg>
+          </button>
+        </label>
+        <span id="search-count" aria-live="polite"></span>
+        <button type="button" id="search-prev" class="search-icon-btn" title="前の結果 (Shift+Enter)" aria-label="前の結果">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 12.5l5-5 5 5"/></svg>
+        </button>
+        <button type="button" id="search-next" class="search-icon-btn" title="次の結果 (Enter)" aria-label="次の結果">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg>
+        </button>
+        <button type="button" id="search-close" class="search-icon-btn" title="閉じる (Esc)" aria-label="検索を閉じる">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+        </button>
       </div>
       <div id="search-results"></div>
     </section>
@@ -1383,6 +1985,46 @@ img.node-thumb {
       </div>
       <div id="frame-list" class="panel-list"></div>
     </aside>
+
+    <aside id="record-panel" class="floating-panel is-hidden" aria-label="学習の記録">
+      <div class="panel-header record-panel-header">
+        <strong>学習の記録</strong>
+        <button type="button" id="record-close" class="search-icon-btn" title="閉じる" aria-label="学習の記録を閉じる">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+        </button>
+      </div>
+      <div id="record-panel-body" class="record-panel-body">
+        <div id="record-summary" class="record-summary"></div>
+        <section class="record-section" aria-label="しおり">
+          <div class="record-section-head">
+            <strong>しおり</strong>
+            <button type="button" id="btn-add-bookmark" class="record-small-btn">現在地を登録</button>
+          </div>
+          <div id="bookmark-list" class="record-list"></div>
+        </section>
+        <section class="record-section" aria-label="教材ごとの記録">
+          <div class="record-section-head">
+            <strong>教材ごとの記録</strong>
+          </div>
+          <div id="record-page-list" class="record-list"></div>
+        </section>
+      </div>
+      <div class="record-panel-footer">
+        <button type="button" id="btn-reset-all" class="record-reset-btn">保存した情報をすべてリセット</button>
+      </div>
+    </aside>
+
+    <div id="reset-dialog" class="is-hidden" role="dialog" aria-modal="true" aria-labelledby="reset-dialog-title">
+      <div class="reset-dialog-box">
+        <strong id="reset-dialog-title">保存した情報をすべてリセットしますか？</strong>
+        <p>書き込み、教材の操作状態、読んだ印、学習時間、クイズの成績、しおり、書き込みの設定をすべて消して、教材を作ったときの状態に戻します。</p>
+        <p>リセットは戻せません。ただし、保存するまでファイルは変わりません。</p>
+        <div class="reset-dialog-actions">
+          <button type="button" id="btn-reset-cancel" class="reset-dialog-btn">やめる</button>
+          <button type="button" id="btn-reset-confirm" class="reset-dialog-btn is-danger">リセットする</button>
+        </div>
+      </div>
+    </div>
 
     <div id="minimap" aria-label="Minimap">
       <canvas id="minimap-canvas" width="200" height="130"></canvas>
@@ -1408,7 +2050,7 @@ img.node-thumb {
   </div>
 
   <script id="tree-data" type="application/json">
-{"version": 1, "generatedAt": "2026-12-21T07:34:04Z", "rootIds": ["node-01", "node-02"], "nodes": {"node-01": {"id": "node-01", "path": "01", "segments": [1], "title": "01. コース概要と学習マップ | Course Overview", "file": "./01_overview.html", "thumbnail": "./thumbnails/node-01.webp", "isVirtual": false, "depth": 0, "parentId": null, "childrenIds": ["node-01-01"], "width": 960, "height": 640}, "node-01-01": {"id": "node-01-01", "path": "01-01", "segments": [1, 1], "title": "01-01. 計算量と基本データ構造 | Core Concepts", "file": "./01-01_core_concepts.html", "thumbnail": "./thumbnails/node-01-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-01", "childrenIds": ["node-01-01-01"], "width": 960, "height": 745}, "node-01-01-01": {"id": "node-01-01-01", "path": "01-01-01", "segments": [1, 1, 1], "title": "01-01-01. 探索・ソート詳細解説（アコーディオン） | Interactive Accordion", "file": "./01-01-01_interactive_accordion.html", "thumbnail": "./thumbnails/node-01-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-01-01", "childrenIds": [], "width": 960, "height": 342}, "node-02": {"id": "node-02", "path": "02", "segments": [2], "title": "02. 実践演習とクイズ | Practice and Quiz", "file": "./02_practice.html", "thumbnail": "./thumbnails/node-02.webp", "isVirtual": false, "depth": 0, "parentId": null, "childrenIds": ["node-02-01"], "width": 960, "height": 423}, "node-02-01": {"id": "node-02-01", "path": "02-01", "segments": [2, 1], "title": "02-01. 実践演習課題 | Practical Exercises", "file": "./02-01_exercises.html", "thumbnail": "./thumbnails/node-02-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-02", "childrenIds": ["node-02-01-01"], "width": 960, "height": 612}, "node-02-01-01": {"id": "node-02-01-01", "path": "02-01-01", "segments": [2, 1, 1], "title": "02-01-01. 理解度確認クイズ | Self-Check Quiz", "file": "./02-01-01_quiz.html", "thumbnail": "./thumbnails/node-02-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-02-01", "childrenIds": [], "width": 960, "height": 1044}}}
+{"version": 1, "generatedAt": "2026-12-22T14:16:40Z", "rootIds": ["node-01", "node-02"], "nodes": {"node-01": {"id": "node-01", "path": "01", "segments": [1], "title": "01. コース概要と学習マップ | Course Overview", "file": "./lessons/01_overview.html", "thumbnail": "./thumbnails/node-01.webp", "isVirtual": false, "depth": 0, "parentId": null, "childrenIds": ["node-01-01"], "width": 960, "height": 640, "text": "UNIT 01 · LEVEL 1 データ構造とアルゴリズム基礎 — コース概要 Introduction to Data Structures & Algorithms — Overview and Study Map 学習目標 (Learning Objectives) 計算量（時間・空間）の直感的な見積もり方を理解する。 配列・連結リスト・探索アルゴリズムの基本特性を比較できる。 演習と確認クイズを通じて、境界条件のバグを防ぐ力を養う。 空間マップ学習のコツ (Study Tips) ズームアウトで全体構造を俯瞰し、単元間のつながりを把握する。 教材操作モード（ダブルクリック / I）でアコーディオンやクイズを操作する。 気づきは付箋（N）やコメント（C）で単元横にメモする。 カリキュラム構成 (3-Level Curriculum) 01 / 01-01 基礎概念の整理 O記法と基本データ構造のトレードオフを学ぶ。 01-01-01 探索・ソート詳解 展開式アコーディオンで手順トレースを確認する。 02 / 02-01 / 02-01-01 実践演習とクイズ 手を動かして理解度をチェックする。 オフライン教材設計: この教材セットは外部ネットワーク通信を一切行わず、ローカル環境のみで完結します。", "quizCount": 0}, "node-01-01": {"id": "node-01-01", "path": "01-01", "segments": [1, 1], "title": "01-01. 計算量と基本データ構造 | Core Concepts", "file": "./lessons/01-01_core_concepts.html", "thumbnail": "./thumbnails/node-01-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-01", "childrenIds": ["node-01-01-01"], "width": 960, "height": 745, "text": "UNIT 01-01 · LEVEL 2 計算量（O記法）と基本データ構造 Time Complexity (Big-O Notation) & Fundamental Data Structures 1. オーダー記法（Big-O）の直感 データ数 n が増えたときに処理時間やメモリ使用量がどの程度伸びるかを表す指標が O記法（Big-O notation） です。定数倍よりも「増加の傾き（スケーラビリティ）」に注目します。 計算量 名称 代表的な処理例 n = 1,000,000 時の目安 O(1) 定数時間 配列の添字アクセス arr[i] 1回 O(log n) 対数時間 ソート済み配列への二分探索 約 20回 O(n) 線形時間 未ソート配列の先頭からの線形探索 1,000,000回 O(n log n) 線形対数時間 マージソート・クイックソート（平均） 約 20,000,000回 2. 配列と連結リストの比較 配列 (Contiguous Memory) [0] 10 [1] 24 [2] 37 [3] 52 連結リスト (Linked Nodes) 10 | next 24 | next 37 | null 配列はランダムアクセスが O(1) で高速な反面、途中の挿入・削除に O(n) かかります。連結リストはポインタ繋ぎ替えによる挿入・削除が O(1) です。", "quizCount": 0}, "node-01-01-01": {"id": "node-01-01-01", "path": "01-01-01", "segments": [1, 1, 1], "title": "01-01-01. 探索・ソート詳細解説（アコーディオン） | Interactive Accordion", "file": "./lessons/01-01-01_interactive_accordion.html", "thumbnail": "./thumbnails/node-01-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-01-01", "childrenIds": [], "width": 960, "height": 342, "text": "UNIT 01-01-01 · LEVEL 3 探索・ソートアルゴリズム詳細（展開解説） 各セクションをクリックして詳細なステップとコード例を展開・格納できます。 1. 二分探索（Binary Search）の正確な境界設計 + 開く アルゴリズムの核心: 探索区間 [left, right] の不変条件 ソート済み配列から目的の値 target を探す際、毎ステップで候補範囲を半分に絞り込むため計算量は O(log n) になります。実装バグを防ぐには「探索範囲を閉区間 [left, right] として維持する」など、境界の意味を最初に固定することが重要です。 function binarySearch(sortedArr, target) { let left = 0; let right = sortedArr.length - 1; while (left <= right) { const mid = left + Math.floor((right - left) / 2); if (sortedArr[mid] === target) { return mid; } if (sortedArr[mid] < target) { left = mid + 1; } else { right = mid - 1; } } return -1; } Step 1: 配列 [3, 8, 12, 19, 25, 31, 40] から 25 を探す場合、最初は left=0, right=6, mid=3 (値19)。 Step 2: 19 < 25 なので left = 4 に更新し、右半分 [25, 31, 40] に絞る。 Step 3: 次の mid = 5 (値31) は大きいため right = 4 とし、最後に mid = 4 (値25) で一致を返す。 チェックポイント: Math.floor((left + right) / 2) ではなく left + Math.floor((right - left) / 2) と書くことで、整数オーバーフローを防止できます。 2. マージソート（Merge Sort）の分割統治フロー + 開く 分割（Divide）と併合（Merge）の仕組み マージソートは配列を要素1つになるまで再帰的に半分へ分割し、ソート済みの2つの部分配列を先頭から比較しながら統合（マージ）する安定ソートです。最悪計算量も常に O(n log n) に収まります。 function mergeSort(arr) { if (arr.length <= 1) return arr; const mid = Math.floor(arr.length / 2); const left = mergeSort(arr.slice(0, mid)); const right = mergeSort(arr.slice(mid)); return merge(left, right); } 深さ方向: 配列長を毎回半分にするため、再帰の深さは log2(n) 段になります。 各段の作業量: すべての段で全 n 要素を1回ずつ走査してマージするため、合計 O(n log n) です。 空間計算量: 統合用の一時配列として O(n) の追加メモリを必要とします。 使い分け: 同値要素の元の順序を保ちたい「安定性」が必須な場合や、最悪ケースの遅延を絶対に避けたい場合に最適です。 3. ハッシュテーブル（Hash Table）と衝突解決 + 開く 平均 O(1) 検索を支える仕組み キーをハッシュ関数に通して配列の添字に変換することで、平均 O(1) で挿入・検索・削除を行えます。異なるキーが同じ添字になる「衝突（Collision）」への対処が品質を左右します。 // チェイン法（Separate Chaining）の概念イメージ bucketIndex = hash(key) % tableSize; bucket[bucketIndex].push({ key, value }); チェイン法: 各バケットに連結リストや動的配列を持ち、衝突した要素を繋いで保持します。 オープンアドレス法: 衝突時に次の空きスロットを一定の規則で探索して格納します。 リハッシュ: 負荷率（要素数 / テーブルサイズ）が閾値を超えたら配列を拡張して再配置します。 実務の注意点: 最悪ケース（全キーが衝突）では O(n) に劣化するため、良質なハッシュ関数と適切な負荷率管理が不可欠です。", "quizCount": 0}, "node-02": {"id": "node-02", "path": "02", "segments": [2], "title": "02. 実践演習とクイズ | Practice and Quiz", "file": "./lessons/02_practice.html", "thumbnail": "./thumbnails/node-02.webp", "isVirtual": false, "depth": 0, "parentId": null, "childrenIds": ["node-02-01"], "width": 960, "height": 423, "text": "UNIT 02 · LEVEL 1 実践演習とクイズ — 第2章の概要 Practice and Quiz — Chapter Overview この章のねらい 第1章で学んだ計算量とデータ構造を、手を動かして確かめます。読むだけでは気づきにくい境界条件の間違いを見つけることが目標です。 進め方 02-01 実践演習課題: 二分探索のトレースと計算量の見積もりを、紙やメモに書き出す。 02-01-01 セルフチェッククイズ: 3 問に答えて、理解できていない点を確認する。 間違えた問題は付箋で残し、第1章の該当箇所と接続線で結ぶ。", "quizCount": 0}, "node-02-01": {"id": "node-02-01", "path": "02-01", "segments": [2, 1], "title": "02-01. 実践演習課題 | Practical Exercises", "file": "./lessons/02-01_exercises.html", "thumbnail": "./thumbnails/node-02-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-02", "childrenIds": ["node-02-01-01"], "width": 960, "height": 612, "text": "UNIT 02-01 · LEVEL 2 実践演習課題（トレースと計算量見積もり） Practical Exercises — Hands-on Algorithm Tracing & Complexity Analysis 演習 1: 二分探索の境界トレース 配列 [2, 5, 9, 14, 21, 30] に対して値 14 と 7 を二分探索する際、各反復での left, right, mid の値を書き出してください。 存在しない値 7 を探索したとき、どの条件でループが終了するか確認する。 要素数が 1 個の配列 [10] でも正しく終了するか検証する。 演習 2: 二重ループの計算量判定 外側のループが i = 0 .. n-1、内側のループが j = i + 1 .. n-1 で回る場合、総比較回数と Big-O 計算量を求めてください。 総比較回数 n(n - 1) / 2 から最高次数の項を抜き出す。 定数係数 1/2 を除いたオーダーが O(n^2) になる理由を説明する。 演習 3: 構造の選択 「直近の操作を最大100件まで取り消す（Undo）機能」と「100万件のIDから高速に存在確認する機能」には、それぞれどのデータ構造が適しているか理由とともに整理してください。", "quizCount": 0}, "node-02-01-01": {"id": "node-02-01-01", "path": "02-01-01", "segments": [2, 1, 1], "title": "02-01-01. 理解度確認クイズ | Self-Check Quiz", "file": "./lessons/02-01-01_quiz.html", "thumbnail": "./thumbnails/node-02-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-02-01", "childrenIds": [], "width": 960, "height": 1044, "text": "UNIT 02-01-01 · LEVEL 3 理解度確認セルフチェッククイズ 選択肢を選んで「回答を確認」を押すと即時に解説が表示されます。 Q1. ソート済み配列（要素数 n）に対する二分探索の最悪時間計算量はどれですか？ O(1) O(log n) O(n) 回答を確認 ヒントを表示 ヒント: 1回の比較ごとに探索対象の要素数が「半分」に減ります。 Q2. インデックス指定によるランダムアクセス（arr[i]）が O(1) で行える構造はどれですか？ 配列（連続メモリ配置） 単方向連結リスト 二分探索木 回答を確認 ヒントを表示 ヒント: 先頭アドレス + (要素サイズ × インデックス) で位置を一発計算できる構造を選びます。 Q3. マージソート（Merge Sort）の特徴として正しいものはどれですか？ 最悪時間計算量は O(n^2) である 追加メモリを一切使わない（O(1) 空間） 安定ソートであり、最悪時間計算量も O(n log n) である 回答を確認 ヒントを表示 ヒント: 分割統治によって常に均等に半分へ分け、統合時にもとの相対順序を保持します。 進捗: 0 / 3 問チェック済み リセット", "quizCount": 3}}}
 </script>
   <script id="annotation-data" type="application/json">
 {"version": 1, "updatedAt": "2026-12-20T11:54:58Z", "items": [], "pageStates": {}}
@@ -1480,7 +2122,8 @@ img.node-thumb {
       scale: 0.75,
       minScale: 0.01,
       maxScale: 3.0,
-      lodThreshold: 0.45
+      lodThreshold: 0.45,
+      isAnimating: false
     },
     tree: {
       rootIds: [],
@@ -1703,7 +2346,91 @@ img.node-thumb {
     pinchAt(Number(data.deltaY), rect.left + x * scale, rect.top + y * scale);
   }
 
-  function focusWorldRect(rect, padding) {
+  // === Animated Viewport Moves ===
+  // The scale changes geometrically and the centered world point moves along a straight line.
+  // Any other change of the viewport (wheel, drag, minimap) stops the move where it is.
+  const VIEW_ANIMATION_MIN_MS = 280;
+  const VIEW_ANIMATION_MAX_MS = 700;
+  let viewAnimation = null;
+
+  function prefersReducedMotion() {
+    return Boolean(global.matchMedia && global.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+
+  function easeInOutCubic(t) {
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  }
+
+  // Pages are mounted only once the move ends, so a long move does not load every page it passes
+  function finishViewAnimation() {
+    if (!viewAnimation) return;
+    global.cancelAnimationFrame(viewAnimation.frame);
+    viewAnimation = null;
+    state.viewport.isAnimating = false;
+    renderViewport();
+    renderMinimap();
+  }
+
+  function getCenterOffset(vp) {
+    return { x: vp.width / 2, y: (vp.height + 40) / 2 };
+  }
+
+  function stepViewAnimation(now) {
+    const anim = viewAnimation;
+    if (!anim) return;
+    const vp = state.viewport;
+    if (vp.scale !== anim.lastScale || vp.panX !== anim.lastPanX || vp.panY !== anim.lastPanY) {
+      finishViewAnimation();
+      return;
+    }
+    const t = Math.min(1, (now - anim.startTime) / anim.duration);
+    const e = easeInOutCubic(t);
+    const scale = anim.fromScale * Math.pow(anim.toScale / anim.fromScale, e);
+    const cx = anim.fromX + (anim.toX - anim.fromX) * e;
+    const cy = anim.fromY + (anim.toY - anim.fromY) * e;
+    const center = getCenterOffset(getViewportRect());
+    vp.scale = scale;
+    vp.panX = center.x - cx * scale;
+    vp.panY = center.y - cy * scale;
+    anim.lastScale = vp.scale;
+    anim.lastPanX = vp.panX;
+    anim.lastPanY = vp.panY;
+    if (t >= 1) {
+      finishViewAnimation();
+      return;
+    }
+    renderViewport();
+    renderMinimap();
+    anim.frame = global.requestAnimationFrame(stepViewAnimation);
+  }
+
+  function animateViewTo(wx, wy, scale) {
+    if (viewAnimation) global.cancelAnimationFrame(viewAnimation.frame);
+    const vp = state.viewport;
+    const center = getCenterOffset(getViewportRect());
+    const fromX = (center.x - vp.panX) / vp.scale;
+    const fromY = (center.y - vp.panY) / vp.scale;
+    const distance = Math.hypot(wx - fromX, wy - fromY) * Math.max(vp.scale, scale);
+    const zoomSteps = Math.abs(Math.log2(scale / vp.scale));
+    viewAnimation = {
+      fromScale: vp.scale,
+      toScale: scale,
+      fromX: fromX,
+      fromY: fromY,
+      toX: wx,
+      toY: wy,
+      startTime: global.performance.now(),
+      duration: clamp(250 + distance * 0.25 + zoomSteps * 150, VIEW_ANIMATION_MIN_MS, VIEW_ANIMATION_MAX_MS),
+      lastScale: vp.scale,
+      lastPanX: vp.panX,
+      lastPanY: vp.panY,
+      frame: 0
+    };
+    vp.isAnimating = true;
+    viewAnimation.frame = global.requestAnimationFrame(stepViewAnimation);
+  }
+
+  function focusWorldRect(rect, padding, options) {
     if (!rect || !Number.isFinite(rect.width) || !Number.isFinite(rect.height)) return;
     const vp = getViewportRect();
     const pad = typeof padding === "number" && Number.isFinite(padding) ? padding : 80;
@@ -1713,18 +2440,36 @@ img.node-thumb {
     const targetH = Math.max(120, rect.height);
 
     const fitScale = Math.min(availW / targetW, availH / targetH);
-    const nextScale = clamp(fitScale, state.viewport.minScale, Math.min(state.viewport.maxScale, 1.2));
-    const centerX = rect.x + rect.width / 2;
-    const centerY = rect.y + rect.height / 2;
+    const nextScale = Math.min(state.viewport.maxScale, 1.2, fitScale);
+    focusWorldPoint(rect.x + rect.width / 2, rect.y + rect.height / 2, nextScale, options);
+  }
 
+  // Centers a world point below the toolbar at the given scale; { animate: true } moves there smoothly
+  function focusWorldPoint(wx, wy, scale, options) {
+    if (!Number.isFinite(wx) || !Number.isFinite(wy)) return;
+    const vp = getViewportRect();
+    const nextScale = clamp(
+      Number.isFinite(scale) ? scale : state.viewport.scale,
+      state.viewport.minScale,
+      state.viewport.maxScale
+    );
+    if (options && options.animate && !prefersReducedMotion()) {
+      animateViewTo(wx, wy, nextScale);
+      return;
+    }
+    if (viewAnimation) {
+      global.cancelAnimationFrame(viewAnimation.frame);
+      viewAnimation = null;
+      state.viewport.isAnimating = false;
+    }
     state.viewport.scale = nextScale;
-    state.viewport.panX = vp.width / 2 - centerX * nextScale;
-    state.viewport.panY = (vp.height + 40) / 2 - centerY * nextScale;
+    state.viewport.panX = vp.width / 2 - wx * nextScale;
+    state.viewport.panY = (vp.height + 40) / 2 - wy * nextScale;
     renderViewport();
     renderMinimap();
   }
 
-  function focusNode(nodeId) {
+  function focusNode(nodeId, options) {
     const layout = StudyMap.layout;
     const rect =
       layout && typeof layout.getNodeRect === "function"
@@ -1738,7 +2483,8 @@ img.node-thumb {
           width: rect.width,
           height: rect.height
         },
-        80
+        80,
+        options
       );
     }
   }
@@ -1885,17 +2631,23 @@ img.node-thumb {
       const rw = Math.max(4, node.width * miniScale);
       const rh = Math.max(3, node.height * miniScale);
       const isInteracting = state.mode === "interact" && state.activeInteractNodeId === node.id;
+      // Pages the user marked as done are pale green
+      const isRead = !node.isVirtual && StudyMap.records && StudyMap.records.isRead(node.id);
 
       ctx.fillStyle = isInteracting
         ? "#93c5fd"
         : node.isVirtual
           ? "#e2e8f0"
-          : "#ffffff";
+          : isRead
+            ? "#bbf7d0"
+            : "#ffffff";
       ctx.strokeStyle = isInteracting
         ? "#2563eb"
         : node.isVirtual
           ? "#94a3b8"
-          : "#64748b";
+          : isRead
+            ? "#4ade80"
+            : "#64748b";
       ctx.lineWidth = isInteracting ? 1.5 : 1;
       ctx.fillRect(rx, ry, rw, rh);
       ctx.strokeRect(rx, ry, rw, rh);
@@ -2067,6 +2819,10 @@ img.node-thumb {
   }
 
   function handlePageClick(e) {
+    if (e.target.closest(".node-read-toggle")) {
+      endPageClicks();
+      return;
+    }
     if (e.target.closest(".node-open-link")) {
       // Only a mouse click can end a drag; detail is 0 for keyboard and scripted clicks
       if (e.detail > 0 && interaction.lastPointerDragged) e.preventDefault();
@@ -2497,6 +3253,9 @@ img.node-thumb {
     bus.on("annotations:changed", function () {
       renderMinimap();
     });
+    bus.on("records:changed", function () {
+      renderMinimap();
+    });
     bus.on("tool:change", function () {
       updateModeUI();
     });
@@ -2549,7 +3308,11 @@ img.node-thumb {
     zoomAt: zoomAt,
     fitAll: fitAll,
     focusWorldRect: focusWorldRect,
+    focusWorldPoint: focusWorldPoint,
     focusNode: focusNode,
+    openSearch: openSearchBar,
+    closeSearch: closeSearchBar,
+    getViewportRect: getViewportRect,
     screenToWorld: screenToWorld,
     worldToScreen: worldToScreen,
     getVisibleWorldRect: getVisibleWorldRect,
@@ -2639,6 +3402,8 @@ img.node-thumb {
         path: String(src.path || ""),
         segments: Array.isArray(src.segments) ? src.segments.slice() : [],
         title: String(src.title || src.id),
+        text: String(src.text || ""),
+        quizCount: Number(src.quizCount) > 0 ? Math.floor(Number(src.quizCount)) : 0,
         file: src.file || null,
         thumbnail: src.thumbnail || null,
         isVirtual: isVirtual,
@@ -2783,6 +3548,17 @@ img.node-thumb {
     };
   }
 
+  // The number is shown on its own, so a title that starts with it does not repeat it
+  function getPageLabel(node) {
+    const title = String(node.title || "").replace(/\s+/g, " ").trim() || node.path || node.id;
+    const path = String(node.path || "");
+    if (path && title.indexOf(path) === 0) {
+      const rest = title.slice(path.length).replace(/^[\s.:：、。_-]+/, "");
+      if (rest) return rest;
+    }
+    return title;
+  }
+
   function findAnchorNodeAt(wx, wy) {
     const nodes = StudyMap.state.tree.nodes || {};
     let bestReal = null;
@@ -2891,24 +3667,42 @@ img.node-thumb {
     return link;
   }
 
+  // The user marks a page as read here; the mark belongs to the study records
+  function createReadToggle(node) {
+    const toggle = global.document.createElement("input");
+    toggle.type = "checkbox";
+    toggle.className = "node-read-toggle";
+    toggle.title = "済（読み終えた印）";
+    toggle.setAttribute("aria-label", node.title + " を済にする");
+    toggle.tabIndex = -1;
+    toggle.checked = StudyMap.records.isRead(node.id);
+    toggle.addEventListener("change", function () {
+      // A focused checkbox would keep the keyboard shortcuts from working
+      toggle.blur();
+      StudyMap.records.setRead(node.id, toggle.checked);
+    });
+    return toggle;
+  }
+
   function createNodeCard(node) {
     const doc = global.document;
     const card = doc.createElement("div");
     card.className = "node-card" + (node.isVirtual ? " is-virtual" : "");
     card.setAttribute("data-node-id", node.id);
 
+    // The page shows its own title, so the header holds only the number; the title is its tooltip
     const header = doc.createElement("div");
     header.className = "node-card-header";
+    header.title = node.title;
+    if (!node.isVirtual) {
+      header.appendChild(createReadToggle(node));
+      card.classList.toggle("is-read", StudyMap.records.isRead(node.id));
+    }
 
     const pathBadge = doc.createElement("span");
     pathBadge.className = "node-path-badge";
     pathBadge.textContent = node.path || node.id;
     header.appendChild(pathBadge);
-
-    const titleSpan = doc.createElement("span");
-    titleSpan.className = "node-title-text";
-    titleSpan.textContent = node.title;
-    header.appendChild(titleSpan);
 
     card.appendChild(header);
 
@@ -2925,8 +3719,7 @@ img.node-thumb {
         card: card,
         contentBox: null,
         mediaEl: null,
-        mediaKind: "virtual",
-        titleSpan: titleSpan
+        mediaKind: "virtual"
       };
     }
 
@@ -2939,8 +3732,7 @@ img.node-thumb {
       card: card,
       contentBox: contentBox,
       mediaEl: null,
-      mediaKind: "none",
-      titleSpan: titleSpan
+      mediaKind: "none"
     };
   }
 
@@ -3048,7 +3840,8 @@ img.node-thumb {
       }
 
       card.classList.remove("is-culled");
-      if (isCloseLod) {
+      // A page passed during an animated move keeps its image
+      if (isCloseLod && (entry.mediaKind === "iframe" || !state.viewport.isAnimating)) {
         setCardMedia(entry, node, "iframe");
       } else {
         setCardMedia(entry, node, node.thumbnail ? "thumb" : "culled");
@@ -3148,6 +3941,7 @@ img.node-thumb {
     init: init,
     computeLayout: computeLayout,
     getNodeRect: getNodeRect,
+    getPageLabel: getPageLabel,
     findAnchorNodeAt: findAnchorNodeAt,
     renderTreeNodes: renderTreeNodes,
     reloadPages: reloadPages
@@ -3168,11 +3962,31 @@ img.node-thumb {
   var VALID_TYPES = [
     "sticky", "text", "freehand", "comment", "shape", "connector", "frame"
   ];
+  var DEFAULT_TOOL_OPTIONS = {
+    stickyColor: "#fef08a",
+    fontSize: 15,
+    penColor: "#ef4444",
+    penWidth: 3,
+    highlighterColor: "#facc15",
+    highlighterWidth: 18,
+    shapeType: "rect",
+    shapeStroke: "#2563eb",
+    shapeFill: "#eff6ff",
+    connectorStyle: "bezier",
+    frameColor: "#64748b"
+  };
+  var TOOL_OPTION_CHOICES = {
+    fontSize: [10, 72],
+    penWidth: [1, 60],
+    highlighterWidth: [1, 60],
+    shapeType: ["rect", "circle", "callout"],
+    connectorStyle: ["bezier", "straight"]
+  };
+  var COLOR_RE = /^#[0-9a-f]{6}$/i;
 
   var initialized = false;
   var interaction = null;
   var inlineEditOriginal = null;
-  var searchHasJumped = false;
   var optionBeforeJson = null;
   var spacePressed = false;
 
@@ -3181,19 +3995,7 @@ img.node-thumb {
     var state = StudyMap.state = StudyMap.state || {};
     state.mode = state.mode || "nav";
     state.tool = state.tool || "select";
-    state.toolOptions = Object.assign({
-      stickyColor: "#fef08a",
-      fontSize: 15,
-      penColor: "#ef4444",
-      penWidth: 3,
-      highlighterColor: "#facc15",
-      highlighterWidth: 18,
-      shapeType: "rect",
-      shapeStroke: "#2563eb",
-      shapeFill: "#eff6ff",
-      connectorStyle: "bezier",
-      frameColor: "#64748b"
-    }, state.toolOptions || {});
+    state.toolOptions = Object.assign({}, DEFAULT_TOOL_OPTIONS, state.toolOptions || {});
     state.tree = state.tree || { rootIds: [], nodes: {} };
     state.annotations = state.annotations || {
       version: 1,
@@ -4813,7 +5615,7 @@ img.node-thumb {
     layer.replaceChildren(svg);
   }
 
-  // === Panels: Layers, Frames, Comment Popup, Search & Toast ===
+  // === Panels: Layers, Frames, Comment Popup & Toast ===
   function updateHistoryButtons() {
     var state = ensureState();
     var undoBtn = document.getElementById("btn-undo");
@@ -5112,126 +5914,47 @@ img.node-thumb {
     }
   }
 
-  function search(query) {
+  // === Saved Tool Settings & Reset ===
+  // Only known settings with a usable value are taken from a saved file
+  function isValidToolOption(key, value) {
+    var choices = TOOL_OPTION_CHOICES[key];
+    if (typeof DEFAULT_TOOL_OPTIONS[key] === "number") {
+      return typeof value === "number" && Number.isFinite(value) && value >= choices[0] && value <= choices[1];
+    }
+    if (choices) return choices.indexOf(value) !== -1;
+    return typeof value === "string" && COLOR_RE.test(value);
+  }
+
+  function applyToolOptions(raw) {
     var state = ensureState();
-    var q = String(query || "").trim().toLowerCase();
-    state.search.query = String(query || "");
-    var results = [];
-
-    if (q) {
-      var nodes = state.tree.nodes || {};
-      Object.keys(nodes).forEach(function (nid) {
-        var n = nodes[nid];
-        if (!n) return;
-        var title = String(n.title || "");
-        var path = String(n.path || "");
-        if (title.toLowerCase().indexOf(q) !== -1 || path.toLowerCase().indexOf(q) !== -1) {
-          results.push({
-            kind: "node",
-            id: n.id,
-            type: n.isVirtual ? "section" : "node",
-            label: title || path,
-            rect: getNodeRect(n.id) || { x: n.x || 0, y: n.y || 0, width: n.width || 280, height: n.height || 84 }
-          });
-        }
-      });
-
-      state.annotations.items.forEach(function (it) {
-        var haystack = "";
-        if (it.type === "sticky" || it.type === "text" || it.type === "shape") {
-          haystack = it.data.text || "";
-        } else if (it.type === "comment") {
-          haystack = (it.data.title || "") + " " + (it.data.text || "");
-        } else if (it.type === "connector") {
-          haystack = it.data.label || "";
-        } else if (it.type === "frame") {
-          haystack = it.data.title || "";
-        }
-        if (haystack.trim() && haystack.toLowerCase().indexOf(q) !== -1) {
-          results.push({
-            kind: "annotation",
-            id: it.id,
-            type: it.type,
-            label: haystack.trim(),
-            rect: getItemWorldRect(it)
-          });
-        }
+    if (raw && typeof raw === "object") {
+      Object.keys(DEFAULT_TOOL_OPTIONS).forEach(function (key) {
+        if (isValidToolOption(key, raw[key])) state.toolOptions[key] = raw[key];
       });
     }
-
-    state.search.results = results;
-    state.search.activeIndex = results.length > 0 ? 0 : -1;
-    searchHasJumped = false;
-    renderSearchResults();
-    return results;
+    syncToolOptionInputs();
   }
 
-  function renderSearchResults() {
+  // Removes every note and its history, and puts the tool settings back to their defaults
+  function clearAll() {
     var state = ensureState();
-    var countEl = document.getElementById("search-count");
-    var listEl = document.getElementById("search-results");
-    var results = state.search.results || [];
-    var idx = state.search.activeIndex;
-    if (countEl) {
-      countEl.textContent = results.length > 0 ? ((idx + 1) + "/" + results.length) : "0/0";
+    if (state.selection.editingId) {
+      finishInlineEdit(state.selection.editingId, inlineEditOriginal, true);
     }
-    if (!listEl) return;
-    var frag = document.createDocumentFragment();
-    results.forEach(function (hit, i) {
-      var btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "search-result-item" + (i === idx ? " is-active" : "");
-      var text = "[" + hit.type + "] " + hit.label;
-      btn.textContent = text.length > 60 ? text.slice(0, 60) + "…" : text;
-      btn.addEventListener("click", function () {
-        jumpToSearchResult(i);
-      });
-      frag.appendChild(btn);
-    });
-    listEl.replaceChildren(frag);
-  }
-
-  function jumpToSearchResult(index) {
-    var state = ensureState();
-    var results = state.search.results || [];
-    if (results.length === 0) return;
-    var wrapped = ((index % results.length) + results.length) % results.length;
-    state.search.activeIndex = wrapped;
-    searchHasJumped = true;
-    var hit = results[wrapped];
-    if (hit.kind === "annotation") {
-      selectIds([hit.id]);
-    }
-    if (StudyMap.canvas && typeof StudyMap.canvas.focusWorldRect === "function") {
-      StudyMap.canvas.focusWorldRect(hit.rect, 80);
-    }
-    renderSearchResults();
-  }
-
-  function setSearchButtonActive(isActive) {
-    var btn = document.getElementById("btn-toggle-search");
-    if (btn) btn.classList.toggle("is-active", isActive);
-  }
-
-  function openSearchBar() {
-    var state = ensureState();
-    var bar = document.getElementById("search-bar");
-    var input = document.getElementById("search-input");
-    state.ui.searchOpen = true;
-    if (bar) bar.classList.remove("is-hidden");
-    setSearchButtonActive(true);
-    if (input) {
-      input.focus();
-      input.select();
-    }
-  }
-
-  function closeSearchBar() {
-    var state = ensureState();
-    var bar = document.getElementById("search-bar");
-    state.ui.searchOpen = false;
-    if (bar) bar.classList.add("is-hidden");
-    setSearchButtonActive(false);
+    closeCommentPopup();
+    interaction = null;
+    clearPreview();
+    state.annotations.items = [];
+    state.annotations.updatedAt = new Date().toISOString();
+    state.selection.ids = [];
+    state.selection.editingId = null;
+    state.history.undoStack = [];
+    state.history.redoStack = [];
+    state.toolOptions = Object.assign({}, DEFAULT_TOOL_OPTIONS);
+    state.ui.dirty = true;
+    syncToolOptionInputs();
+    renderAnnotations();
+    emitBus("annotations:changed", { items: state.annotations.items });
   }
 
   function showToast(message) {
@@ -5259,7 +5982,8 @@ img.node-thumb {
     if (!target || typeof target.closest !== "function") return false;
     return Boolean(target.closest(
       "#toolbar, #tool-rail, #tool-options-bar, #layer-panel, #frame-panel, #search-bar, " +
-      "#minimap, #comment-popup, #autosave-banner, #interact-banner"
+      "#minimap, #comment-popup, #autosave-banner, #interact-banner, #page-nav, " +
+      "#record-panel, #reset-dialog"
     ));
   }
 
@@ -5804,7 +6528,7 @@ img.node-thumb {
     if (state.ui.searchOpen) {
       e.preventDefault();
       e.stopPropagation();
-      closeSearchBar();
+      StudyMap.canvas.closeSearch();
     }
   }
 
@@ -5816,7 +6540,7 @@ img.node-thumb {
     if (ctrl && lowerKey === "f") {
       if (!e.defaultPrevented) {
         e.preventDefault();
-        openSearchBar();
+        StudyMap.canvas.openSearch();
       }
       return;
     }
@@ -5875,39 +6599,7 @@ img.node-thumb {
 
     bindClick("btn-undo", undo);
     bindClick("btn-redo", redo);
-    // Panel and search toggle buttons are wired once in core_canvas.js
-    bindClick("search-next", function () {
-      jumpToSearchResult(ensureState().search.activeIndex + 1);
-    });
-    bindClick("search-prev", function () {
-      jumpToSearchResult(ensureState().search.activeIndex - 1);
-    });
-
-    var searchInput = document.getElementById("search-input");
-    if (searchInput) {
-      searchInput.addEventListener("input", function () {
-        search(searchInput.value);
-      });
-      searchInput.addEventListener("keydown", function (e) {
-        if (isImeKey(e)) return;
-        if (e.key === "Enter") {
-          e.preventDefault();
-          var delta = e.shiftKey ? -1 : 1;
-          var s = ensureState().search;
-          if (s.results.length > 0) {
-            if (!searchHasJumped && delta === 1) {
-              jumpToSearchResult(Math.max(0, s.activeIndex));
-            } else {
-              jumpToSearchResult(s.activeIndex + delta);
-            }
-          }
-        } else if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
-          closeSearchBar();
-        }
-      });
-    }
+    // Panel and search toggle buttons are wired once in core_canvas.js; the search itself in search_panel.js
 
     var bindOption = function (id, handler) {
       var el = document.getElementById(id);
@@ -5981,11 +6673,10 @@ img.node-thumb {
       StudyMap.bus.on("tool:change", function () {
         syncToolOptionInputs();
       });
-      StudyMap.bus.on("search:open", openSearchBar);
       StudyMap.bus.on("escape:pressed", function () {
         var st = ensureState();
         if (st.ui.activeCommentId) closeCommentPopup();
-        if (st.ui.searchOpen) closeSearchBar();
+        if (st.ui.searchOpen) StudyMap.canvas.closeSearch();
         if (st.selection.ids.length > 0) selectIds([]);
       });
     }
@@ -6019,14 +6710,603 @@ img.node-thumb {
     getItemWorldRect: getItemWorldRect,
     resolveConnectorEndpoints: resolveConnectorEndpoints,
     renderAnnotations: renderAnnotations,
-    search: search,
-    openSearch: openSearchBar,
-    closeSearch: closeSearchBar,
-    jumpToSearchResult: jumpToSearchResult,
     openCommentPopup: openCommentPopup,
     closeCommentPopup: closeCommentPopup,
     showToast: showToast,
-    normalizeItem: normalizeItem
+    normalizeItem: normalizeItem,
+    applyToolOptions: applyToolOptions,
+    clearAll: clearAll
+  };
+})(window);
+
+(function (global) {
+  "use strict";
+
+  // === Namespace & Constants ===
+  // Searches page titles, the page text read by the build, and the notes.
+  // A match in a page is shown inside the live page, which reports where it is.
+  const StudyMap = (global.StudyMap = global.StudyMap || {});
+  const MAX_MATCHES_PER_PAGE = 50;
+  const SNIPPET_CONTEXT = 30;
+  const READING_SCALE = 1;
+  const READING_MARGIN = 48;
+  const ANIMATED = { animate: true };
+  const ANNOTATION_LABELS = {
+    sticky: "付箋",
+    text: "テキスト",
+    shape: "図形",
+    comment: "コメント",
+    connector: "接続線",
+    frame: "フレーム"
+  };
+
+  const dom = {};
+  const pageTextCache = new Map();
+  let initialized = false;
+  let hasJumped = false;
+  let lastRequestId = 0;
+  let pendingFocus = null;
+
+  // === Text Matching ===
+  // Lowercased one character at a time, as the page does, so positions stay the same
+  function toSearchKey(text) {
+    let key = "";
+    for (let i = 0; i < text.length; i += 1) {
+      const ch = text.charAt(i);
+      const lower = ch.toLowerCase();
+      key += lower.length === 1 ? lower : ch;
+    }
+    return key;
+  }
+
+  function normalizeText(text) {
+    return String(text || "").replace(/\s+/g, " ").trim();
+  }
+
+  function findMatches(key, query, limit) {
+    const found = [];
+    let from = 0;
+    while (found.length < limit) {
+      const at = key.indexOf(query, from);
+      if (at === -1) break;
+      found.push(at);
+      from = at + query.length;
+    }
+    return found;
+  }
+
+  function getPageText(node) {
+    let entry = pageTextCache.get(node.id);
+    if (!entry) {
+      const text = normalizeText(node.text);
+      entry = { text: text, key: toSearchKey(text) };
+      pageTextCache.set(node.id, entry);
+    }
+    return entry;
+  }
+
+  function getAnnotationText(item) {
+    const data = item.data || {};
+    if (item.type === "comment") return normalizeText((data.title || "") + " " + (data.text || ""));
+    if (item.type === "connector") return normalizeText(data.label);
+    if (item.type === "frame") return normalizeText(data.title);
+    return normalizeText(data.text);
+  }
+
+  // === Search ===
+  function search(query) {
+    const state = StudyMap.state;
+    const raw = String(query || "");
+    const key = toSearchKey(normalizeText(raw));
+    const results = [];
+    const capped = {};
+    state.search.query = raw;
+    state.search.key = key;
+
+    if (key) {
+      const nodes = state.tree.nodes || {};
+      Object.keys(nodes).sort().forEach(function (nodeId) {
+        const node = nodes[nodeId];
+        const label = StudyMap.layout.getPageLabel(node);
+        const labelAt = toSearchKey(label).indexOf(key);
+        if (labelAt !== -1 || toSearchKey(String(node.path || "")).indexOf(key) !== -1) {
+          results.push({ kind: "page", nodeId: nodeId, text: label, start: labelAt, length: key.length });
+        }
+        if (node.isVirtual) return;
+        const page = getPageText(node);
+        const matches = findMatches(page.key, key, MAX_MATCHES_PER_PAGE + 1);
+        if (matches.length > MAX_MATCHES_PER_PAGE) capped[nodeId] = true;
+        matches.slice(0, MAX_MATCHES_PER_PAGE).forEach(function (at, index) {
+          results.push({
+            kind: "page-text",
+            nodeId: nodeId,
+            index: index,
+            text: page.text,
+            start: at,
+            length: key.length
+          });
+        });
+      });
+
+      state.annotations.items.forEach(function (item) {
+        const text = getAnnotationText(item);
+        const at = toSearchKey(text).indexOf(key);
+        if (at === -1) return;
+        results.push({ kind: "annotation", id: item.id, type: item.type, text: text, start: at, length: key.length });
+      });
+    }
+
+    state.search.results = results;
+    state.search.capped = capped;
+    state.search.activeIndex = results.length > 0 ? 0 : -1;
+    hasJumped = false;
+    pendingFocus = null;
+    renderResults();
+    sendToAllFrames();
+    return results;
+  }
+
+  // === Rendering ===
+  function appendSnippet(parent, hit, isWhole) {
+    const text = hit.text;
+    if (hit.start < 0) {
+      parent.appendChild(document.createTextNode(text));
+      return;
+    }
+    const from = isWhole ? 0 : Math.max(0, hit.start - SNIPPET_CONTEXT);
+    const to = isWhole ? text.length : Math.min(text.length, hit.start + hit.length + SNIPPET_CONTEXT);
+    const mark = document.createElement("mark");
+    mark.textContent = text.slice(hit.start, hit.start + hit.length);
+    parent.appendChild(document.createTextNode((from > 0 ? "…" : "") + text.slice(from, hit.start)));
+    parent.appendChild(mark);
+    parent.appendChild(document.createTextNode(text.slice(hit.start + hit.length, to) + (to < text.length ? "…" : "")));
+  }
+
+  function createRow(className, onClick) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = className;
+    row.addEventListener("click", onClick);
+    return row;
+  }
+
+  function createSpan(className, text) {
+    const span = document.createElement("span");
+    span.className = className;
+    if (text !== undefined) span.textContent = text;
+    return span;
+  }
+
+  function createGroupTitle(text, count) {
+    const title = createSpan("search-group-title", text);
+    title.appendChild(createSpan("search-group-count", String(count)));
+    return title;
+  }
+
+  function createPageRow(node, hit, index, firstIndex, matchCount, isCapped) {
+    const row = createRow("search-page-row", function () {
+      jumpTo(hit ? index : firstIndex);
+    });
+    if (hit) row.dataset.resultIndex = String(index);
+    row.appendChild(createSpan("search-page-number", node.path || ""));
+    const title = createSpan("search-page-title");
+    if (hit) {
+      appendSnippet(title, hit, true);
+    } else {
+      title.textContent = StudyMap.layout.getPageLabel(node);
+    }
+    row.appendChild(title);
+    if (matchCount > 0) {
+      row.appendChild(createSpan("search-page-count", matchCount + (isCapped ? "+" : "") + "件"));
+    }
+    return row;
+  }
+
+  function renderEmpty(message) {
+    const empty = document.createElement("p");
+    empty.className = "search-empty";
+    empty.textContent = message;
+    dom.results.replaceChildren(empty);
+  }
+
+  function renderResults() {
+    const state = StudyMap.state;
+    const results = state.search.results || [];
+    const active = state.search.activeIndex;
+    const hasQuery = Boolean(state.search.key);
+    dom.clear.classList.toggle("is-hidden", !dom.input.value);
+    dom.count.textContent = results.length > 0 ? active + 1 + " / " + results.length : hasQuery ? "0件" : "";
+    dom.prev.disabled = results.length === 0;
+    dom.next.disabled = results.length === 0;
+
+    if (!hasQuery) {
+      renderEmpty("教材のタイトル・本文と、付箋やコメントなどの書き込みを検索します");
+      return;
+    }
+    if (results.length === 0) {
+      renderEmpty("「" + state.search.query.trim() + "」は見つかりませんでした");
+      return;
+    }
+
+    const nodes = state.tree.nodes || {};
+    const frag = document.createDocumentFragment();
+    const pageCount = new Set();
+    const noteCount = results.filter(function (hit) {
+      if (hit.kind !== "annotation") pageCount.add(hit.nodeId);
+      return hit.kind === "annotation";
+    }).length;
+    let lastNodeId = null;
+
+    results.forEach(function (hit, index) {
+      if (hit.kind !== "annotation" && index === 0) {
+        frag.appendChild(createGroupTitle("教材", pageCount.size));
+      }
+      if (hit.kind === "annotation" && (index === 0 || results[index - 1].kind !== "annotation")) {
+        frag.appendChild(createGroupTitle("書き込み", noteCount));
+      }
+      if (hit.kind !== "annotation" && hit.nodeId !== lastNodeId) {
+        lastNodeId = hit.nodeId;
+        const matchCount = results.filter(function (other) {
+          return other.kind === "page-text" && other.nodeId === hit.nodeId;
+        }).length;
+        const isCapped = Boolean(state.search.capped[hit.nodeId]);
+        const pageHit = hit.kind === "page" ? hit : null;
+        frag.appendChild(createPageRow(nodes[hit.nodeId], pageHit, index, index, matchCount, isCapped));
+        if (pageHit) return;
+      }
+
+      const row = createRow("search-result-row", function () {
+        jumpTo(index);
+      });
+      row.dataset.resultIndex = String(index);
+      if (hit.kind === "annotation") {
+        row.appendChild(createSpan("search-result-kind", ANNOTATION_LABELS[hit.type] || hit.type));
+      } else {
+        row.classList.add("is-page-text");
+      }
+      const snippet = createSpan("search-snippet");
+      appendSnippet(snippet, hit, false);
+      row.appendChild(snippet);
+      frag.appendChild(row);
+    });
+
+    dom.results.replaceChildren(frag);
+    const activeRow = dom.results.querySelector('[data-result-index="' + active + '"]');
+    if (activeRow) {
+      activeRow.classList.add("is-active");
+      if (hasJumped) activeRow.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  // === Jumping to a Result ===
+  function jumpTo(index) {
+    const state = StudyMap.state;
+    const results = state.search.results || [];
+    if (results.length === 0) return;
+    const wrapped = ((index % results.length) + results.length) % results.length;
+    const hit = results[wrapped];
+    state.search.activeIndex = wrapped;
+    hasJumped = true;
+    pendingFocus = null;
+
+    if (hit.kind === "annotation") {
+      const item = state.annotations.items.find(function (it) {
+        return it.id === hit.id;
+      });
+      if (item) {
+        StudyMap.annotations.selectIds([item.id]);
+        StudyMap.canvas.focusWorldRect(StudyMap.annotations.getItemWorldRect(item), 80, ANIMATED);
+      }
+    } else if (hit.kind === "page") {
+      StudyMap.canvas.focusNode(hit.nodeId, ANIMATED);
+    } else {
+      focusPageText(hit);
+    }
+    renderResults();
+    sendToAllFrames();
+  }
+
+  function isPageLive(nodeId) {
+    return getFrames().some(function (frame) {
+      return frame.dataset.nodeId === nodeId;
+    });
+  }
+
+  // The page is shown live at a readable size; it then reports where the match is.
+  // A page already shown live is asked first, so the move goes straight to the match.
+  function focusPageText(hit) {
+    const rect = StudyMap.layout.getNodeRect(hit.nodeId);
+    if (!rect) return;
+    lastRequestId += 1;
+    if (isPageLive(hit.nodeId)) {
+      pendingFocus = { requestId: lastRequestId, nodeId: hit.nodeId, scale: StudyMap.state.viewport.scale };
+      return;
+    }
+    const viewport = StudyMap.canvas.getViewportRect();
+    const fitWidth = (viewport.width - READING_MARGIN * 2) / Math.max(1, rect.width);
+    const liveScale = StudyMap.state.viewport.lodThreshold * 1.1;
+    const scale = Math.max(liveScale, Math.min(READING_SCALE, fitWidth));
+    const guessY = rect.y + rect.height * (hit.start / Math.max(1, hit.text.length));
+    pendingFocus = { requestId: lastRequestId, nodeId: hit.nodeId, scale: scale };
+    focusBesidePanel(rect.x + rect.width / 2, guessY, scale);
+  }
+
+  // On a wide screen the match is centered in the space left of this panel
+  function focusBesidePanel(wx, wy, scale) {
+    const viewport = StudyMap.canvas.getViewportRect();
+    const panel = dom.bar.getBoundingClientRect();
+    const panelLeft = panel.left - viewport.left;
+    let shift = 0;
+    if (panel.width > 0 && panelLeft > viewport.width * 0.5) {
+      shift = (viewport.width / 2 - panelLeft / 2) / scale;
+    }
+    StudyMap.canvas.focusWorldPoint(wx + shift, wy, scale, ANIMATED);
+  }
+
+  function onLocated(frame, data) {
+    if (!pendingFocus || data.requestId !== pendingFocus.requestId || frame.dataset.nodeId !== pendingFocus.nodeId) {
+      return;
+    }
+    const scale = pendingFocus.scale;
+    pendingFocus = null;
+    const rect = data.rect;
+    if (!rect || !Number.isFinite(rect.x) || !Number.isFinite(rect.y)) return;
+    const box = frame.getBoundingClientRect();
+    const ratio = frame.offsetWidth > 0 ? box.width / frame.offsetWidth : StudyMap.state.viewport.scale;
+    const point = StudyMap.canvas.screenToWorld(
+      box.left + (rect.x + rect.width / 2) * ratio,
+      box.top + (rect.y + rect.height / 2) * ratio
+    );
+    focusBesidePanel(point.x, point.y, scale);
+    if (data.hidden) {
+      StudyMap.annotations.showToast("閉じている部分の中にあります。開くと表示されます");
+    }
+  }
+
+  // === Messages to and from Live Pages ===
+  function getFrames() {
+    return Array.from(document.querySelectorAll("#tree-nodes-layer iframe.node-frame"));
+  }
+
+  function sendToFrame(frame) {
+    const state = StudyMap.state;
+    const nodeId = frame.dataset.nodeId;
+    const hit = (state.search.results || [])[state.search.activeIndex];
+    const isActivePage = hasJumped && hit && hit.kind === "page-text" && hit.nodeId === nodeId;
+    const isTarget = pendingFocus && pendingFocus.nodeId === nodeId;
+    if (!frame.contentWindow) return;
+    frame.contentWindow.postMessage(
+      {
+        type: "search-highlight",
+        query: state.ui.searchOpen ? state.search.key || "" : "",
+        activeIndex: isActivePage ? hit.index : -1,
+        requestId: isTarget ? pendingFocus.requestId : 0
+      },
+      "*"
+    );
+  }
+
+  function sendToAllFrames() {
+    getFrames().forEach(sendToFrame);
+  }
+
+  function handleMessage(event) {
+    const data = event.data;
+    if (!data || (data.type !== "page-ready" && data.type !== "search-located")) return;
+    const frame = getFrames().find(function (item) {
+      return event.source && item.contentWindow === event.source;
+    });
+    if (!frame) return;
+    if (data.type === "page-ready") {
+      if (StudyMap.state.search.key || pendingFocus) sendToFrame(frame);
+    } else {
+      onLocated(frame, data);
+    }
+  }
+
+  // === Controls ===
+  // Enter/Escape that only confirm an IME conversion must not move or close
+  function isImeKey(e) {
+    return e.isComposing || e.keyCode === 229;
+  }
+
+  function onInputKeyDown(e) {
+    if (isImeKey(e)) return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const state = StudyMap.state;
+      if (state.search.results.length === 0) return;
+      if (!hasJumped && !e.shiftKey) {
+        jumpTo(Math.max(0, state.search.activeIndex));
+      } else {
+        jumpTo(state.search.activeIndex + (e.shiftKey ? -1 : 1));
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      StudyMap.canvas.closeSearch();
+    }
+  }
+
+  function wireControls() {
+    dom.input.addEventListener("input", function () {
+      search(dom.input.value);
+    });
+    dom.input.addEventListener("keydown", onInputKeyDown);
+    dom.clear.addEventListener("click", function () {
+      dom.input.value = "";
+      search("");
+      dom.input.focus();
+    });
+    dom.prev.addEventListener("click", function () {
+      jumpTo(StudyMap.state.search.activeIndex - 1);
+    });
+    dom.next.addEventListener("click", function () {
+      jumpTo(StudyMap.state.search.activeIndex + (hasJumped ? 1 : 0));
+    });
+    StudyMap.bus.on("ui:panels", function (payload) {
+      if (!payload || payload.searchOpen === undefined) return;
+      if (!payload.searchOpen) pendingFocus = null;
+      sendToAllFrames();
+    });
+    global.addEventListener("message", handleMessage);
+  }
+
+  // === Initialization ===
+  function init() {
+    if (initialized) return;
+    dom.bar = document.getElementById("search-bar");
+    dom.input = document.getElementById("search-input");
+    dom.clear = document.getElementById("search-clear");
+    dom.count = document.getElementById("search-count");
+    dom.prev = document.getElementById("search-prev");
+    dom.next = document.getElementById("search-next");
+    dom.results = document.getElementById("search-results");
+    if (!dom.bar || !dom.input || !dom.results) return;
+    initialized = true;
+    const state = StudyMap.state;
+    state.search = Object.assign({ query: "", key: "", results: [], capped: {}, activeIndex: -1 }, state.search);
+    wireControls();
+    renderResults();
+  }
+
+  // === Public Exports ===
+  StudyMap.search = {
+    init: init,
+    search: search,
+    jumpTo: jumpTo
+  };
+})(window);
+
+(function (global) {
+  "use strict";
+
+  // === Namespace & Constants ===
+  // While a page is being used, moves to the page before or after it in number order:
+  // a page, then its child pages, then the next page on the same level.
+  const StudyMap = (global.StudyMap = global.StudyMap || {});
+  const SCREEN_MARGIN = 24;
+  const LEFT_PADDING = 100;
+  const ANIMATED = { animate: true };
+
+  const dom = {};
+  let initialized = false;
+
+  // === Page Order ===
+  function getPageOrder() {
+    const nodes = StudyMap.state.tree.nodes || {};
+    const order = [];
+    function visit(ids) {
+      ids.forEach(function (id) {
+        const node = nodes[id];
+        if (!node) return;
+        if (!node.isVirtual) order.push(id);
+        visit(node.childrenIds || []);
+      });
+    }
+    visit(StudyMap.state.tree.rootIds || []);
+    return order;
+  }
+
+  function getNeighbors(nodeId) {
+    const order = getPageOrder();
+    const index = order.indexOf(nodeId);
+    return {
+      index: index,
+      total: order.length,
+      prev: index > 0 ? order[index - 1] : null,
+      next: index >= 0 && index < order.length - 1 ? order[index + 1] : null
+    };
+  }
+
+  function describe(nodeId) {
+    const node = StudyMap.state.tree.nodes[nodeId];
+    return node ? node.path + " " + StudyMap.layout.getPageLabel(node) : "";
+  }
+
+  // === Moving ===
+  // A page that fits is centered; a taller one shows its top just below this bar
+  function focusPage(nodeId) {
+    const rect = StudyMap.layout.getNodeRect(nodeId);
+    if (!rect) return;
+    const viewport = StudyMap.canvas.getViewportRect();
+    const vp = StudyMap.state.viewport;
+    const scale = Math.max(vp.scale, vp.lodThreshold * 1.1);
+    const top = dom.nav.getBoundingClientRect().bottom - viewport.top + SCREEN_MARGIN;
+    const availHeight = viewport.height - top - SCREEN_MARGIN;
+    const height = rect.height * scale;
+    const screenTop = height <= availHeight ? top + (availHeight - height) / 2 : top;
+    const centerY = (viewport.height + 40) / 2;
+    const wy = rect.y + (centerY - screenTop) / scale;
+    const fitsWidth = rect.width * scale <= viewport.width - LEFT_PADDING * 2;
+    const wx = fitsWidth ? rect.x + rect.width / 2 : rect.x + (viewport.width / 2 - LEFT_PADDING) / scale;
+    StudyMap.canvas.focusWorldPoint(wx, wy, scale, ANIMATED);
+  }
+
+  function goTo(nodeId) {
+    if (!nodeId) return;
+    StudyMap.canvas.setMode("interact", nodeId);
+    focusPage(nodeId);
+  }
+
+  // === Rendering ===
+  function setButton(button, nodeId, label) {
+    button.disabled = !nodeId;
+    button.title = nodeId ? label + "：" + describe(nodeId) : label + "はありません";
+  }
+
+  function render() {
+    const state = StudyMap.state;
+    const node = state.mode === "interact" ? state.tree.nodes[state.activeInteractNodeId] : null;
+    dom.nav.classList.toggle("is-hidden", !node);
+    if (!node) return;
+    const around = getNeighbors(node.id);
+    // The page below shows its title, so the bar shows only the number; the title is its tooltip
+    dom.number.textContent = node.path;
+    dom.number.title = describe(node.id);
+    dom.position.textContent = around.index + 1 + " / " + around.total;
+    setButton(dom.prev, around.prev, "前の教材");
+    setButton(dom.next, around.next, "次の教材");
+    dom.read.checked = StudyMap.records.isRead(node.id);
+  }
+
+  function step(delta) {
+    const around = getNeighbors(StudyMap.state.activeInteractNodeId);
+    goTo(delta < 0 ? around.prev : around.next);
+  }
+
+  // === Initialization ===
+  function init() {
+    if (initialized) return;
+    dom.nav = document.getElementById("page-nav");
+    dom.prev = document.getElementById("btn-page-prev");
+    dom.next = document.getElementById("btn-page-next");
+    dom.number = document.getElementById("page-nav-number");
+    dom.position = document.getElementById("page-nav-position");
+    dom.read = document.getElementById("page-nav-read");
+    if (!dom.nav || !dom.prev || !dom.next || !dom.read) return;
+    initialized = true;
+    dom.prev.addEventListener("click", function () {
+      step(-1);
+    });
+    dom.next.addEventListener("click", function () {
+      step(1);
+    });
+    dom.read.addEventListener("change", function () {
+      // A focused checkbox would keep the keyboard shortcuts from working
+      dom.read.blur();
+      StudyMap.records.setRead(StudyMap.state.activeInteractNodeId, dom.read.checked);
+    });
+    StudyMap.bus.on("mode:change", render);
+    StudyMap.bus.on("records:changed", render);
+    render();
+  }
+
+  // === Public Exports ===
+  StudyMap.pageNav = {
+    init: init,
+    getPageOrder: getPageOrder,
+    goTo: goTo
   };
 })(window);
 
@@ -6095,7 +7375,557 @@ img.node-thumb {
   // === Public Exports ===
   StudyMap.pages = {
     init: init,
-    normalizePageStates: normalizePageStates
+    normalizePageStates: normalizePageStates,
+    findNodeIdBySource: findNodeIdBySource
+  };
+})(window);
+
+(function (global) {
+  "use strict";
+
+  // === Namespace & Constants ===
+  // Study records kept in the saved file: pages the user marked as read, time spent on each
+  // page, quiz results reported by the pages, and bookmarks to places on the map.
+  const StudyMap = (global.StudyMap = global.StudyMap || {});
+  const TICK_MS = 1000;
+  // Time spent away from the computer is not study time
+  const IDLE_LIMIT_MS = 3 * 60 * 1000;
+  // Study time does not mark the file as changed; it reaches the browser autosave this often
+  const TIME_REPORT_SECONDS = 10;
+  const MAX_BOOKMARK_NAME = 60;
+
+  let initialized = false;
+  let lastTick = 0;
+  let lastActivity = 0;
+  let unreportedSeconds = 0;
+
+  // === Normalization ===
+  function isPlainObject(value) {
+    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  }
+
+  function toCount(value) {
+    const number = Math.floor(Number(value));
+    return Number.isFinite(number) && number > 0 ? number : 0;
+  }
+
+  function normalizeBookmark(raw) {
+    if (!isPlainObject(raw) || typeof raw.nodeId !== "string" || !raw.nodeId) return null;
+    const dx = Number(raw.dx);
+    const dy = Number(raw.dy);
+    const scale = Number(raw.scale);
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(scale) || scale <= 0) return null;
+    return {
+      id: typeof raw.id === "string" && raw.id ? raw.id : "bm-" + Math.random().toString(36).slice(2, 10),
+      name: String(raw.name || "").slice(0, MAX_BOOKMARK_NAME),
+      nodeId: raw.nodeId,
+      dx: dx,
+      dy: dy,
+      scale: scale
+    };
+  }
+
+  // Keys are sorted so that equal records always serialize to the same JSON
+  function normalizeRecords(raw) {
+    const source = isPlainObject(raw) ? raw : {};
+    const records = { readPages: [], studyTime: {}, quizResults: {}, bookmarks: [] };
+    if (Array.isArray(source.readPages)) {
+      records.readPages = Array.from(new Set(source.readPages.filter(function (id) {
+        return typeof id === "string" && id;
+      }))).sort();
+    }
+    if (isPlainObject(source.studyTime)) {
+      Object.keys(source.studyTime).sort().forEach(function (id) {
+        const seconds = Number(source.studyTime[id]);
+        if (Number.isFinite(seconds) && seconds > 0) records.studyTime[id] = seconds;
+      });
+    }
+    if (isPlainObject(source.quizResults)) {
+      Object.keys(source.quizResults).sort().forEach(function (id) {
+        const result = source.quizResults[id];
+        if (!isPlainObject(result)) return;
+        const answered = toCount(result.answered);
+        if (answered > 0) {
+          records.quizResults[id] = {
+            total: Math.max(toCount(result.total), answered),
+            answered: answered,
+            correct: Math.min(toCount(result.correct), answered)
+          };
+        }
+      });
+    }
+    if (Array.isArray(source.bookmarks)) {
+      records.bookmarks = source.bookmarks.map(normalizeBookmark).filter(Boolean);
+    }
+    return records;
+  }
+
+  function getRecords() {
+    const state = StudyMap.state;
+    if (!state.records) state.records = normalizeRecords(null);
+    return state.records;
+  }
+
+  // What the saved file holds: whole seconds, and no empty lists
+  function serializeRecords() {
+    const records = getRecords();
+    const result = {};
+    const studyTime = {};
+    Object.keys(records.studyTime).sort().forEach(function (id) {
+      const seconds = Math.round(records.studyTime[id]);
+      if (seconds > 0) studyTime[id] = seconds;
+    });
+    if (records.readPages.length) result.readPages = records.readPages.slice();
+    if (Object.keys(studyTime).length) result.studyTime = studyTime;
+    if (Object.keys(records.quizResults).length) result.quizResults = JSON.parse(JSON.stringify(records.quizResults));
+    if (records.bookmarks.length) result.bookmarks = JSON.parse(JSON.stringify(records.bookmarks));
+    return Object.keys(result).length ? result : null;
+  }
+
+  // Study time grows while the file is open, so it alone does not count as an unsaved change
+  function getContentRecords(raw) {
+    const records = normalizeRecords(raw);
+    return [records.readPages, records.quizResults, records.bookmarks];
+  }
+
+  function markChanged(kind) {
+    StudyMap.state.ui.dirty = true;
+    StudyMap.bus.emit("records:changed", { kind: kind });
+  }
+
+  // === Read Marks ===
+  function isPage(nodeId) {
+    const node = StudyMap.state.tree.nodes[nodeId];
+    return Boolean(node) && !node.isVirtual;
+  }
+
+  function isRead(nodeId) {
+    return getRecords().readPages.indexOf(nodeId) !== -1;
+  }
+
+  function setRead(nodeId, read) {
+    if (!isPage(nodeId) || isRead(nodeId) === Boolean(read)) return;
+    const records = getRecords();
+    records.readPages = read
+      ? records.readPages.concat(nodeId).sort()
+      : records.readPages.filter(function (id) { return id !== nodeId; });
+    syncCards();
+    markChanged("read");
+  }
+
+  // Cards are created when they first come into view, so they read the mark themselves
+  function syncCards() {
+    global.document.querySelectorAll(".node-card[data-node-id]").forEach(function (card) {
+      const read = isRead(card.getAttribute("data-node-id"));
+      card.classList.toggle("is-read", read);
+      const toggle = card.querySelector(".node-read-toggle");
+      if (toggle) toggle.checked = read;
+    });
+  }
+
+  // === Quiz Results ===
+  function getQuizResult(nodeId) {
+    const node = StudyMap.state.tree.nodes[nodeId];
+    const saved = getRecords().quizResults[nodeId];
+    const total = Math.max(node ? toCount(node.quizCount) : 0, saved ? saved.total : 0);
+    return {
+      total: total,
+      answered: saved ? saved.answered : 0,
+      correct: saved ? saved.correct : 0
+    };
+  }
+
+  function setQuizResult(nodeId, data) {
+    const records = getRecords();
+    const answered = toCount(data.answered);
+    const next = answered > 0
+      ? { total: Math.max(toCount(data.total), answered), answered: answered, correct: Math.min(toCount(data.correct), answered) }
+      : null;
+    if (JSON.stringify(records.quizResults[nodeId] || null) === JSON.stringify(next)) return;
+    const changed = Object.assign({}, records.quizResults);
+    if (next) changed[nodeId] = next;
+    else delete changed[nodeId];
+    records.quizResults = normalizeRecords({ quizResults: changed }).quizResults;
+    markChanged("quiz");
+  }
+
+  // === Study Time ===
+  function getStudyTime(nodeId) {
+    return getRecords().studyTime[nodeId] || 0;
+  }
+
+  // The page being used, or else the page at the center of the screen while it can be read
+  function getStudyTarget() {
+    const state = StudyMap.state;
+    if (state.mode === "interact") {
+      return isPage(state.activeInteractNodeId) ? state.activeInteractNodeId : null;
+    }
+    if (state.viewport.scale < state.viewport.lodThreshold) return null;
+    const screen = StudyMap.canvas.getViewportRect();
+    const center = StudyMap.canvas.screenToWorld(screen.left + screen.width / 2, screen.top + (screen.height + 40) / 2);
+    return Object.keys(state.tree.nodes).find(function (id) {
+      const rect = isPage(id) ? StudyMap.layout.getNodeRect(id) : null;
+      return Boolean(rect) && center.x >= rect.x && center.x <= rect.x + rect.width &&
+        center.y >= rect.y && center.y <= rect.y + rect.height;
+    }) || null;
+  }
+
+  function noteActivity() {
+    lastActivity = Date.now();
+  }
+
+  function tick() {
+    const now = Date.now();
+    const elapsed = Math.min(now - lastTick, TICK_MS * 2);
+    lastTick = now;
+    if (elapsed <= 0 || global.document.visibilityState !== "visible" || now - lastActivity > IDLE_LIMIT_MS) return;
+    const nodeId = getStudyTarget();
+    if (!nodeId) return;
+    const records = getRecords();
+    records.studyTime[nodeId] = getStudyTime(nodeId) + elapsed / 1000;
+    unreportedSeconds += elapsed / 1000;
+    if (unreportedSeconds >= TIME_REPORT_SECONDS) {
+      unreportedSeconds = 0;
+      StudyMap.bus.emit("records:time", { nodeId: nodeId });
+    }
+  }
+
+  // === Bookmarks ===
+  function getBookmarks() {
+    return getRecords().bookmarks.filter(function (mark) {
+      return Boolean(StudyMap.state.tree.nodes[mark.nodeId]);
+    });
+  }
+
+  function addBookmark(view, name) {
+    const mark = normalizeBookmark(Object.assign({}, view, {
+      id: "bm-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6),
+      name: name
+    }));
+    if (!mark) return null;
+    getRecords().bookmarks.push(mark);
+    markChanged("bookmark");
+    return mark;
+  }
+
+  function renameBookmark(id, name) {
+    const mark = getRecords().bookmarks.find(function (item) { return item.id === id; });
+    const nextName = String(name || "").trim().slice(0, MAX_BOOKMARK_NAME);
+    if (!mark || !nextName || mark.name === nextName) return;
+    mark.name = nextName;
+    markChanged("bookmark");
+  }
+
+  function removeBookmark(id) {
+    const records = getRecords();
+    const next = records.bookmarks.filter(function (item) { return item.id !== id; });
+    if (next.length === records.bookmarks.length) return;
+    records.bookmarks = next;
+    markChanged("bookmark");
+  }
+
+  // === Replacing All Records ===
+  function applyRecords(raw) {
+    StudyMap.state.records = normalizeRecords(raw);
+    unreportedSeconds = 0;
+    syncCards();
+    StudyMap.bus.emit("records:changed", { kind: "all" });
+  }
+
+  // === Messages From Textbook Pages ===
+  function handleMessage(event) {
+    const data = event.data;
+    if (!data || (data.type !== "quiz-result" && data.type !== "page-activity")) return;
+    const nodeId = StudyMap.pages.findNodeIdBySource(event.source);
+    if (!nodeId) return;
+    noteActivity();
+    if (data.type === "quiz-result") setQuizResult(nodeId, data);
+  }
+
+  // === Initialization ===
+  function init() {
+    if (initialized) return;
+    initialized = true;
+    getRecords();
+    lastTick = Date.now();
+    noteActivity();
+    ["pointerdown", "pointermove", "keydown", "wheel"].forEach(function (type) {
+      global.addEventListener(type, noteActivity, { capture: true, passive: true });
+    });
+    global.addEventListener("message", handleMessage);
+    global.setInterval(tick, TICK_MS);
+    syncCards();
+  }
+
+  // === Public Exports ===
+  StudyMap.records = {
+    init: init,
+    normalize: normalizeRecords,
+    serialize: serializeRecords,
+    getContentRecords: getContentRecords,
+    apply: applyRecords,
+    isRead: isRead,
+    setRead: setRead,
+    syncCards: syncCards,
+    getQuizResult: getQuizResult,
+    getStudyTime: getStudyTime,
+    getBookmarks: getBookmarks,
+    addBookmark: addBookmark,
+    renameBookmark: renameBookmark,
+    removeBookmark: removeBookmark
+  };
+})(window);
+
+(function (global) {
+  "use strict";
+
+  // === Namespace ===
+  // The study records panel: progress, read marks and results page by page, bookmarks, and
+  // the reset of everything the file has saved.
+  const StudyMap = (global.StudyMap = global.StudyMap || {});
+  const ANIMATED = { animate: true };
+  const dom = {};
+  let initialized = false;
+
+  // === Formatting ===
+  function formatTime(seconds) {
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 1) return seconds >= 1 ? "1分未満" : "0分";
+    const hours = Math.floor(minutes / 60);
+    return hours > 0 ? hours + "時間" + (minutes % 60) + "分" : minutes + "分";
+  }
+
+  function describePage(node) {
+    return node.path + " " + StudyMap.layout.getPageLabel(node);
+  }
+
+  function create(tag, className, text) {
+    const el = global.document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+
+  function createButton(className, text, title, onClick) {
+    const button = create("button", className, text);
+    button.type = "button";
+    if (title) {
+      button.title = title;
+      button.setAttribute("aria-label", title);
+    }
+    button.addEventListener("click", onClick);
+    return button;
+  }
+
+  // === Summary ===
+  function getTotals(order) {
+    const records = StudyMap.records;
+    const totals = { read: 0, seconds: 0, questions: 0, answered: 0, correct: 0 };
+    order.forEach(function (id) {
+      const quiz = records.getQuizResult(id);
+      if (records.isRead(id)) totals.read += 1;
+      totals.seconds += records.getStudyTime(id);
+      totals.questions += quiz.total;
+      totals.answered += quiz.answered;
+      totals.correct += quiz.correct;
+    });
+    return totals;
+  }
+
+  function addSummaryRow(label, value, extra) {
+    const row = create("div", "record-summary-row");
+    row.appendChild(create("span", "record-summary-label", label));
+    row.appendChild(create("span", "record-summary-value", value));
+    if (extra) row.appendChild(extra);
+    dom.summary.appendChild(row);
+  }
+
+  function renderSummary(order) {
+    const totals = getTotals(order);
+    dom.summary.replaceChildren();
+    const bar = create("span", "record-progress");
+    const fill = create("span", "record-progress-fill");
+    fill.style.width = (order.length ? (totals.read / order.length) * 100 : 0) + "%";
+    bar.appendChild(fill);
+    addSummaryRow("読んだ教材", totals.read + " / " + order.length, bar);
+    addSummaryRow("学習時間", formatTime(totals.seconds));
+    addSummaryRow(
+      "クイズ",
+      totals.questions
+        ? "正解 " + totals.correct + " / 解答 " + totals.answered + "（全 " + totals.questions + " 問）"
+        : "クイズはありません"
+    );
+  }
+
+  // === Bookmarks ===
+  function addBookmark() {
+    const view = StudyMap.persistence.readView();
+    const node = view ? StudyMap.state.tree.nodes[view.nodeId] : null;
+    if (!node) return;
+    StudyMap.records.addBookmark(view, describePage(node));
+    StudyMap.annotations.showToast("現在地をしおりに登録しました");
+  }
+
+  function createBookmarkRow(mark) {
+    const row = create("div", "record-row bookmark-row");
+    const name = create("input", "bookmark-name");
+    name.type = "text";
+    name.value = mark.name;
+    name.maxLength = 60;
+    name.setAttribute("aria-label", "しおりの名前");
+    name.addEventListener("change", function () {
+      StudyMap.records.renameBookmark(mark.id, name.value);
+      if (!name.value.trim()) name.value = mark.name;
+    });
+    name.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") name.blur();
+    });
+    row.appendChild(name);
+    row.appendChild(createButton("record-small-btn", "移動", "このしおりの場所へ移動", function () {
+      StudyMap.persistence.applyView(mark, ANIMATED);
+    }));
+    row.appendChild(createButton("record-icon-btn", "×", "このしおりを削除", function () {
+      StudyMap.records.removeBookmark(mark.id);
+    }));
+    return row;
+  }
+
+  function renderBookmarks() {
+    const marks = StudyMap.records.getBookmarks();
+    dom.bookmarks.replaceChildren();
+    if (!marks.length) {
+      dom.bookmarks.appendChild(create("p", "record-empty", "見ている場所を「現在地を登録」で残せます"));
+      return;
+    }
+    marks.forEach(function (mark) {
+      dom.bookmarks.appendChild(createBookmarkRow(mark));
+    });
+  }
+
+  // === Pages ===
+  function createPageRow(node) {
+    const records = StudyMap.records;
+    const row = create("div", "record-row record-page-row");
+    row.setAttribute("data-node-id", node.id);
+    const read = create("input", "record-read-toggle");
+    read.type = "checkbox";
+    read.checked = records.isRead(node.id);
+    read.title = "済（読み終えた印）";
+    read.setAttribute("aria-label", describePage(node) + " を済にする");
+    read.addEventListener("change", function () {
+      records.setRead(node.id, read.checked);
+    });
+    row.appendChild(read);
+
+    const open = createButton("record-page-link", "", describePage(node) + " へ移動", function () {
+      StudyMap.pageNav.goTo(node.id);
+    });
+    open.appendChild(create("span", "record-page-number", node.path));
+    open.appendChild(create("span", "record-page-title", StudyMap.layout.getPageLabel(node)));
+    row.appendChild(open);
+
+    const quiz = records.getQuizResult(node.id);
+    const seconds = records.getStudyTime(node.id);
+    const meta = [];
+    if (seconds >= 1) meta.push(formatTime(seconds));
+    if (quiz.total) meta.push("クイズ " + quiz.correct + "/" + quiz.total);
+    row.appendChild(create("span", "record-page-meta", meta.join(" · ")));
+    return row;
+  }
+
+  // === Rendering ===
+  // A rerender would take away a bookmark name that is being typed
+  function isEditingName() {
+    const active = global.document.activeElement;
+    return Boolean(active) && active.classList.contains("bookmark-name") && dom.panel.contains(active);
+  }
+
+  function render() {
+    if (!StudyMap.state.ui.recordPanelOpen || isEditingName()) return;
+    const order = StudyMap.pageNav.getPageOrder();
+    renderSummary(order);
+    renderBookmarks();
+    const scrollTop = dom.body.scrollTop;
+    dom.pages.replaceChildren();
+    order.forEach(function (id) {
+      dom.pages.appendChild(createPageRow(StudyMap.state.tree.nodes[id]));
+    });
+    dom.body.scrollTop = scrollTop;
+  }
+
+  // === Opening & Closing ===
+  function setOpen(open) {
+    const state = StudyMap.state;
+    if (Boolean(state.ui.recordPanelOpen) === open) return;
+    state.ui.recordPanelOpen = open;
+    dom.panel.classList.toggle("is-hidden", !open);
+    dom.toggle.classList.toggle("is-active", open);
+    if (open && state.ui.searchOpen) StudyMap.canvas.closeSearch();
+    render();
+  }
+
+  // === Reset Dialog ===
+  function openResetDialog() {
+    dom.dialog.classList.remove("is-hidden");
+    dom.cancel.focus();
+  }
+
+  function closeResetDialog() {
+    dom.dialog.classList.add("is-hidden");
+  }
+
+  function onDialogKeyDown(e) {
+    if (dom.dialog.classList.contains("is-hidden") || e.key !== "Escape") return;
+    // Esc would otherwise also leave the current mode
+    e.preventDefault();
+    e.stopPropagation();
+    closeResetDialog();
+  }
+
+  // === Initialization ===
+  function init() {
+    if (initialized) return;
+    const doc = global.document;
+    dom.panel = doc.getElementById("record-panel");
+    dom.toggle = doc.getElementById("btn-toggle-records");
+    dom.body = doc.getElementById("record-panel-body");
+    dom.summary = doc.getElementById("record-summary");
+    dom.bookmarks = doc.getElementById("bookmark-list");
+    dom.pages = doc.getElementById("record-page-list");
+    dom.dialog = doc.getElementById("reset-dialog");
+    dom.cancel = doc.getElementById("btn-reset-cancel");
+    if (!dom.panel || !dom.toggle || !dom.body || !dom.summary || !dom.bookmarks || !dom.pages || !dom.dialog) return;
+    initialized = true;
+
+    dom.toggle.addEventListener("click", function () {
+      setOpen(!StudyMap.state.ui.recordPanelOpen);
+    });
+    doc.getElementById("record-close").addEventListener("click", function () {
+      setOpen(false);
+    });
+    doc.getElementById("btn-add-bookmark").addEventListener("click", addBookmark);
+    doc.getElementById("btn-reset-all").addEventListener("click", openResetDialog);
+    dom.cancel.addEventListener("click", closeResetDialog);
+    doc.getElementById("btn-reset-confirm").addEventListener("click", function () {
+      closeResetDialog();
+      StudyMap.persistence.resetAll();
+    });
+    dom.dialog.addEventListener("click", function (e) {
+      if (e.target === dom.dialog) closeResetDialog();
+    });
+    global.addEventListener("keydown", onDialogKeyDown, true);
+
+    StudyMap.bus.on("records:changed", render);
+    StudyMap.bus.on("records:time", render);
+    StudyMap.bus.on("ui:panels", function (payload) {
+      if (payload && payload.searchOpen) setOpen(false);
+    });
+  }
+
+  // === Public Exports ===
+  StudyMap.recordPanel = {
+    init: init,
+    setOpen: setOpen
   };
 })(window);
 
@@ -6151,12 +7981,111 @@ img.node-thumb {
     var items = raw.items.map(function (it, idx) {
       return normalizer ? normalizer(it, idx + 1) : cloneJson(it);
     });
-    return {
+    var payload = {
       version: 1,
       updatedAt: typeof raw.updatedAt === "string" && raw.updatedAt ? raw.updatedAt : new Date(0).toISOString(),
       items: items,
       pageStates: StudyMap.pages.normalizePageStates(raw.pageStates)
     };
+    var view = normalizeView(raw.view);
+    if (view) payload.view = view;
+    var records = normalizeRecordsForFile(raw.records);
+    if (records) payload.records = records;
+    var settings = normalizeSettings(raw.settings);
+    if (settings) payload.settings = settings;
+    return payload;
+  }
+
+  function normalizeRecordsForFile(raw) {
+    var records = StudyMap.records.normalize(raw);
+    var isEmpty = !records.readPages.length && !records.bookmarks.length &&
+      !Object.keys(records.studyTime).length && !Object.keys(records.quizResults).length;
+    return isEmpty ? null : records;
+  }
+
+  // === Saved View ===
+  // The place shown when the file was saved. It is kept relative to the page nearest to the
+  // center of the screen, so it still points to the same place after pages are added.
+  function normalizeView(raw) {
+    if (!raw || typeof raw !== "object" || typeof raw.nodeId !== "string" || !raw.nodeId) return null;
+    var dx = Number(raw.dx);
+    var dy = Number(raw.dy);
+    var scale = Number(raw.scale);
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(scale) || scale <= 0) return null;
+    return { nodeId: raw.nodeId, dx: dx, dy: dy, scale: scale };
+  }
+
+  function getDistanceToRect(x, y, rect) {
+    var dx = Math.max(rect.x - x, 0, x - (rect.x + rect.width));
+    var dy = Math.max(rect.y - y, 0, y - (rect.y + rect.height));
+    return Math.hypot(dx, dy);
+  }
+
+  function readView() {
+    var state = ensureState();
+    var canvas = StudyMap.canvas;
+    if (!canvas || !state.tree || !state.viewport) return null;
+    var screen = canvas.getViewportRect();
+    var center = canvas.screenToWorld(screen.left + screen.width / 2, screen.top + (screen.height + 40) / 2);
+    var best = null;
+    var bestDistance = Infinity;
+    Object.keys(state.tree.nodes || {}).sort().forEach(function (nodeId) {
+      var rect = StudyMap.layout.getNodeRect(nodeId);
+      var distance = rect ? getDistanceToRect(center.x, center.y, rect) : Infinity;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = rect;
+      }
+    });
+    if (!best) return null;
+    return {
+      nodeId: best.id,
+      dx: Math.round((center.x - best.x) * 10) / 10,
+      dy: Math.round((center.y - best.y) * 10) / 10,
+      scale: Math.round(state.viewport.scale * 10000) / 10000
+    };
+  }
+
+  function applyView(view, options) {
+    var rect = view ? StudyMap.layout.getNodeRect(view.nodeId) : null;
+    if (!rect) return false;
+    StudyMap.canvas.focusWorldPoint(rect.x + view.dx, rect.y + view.dy, view.scale, options);
+    return true;
+  }
+
+  // === Saved Settings ===
+  // Like the view, these are written only when the file is saved: the tool settings and the
+  // page that was being used.
+  function normalizeSettings(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    var settings = {};
+    if (raw.toolOptions && typeof raw.toolOptions === "object" && !Array.isArray(raw.toolOptions)) {
+      settings.toolOptions = cloneJson(raw.toolOptions);
+    }
+    if (typeof raw.interactNodeId === "string" && raw.interactNodeId) {
+      settings.interactNodeId = raw.interactNodeId;
+    }
+    return Object.keys(settings).length ? settings : null;
+  }
+
+  function readSettings() {
+    var state = ensureState();
+    var settings = { toolOptions: cloneJson(state.toolOptions || {}) };
+    if (state.mode === "interact" && state.activeInteractNodeId) {
+      settings.interactNodeId = state.activeInteractNodeId;
+    }
+    return settings;
+  }
+
+  function applySettings(settings) {
+    if (!settings) return;
+    StudyMap.annotations.applyToolOptions(settings.toolOptions);
+    var state = ensureState();
+    var node = settings.interactNodeId ? state.tree.nodes[settings.interactNodeId] : null;
+    // Starting to use a page zooms in to it, which would undo the saved view
+    if (node && !node.isVirtual && state.viewport.scale >= state.viewport.lodThreshold) {
+      StudyMap.canvas.setMode("interact", node.id);
+    }
   }
 
   function applyPayload(payload) {
@@ -6164,10 +8093,11 @@ img.node-thumb {
     var data = cloneJson(payload);
     state.annotations = { version: data.version, updatedAt: data.updatedAt, items: data.items };
     state.pageStates = data.pageStates;
+    state.records = StudyMap.records.normalize(data.records);
   }
 
   function getContentJson(payload) {
-    return JSON.stringify([payload.items, payload.pageStates]);
+    return JSON.stringify([payload.items, payload.pageStates, StudyMap.records.getContentRecords(payload.records)]);
   }
 
   function parseEmbeddedAnnotationScript() {
@@ -6214,7 +8144,7 @@ img.node-thumb {
 
   function serializeAnnotations() {
     var state = ensureState();
-    return {
+    var payload = {
       version: 1,
       updatedAt: typeof state.annotations.updatedAt === "string" && state.annotations.updatedAt
         ? state.annotations.updatedAt
@@ -6222,6 +8152,9 @@ img.node-thumb {
       items: cloneJson(state.annotations.items || []),
       pageStates: StudyMap.pages.normalizePageStates(state.pageStates)
     };
+    var records = StudyMap.records.serialize();
+    if (records) payload.records = records;
+    return payload;
   }
 
   // === Self-Replicating HTML Save ===
@@ -6229,6 +8162,9 @@ img.node-thumb {
     ensureState().annotations.updatedAt = new Date().toISOString();
 
     var payload = serializeAnnotations();
+    var view = readView();
+    if (view) payload.view = view;
+    payload.settings = readSettings();
     // An HTML comment opener in the data could keep the closing script tag from being recognized.
     // It is not spelled out here because this file is itself inlined into a script element.
     var safeJson = JSON.stringify(payload).replace(/<\//g, "<\\/").replace(/<(?=!--)/g, "\\u003c");
@@ -6415,6 +8351,7 @@ img.node-thumb {
     state.ui.dirty = true;
     pendingRestoreData = null;
     hideAutosaveBanner();
+    StudyMap.records.apply(state.records);
     if (StudyMap.annotations && typeof StudyMap.annotations.renderAnnotations === "function") {
       StudyMap.annotations.renderAnnotations();
     }
@@ -6431,6 +8368,22 @@ img.node-thumb {
     } catch (_) {
       // Ignore storage errors
     }
+  }
+
+  // === Reset ===
+  // Back to the textbook as it was built. The file itself changes only when it is saved.
+  function resetAll() {
+    var state = ensureState();
+    pendingRestoreData = null;
+    hideAutosaveBanner();
+    StudyMap.canvas.setMode("nav");
+    StudyMap.annotations.clearAll();
+    state.pageStates = {};
+    StudyMap.records.apply(null);
+    state.ui.dirty = true;
+    StudyMap.layout.reloadPages();
+    StudyMap.bus.emit("pages:changed", { nodeId: null });
+    showToast("保存した情報をすべてリセットしました。保存するまでファイルは変わりません");
   }
 
   // === Event Wiring & Initialization ===
@@ -6467,6 +8420,8 @@ img.node-thumb {
     if (StudyMap.bus && typeof StudyMap.bus.on === "function") {
       StudyMap.bus.on("annotations:changed", scheduleAutosave);
       StudyMap.bus.on("pages:changed", scheduleAutosave);
+      StudyMap.bus.on("records:changed", scheduleAutosave);
+      StudyMap.bus.on("records:time", scheduleAutosave);
       StudyMap.bus.on("shortcut:save", saveHtml);
       StudyMap.bus.on("save:requested", saveHtml);
     }
@@ -6480,6 +8435,8 @@ img.node-thumb {
     if (!initialized) {
       initialized = true;
       wirePersistenceEvents();
+      applyView(embeddedBaseline.view);
+      applySettings(embeddedBaseline.settings);
     }
     checkPendingAutosave();
   }
@@ -6493,7 +8450,10 @@ img.node-thumb {
     autosaveLocal: autosaveLocal,
     restoreLocal: restoreLocal,
     dismissAutosave: dismissAutosave,
-    getAutosaveKey: getAutosaveKey
+    getAutosaveKey: getAutosaveKey,
+    readView: readView,
+    applyView: applyView,
+    resetAll: resetAll
   };
 
   // === Single Deterministic Boot Entrypoint ===
@@ -6514,6 +8474,18 @@ img.node-thumb {
     }
     if (sm.annotations && typeof sm.annotations.init === "function") {
       sm.annotations.init();
+    }
+    if (sm.search && typeof sm.search.init === "function") {
+      sm.search.init();
+    }
+    if (sm.pageNav && typeof sm.pageNav.init === "function") {
+      sm.pageNav.init();
+    }
+    if (sm.records && typeof sm.records.init === "function") {
+      sm.records.init();
+    }
+    if (sm.recordPanel && typeof sm.recordPanel.init === "function") {
+      sm.recordPanel.init();
     }
     if (sm.persistence && typeof sm.persistence.init === "function") {
       sm.persistence.init();

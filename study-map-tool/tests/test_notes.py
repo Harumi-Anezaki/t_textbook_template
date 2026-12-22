@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from conftest import extract_script_json, run_build_cli
+from conftest import extract_script_json, pages_of, run_build_cli
 import annotation_data
 import page_numbers
 
@@ -16,7 +16,7 @@ def _write_book(book: Path, names: list[str]) -> Path:
     for name in names:
         links = "".join(f'<a href="./{other}#top">{other}</a>' for other in names)
         html = f"<!DOCTYPE html><html><head><title>{name}</title></head><body>{links}</body></html>\n"
-        (book / name).write_bytes(html.encode("utf-8"))
+        (pages_of(book) / name).write_bytes(html.encode("utf-8"))
     return book
 
 
@@ -35,7 +35,8 @@ def _sticky(node_id: str, text: str) -> dict[str, Any]:
 
 
 def _snapshot(book: Path) -> dict[str, bytes]:
-    return {path.name: path.read_bytes() for path in book.iterdir() if path.is_file()}
+    files = [*book.iterdir(), *pages_of(book).iterdir()]
+    return {path.relative_to(book).as_posix(): path.read_bytes() for path in files if path.is_file()}
 
 
 def test_renumber_moves_files_links_and_notes(tmp_path: Path) -> None:
@@ -58,10 +59,10 @@ def test_renumber_moves_files_links_and_notes(tmp_path: Path) -> None:
     # Swapping chapters needs both rules to act at once
     proc = run_build_cli(book, "--renumber", "02=03", "--renumber", "03=02")
     assert proc.returncode == 0, proc.stderr
-    pages = sorted(path.name for path in book.glob("0*.html"))
+    pages = sorted(path.name for path in pages_of(book).glob("0*.html"))
     assert pages == ["01_a.html", "02_c.html", "03-01_\u4f8b.html", "03_b.html"]
     for page in pages:
-        text = (book / page).read_text(encoding="utf-8")
+        text = (pages_of(book) / page).read_text(encoding="utf-8")
         assert all(f'href="./{target}#top"' in text for target in pages)
 
     notes = _read_notes(book)
@@ -76,6 +77,19 @@ def test_renumber_moves_files_links_and_notes(tmp_path: Path) -> None:
     # The browser must not offer an autosave that still uses the old numbers
     assert notes["updatedAt"] > "2026-01-01T00:00:00Z"
     assert len(list((book / "backups").iterdir())) >= 1
+
+
+def test_saved_view_survives_rebuild_and_renumbering(tmp_path: Path) -> None:
+    book = _write_book(tmp_path / "book", ["01_a.html", "02_b.html", "02-01_c.html"])
+    view = {"nodeId": "node-02-01", "dx": 12.5, "dy": 40, "scale": 0.75}
+    data = {"version": 1, "updatedAt": "2026-01-01T00:00:00Z", "items": [], "pageStates": {}, "view": view}
+    (book / "index.html").write_text(
+        f'<script id="annotation-data" type="application/json">{json.dumps(data)}</script>', encoding="utf-8"
+    )
+    assert run_build_cli(book).returncode == 0
+    assert _read_notes(book)["view"] == view
+    assert run_build_cli(book, "--renumber", "02=03").returncode == 0
+    assert _read_notes(book)["view"] == {**view, "nodeId": "node-03-01"}
 
 
 def test_renumber_rejects_bad_requests_without_changes(tmp_path: Path) -> None:
@@ -137,3 +151,39 @@ def test_backups_keep_notes_and_show_notes_reads_them(tmp_path: Path) -> None:
     assert len(kept) == len(list(backups.iterdir())) == 10
     assert kept[-1].read_text(encoding="utf-8") == broken
     assert kept[-2].read_bytes() == original
+
+
+def test_study_records_survive_rebuild_and_renumbering(tmp_path: Path) -> None:
+    book = _write_book(tmp_path / "book", ["01_a.html", "02_b.html", "02-01_c.html"])
+    records = {
+        "readPages": ["node-02-01"],
+        "studyTime": {"node-02": 125},
+        "quizResults": {"node-02-01": {"total": 3, "answered": 2, "correct": 1}},
+        "bookmarks": [{"id": "bm-1", "name": "mark", "nodeId": "node-02", "dx": 1, "dy": 2, "scale": 0.5}],
+    }
+    settings = {"toolOptions": {"penColor": "#000000"}, "interactNodeId": "node-02-01"}
+    data = {"version": 1, "updatedAt": "2026-01-01T00:00:00Z", "items": [], "pageStates": {},
+            "records": records, "settings": settings}
+    (book / "index.html").write_text(
+        f'<script id="annotation-data" type="application/json">{json.dumps(data)}</script>', encoding="utf-8"
+    )
+    proc = run_build_cli(book)
+    assert proc.returncode == 0 and "study records" in proc.stdout
+    # Records alone are worth a backup
+    assert len(annotation_data.list_backups(book)) == 1
+    notes = _read_notes(book)
+    assert notes["records"] == records and notes["settings"] == settings
+
+    shown = run_build_cli(book, "--show-notes").stdout
+    assert "02_b.html\n  - study time: 2 min\n  - bookmark: mark" in shown
+    assert "02-01_c.html\n  - read\n  - quiz: 1 correct of 2 answered" in shown
+
+    assert run_build_cli(book, "--renumber", "02=03").returncode == 0
+    notes = _read_notes(book)
+    assert notes["records"] == {
+        "readPages": ["node-03-01"],
+        "studyTime": {"node-03": 125},
+        "quizResults": {"node-03-01": {"total": 3, "answered": 2, "correct": 1}},
+        "bookmarks": [{**records["bookmarks"][0], "nodeId": "node-03"}],
+    }
+    assert notes["settings"]["interactNodeId"] == "node-03-01"

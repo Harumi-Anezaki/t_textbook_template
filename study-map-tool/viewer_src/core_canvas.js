@@ -64,7 +64,8 @@
       scale: 0.75,
       minScale: 0.01,
       maxScale: 3.0,
-      lodThreshold: 0.45
+      lodThreshold: 0.45,
+      isAnimating: false
     },
     tree: {
       rootIds: [],
@@ -287,7 +288,91 @@
     pinchAt(Number(data.deltaY), rect.left + x * scale, rect.top + y * scale);
   }
 
-  function focusWorldRect(rect, padding) {
+  // === Animated Viewport Moves ===
+  // The scale changes geometrically and the centered world point moves along a straight line.
+  // Any other change of the viewport (wheel, drag, minimap) stops the move where it is.
+  const VIEW_ANIMATION_MIN_MS = 280;
+  const VIEW_ANIMATION_MAX_MS = 700;
+  let viewAnimation = null;
+
+  function prefersReducedMotion() {
+    return Boolean(global.matchMedia && global.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+
+  function easeInOutCubic(t) {
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  }
+
+  // Pages are mounted only once the move ends, so a long move does not load every page it passes
+  function finishViewAnimation() {
+    if (!viewAnimation) return;
+    global.cancelAnimationFrame(viewAnimation.frame);
+    viewAnimation = null;
+    state.viewport.isAnimating = false;
+    renderViewport();
+    renderMinimap();
+  }
+
+  function getCenterOffset(vp) {
+    return { x: vp.width / 2, y: (vp.height + 40) / 2 };
+  }
+
+  function stepViewAnimation(now) {
+    const anim = viewAnimation;
+    if (!anim) return;
+    const vp = state.viewport;
+    if (vp.scale !== anim.lastScale || vp.panX !== anim.lastPanX || vp.panY !== anim.lastPanY) {
+      finishViewAnimation();
+      return;
+    }
+    const t = Math.min(1, (now - anim.startTime) / anim.duration);
+    const e = easeInOutCubic(t);
+    const scale = anim.fromScale * Math.pow(anim.toScale / anim.fromScale, e);
+    const cx = anim.fromX + (anim.toX - anim.fromX) * e;
+    const cy = anim.fromY + (anim.toY - anim.fromY) * e;
+    const center = getCenterOffset(getViewportRect());
+    vp.scale = scale;
+    vp.panX = center.x - cx * scale;
+    vp.panY = center.y - cy * scale;
+    anim.lastScale = vp.scale;
+    anim.lastPanX = vp.panX;
+    anim.lastPanY = vp.panY;
+    if (t >= 1) {
+      finishViewAnimation();
+      return;
+    }
+    renderViewport();
+    renderMinimap();
+    anim.frame = global.requestAnimationFrame(stepViewAnimation);
+  }
+
+  function animateViewTo(wx, wy, scale) {
+    if (viewAnimation) global.cancelAnimationFrame(viewAnimation.frame);
+    const vp = state.viewport;
+    const center = getCenterOffset(getViewportRect());
+    const fromX = (center.x - vp.panX) / vp.scale;
+    const fromY = (center.y - vp.panY) / vp.scale;
+    const distance = Math.hypot(wx - fromX, wy - fromY) * Math.max(vp.scale, scale);
+    const zoomSteps = Math.abs(Math.log2(scale / vp.scale));
+    viewAnimation = {
+      fromScale: vp.scale,
+      toScale: scale,
+      fromX: fromX,
+      fromY: fromY,
+      toX: wx,
+      toY: wy,
+      startTime: global.performance.now(),
+      duration: clamp(250 + distance * 0.25 + zoomSteps * 150, VIEW_ANIMATION_MIN_MS, VIEW_ANIMATION_MAX_MS),
+      lastScale: vp.scale,
+      lastPanX: vp.panX,
+      lastPanY: vp.panY,
+      frame: 0
+    };
+    vp.isAnimating = true;
+    viewAnimation.frame = global.requestAnimationFrame(stepViewAnimation);
+  }
+
+  function focusWorldRect(rect, padding, options) {
     if (!rect || !Number.isFinite(rect.width) || !Number.isFinite(rect.height)) return;
     const vp = getViewportRect();
     const pad = typeof padding === "number" && Number.isFinite(padding) ? padding : 80;
@@ -297,18 +382,36 @@
     const targetH = Math.max(120, rect.height);
 
     const fitScale = Math.min(availW / targetW, availH / targetH);
-    const nextScale = clamp(fitScale, state.viewport.minScale, Math.min(state.viewport.maxScale, 1.2));
-    const centerX = rect.x + rect.width / 2;
-    const centerY = rect.y + rect.height / 2;
+    const nextScale = Math.min(state.viewport.maxScale, 1.2, fitScale);
+    focusWorldPoint(rect.x + rect.width / 2, rect.y + rect.height / 2, nextScale, options);
+  }
 
+  // Centers a world point below the toolbar at the given scale; { animate: true } moves there smoothly
+  function focusWorldPoint(wx, wy, scale, options) {
+    if (!Number.isFinite(wx) || !Number.isFinite(wy)) return;
+    const vp = getViewportRect();
+    const nextScale = clamp(
+      Number.isFinite(scale) ? scale : state.viewport.scale,
+      state.viewport.minScale,
+      state.viewport.maxScale
+    );
+    if (options && options.animate && !prefersReducedMotion()) {
+      animateViewTo(wx, wy, nextScale);
+      return;
+    }
+    if (viewAnimation) {
+      global.cancelAnimationFrame(viewAnimation.frame);
+      viewAnimation = null;
+      state.viewport.isAnimating = false;
+    }
     state.viewport.scale = nextScale;
-    state.viewport.panX = vp.width / 2 - centerX * nextScale;
-    state.viewport.panY = (vp.height + 40) / 2 - centerY * nextScale;
+    state.viewport.panX = vp.width / 2 - wx * nextScale;
+    state.viewport.panY = (vp.height + 40) / 2 - wy * nextScale;
     renderViewport();
     renderMinimap();
   }
 
-  function focusNode(nodeId) {
+  function focusNode(nodeId, options) {
     const layout = StudyMap.layout;
     const rect =
       layout && typeof layout.getNodeRect === "function"
@@ -322,7 +425,8 @@
           width: rect.width,
           height: rect.height
         },
-        80
+        80,
+        options
       );
     }
   }
@@ -469,17 +573,23 @@
       const rw = Math.max(4, node.width * miniScale);
       const rh = Math.max(3, node.height * miniScale);
       const isInteracting = state.mode === "interact" && state.activeInteractNodeId === node.id;
+      // Pages the user marked as done are pale green
+      const isRead = !node.isVirtual && StudyMap.records && StudyMap.records.isRead(node.id);
 
       ctx.fillStyle = isInteracting
         ? "#93c5fd"
         : node.isVirtual
           ? "#e2e8f0"
-          : "#ffffff";
+          : isRead
+            ? "#bbf7d0"
+            : "#ffffff";
       ctx.strokeStyle = isInteracting
         ? "#2563eb"
         : node.isVirtual
           ? "#94a3b8"
-          : "#64748b";
+          : isRead
+            ? "#4ade80"
+            : "#64748b";
       ctx.lineWidth = isInteracting ? 1.5 : 1;
       ctx.fillRect(rx, ry, rw, rh);
       ctx.strokeRect(rx, ry, rw, rh);
@@ -651,6 +761,10 @@
   }
 
   function handlePageClick(e) {
+    if (e.target.closest(".node-read-toggle")) {
+      endPageClicks();
+      return;
+    }
     if (e.target.closest(".node-open-link")) {
       // Only a mouse click can end a drag; detail is 0 for keyboard and scripted clicks
       if (e.detail > 0 && interaction.lastPointerDragged) e.preventDefault();
@@ -1081,6 +1195,9 @@
     bus.on("annotations:changed", function () {
       renderMinimap();
     });
+    bus.on("records:changed", function () {
+      renderMinimap();
+    });
     bus.on("tool:change", function () {
       updateModeUI();
     });
@@ -1133,7 +1250,11 @@
     zoomAt: zoomAt,
     fitAll: fitAll,
     focusWorldRect: focusWorldRect,
+    focusWorldPoint: focusWorldPoint,
     focusNode: focusNode,
+    openSearch: openSearchBar,
+    closeSearch: closeSearchBar,
+    getViewportRect: getViewportRect,
     screenToWorld: screenToWorld,
     worldToScreen: worldToScreen,
     getVisibleWorldRect: getVisibleWorldRect,

@@ -8,7 +8,7 @@ from PIL import Image
 import pytest
 from playwright.sync_api import Browser, BrowserContext, Frame, Page
 
-from conftest import REPO_ROOT, copy_built_textbook, extract_script_json, run_build_cli
+from conftest import REPO_ROOT, copy_built_textbook, extract_script_json, pages_of, run_build_cli
 
 
 def _nodes_overlap(rects: list[dict[str, float]]) -> bool:
@@ -539,6 +539,116 @@ def test_viewer_search_minimap_and_lod_switching(viewer_page: Page) -> None:
     assert page.locator('.node-card[data-node-id="node-01"] img.node-thumb').count() == 0
 
 
+def _wait_view_still(page: Page) -> None:
+    page.wait_for_timeout(150)
+    page.wait_for_function("() => !window.StudyMap.state.viewport.isAnimating")
+
+
+_VIEW = "() => { const v = window.StudyMap.state.viewport; return [v.scale, v.panX, v.panY]; }"
+# The world point shown at the center, which does not depend on the scale
+_CENTER_Y = "() => { const v = window.StudyMap.state.viewport; return ((window.innerHeight + 40) / 2 - v.panY) / v.scale; }"
+
+
+def test_viewer_search_moves_between_matches_with_animation(viewer_page: Page) -> None:
+    page = viewer_page
+    page.keyboard.press("Control+f")
+    page.locator("#search-input").fill("二分")
+    hits = page.evaluate("() => window.StudyMap.state.search.results.map(r => [r.kind, r.nodeId, r.index])")
+    first = hits.index(["page-text", "node-02-01", 0])
+    assert hits[first + 1] == ["page-text", "node-02-01", 1]
+    row = '#search-results [data-result-index="{}"]'
+
+    page.locator(row.format(first)).click()
+    page.wait_for_function("() => document.querySelector('iframe[name=\"node-02-01\"]')")
+    _wait_view_still(page)
+    frame = page.frame(name="node-02-01")
+    frame.evaluate("() => { window.__sameFrame = true; }")
+
+    # A second match in the same page is reached by one smooth move, without reloading the page
+    start = page.evaluate(_VIEW)
+    page.locator(row.format(first + 1)).click()
+    page.wait_for_timeout(90)
+    middle = page.evaluate(_VIEW)
+    assert page.evaluate("() => window.StudyMap.state.viewport.isAnimating") is True
+    _wait_view_still(page)
+    end = page.evaluate(_VIEW)
+    end_center = page.evaluate(_CENTER_Y)
+    assert middle != start and middle != end and abs(end[2] - start[2]) > 20
+    assert frame.evaluate("() => window.__sameFrame") is True
+
+    # Zooming during the move stops it there
+    page.locator(row.format(first)).click()
+    page.wait_for_timeout(40)
+    page.evaluate("() => window.StudyMap.canvas.zoomAt(1.05)")
+    page.wait_for_timeout(60)
+    assert page.evaluate("() => window.StudyMap.state.viewport.isAnimating") is False
+
+    # With reduced motion the view jumps
+    page.emulate_media(reduced_motion="reduce")
+    page.locator(row.format(first + 1)).click()
+    for _ in range(6):
+        assert page.evaluate("() => window.StudyMap.state.viewport.isAnimating") is False
+        page.wait_for_timeout(50)
+    assert abs(page.evaluate(_CENTER_Y) - end_center) < 30
+
+
+def test_viewer_search_finds_page_text_and_highlights_it(viewer_page: Page) -> None:
+    page = viewer_page
+    page.evaluate("() => window.StudyMap.canvas.fitAll()")
+    page.evaluate(
+        """() => window.StudyMap.annotations.createItem({
+            type: 'sticky', anchorNodeId: 'node-01', dx: 10, dy: 10, width: 160, height: 90,
+            data: { text: '不変条件を復習する', color: '#fef08a', fontSize: 14 },
+        })"""
+    )
+    page.keyboard.press("Control+f")
+    assert "検索します" in page.locator("#search-results").text_content()
+
+    # The text of a closed section is found although no page is loaded at this scale
+    page.locator("#search-input").fill("  不変条件 ")
+    assert page.locator("iframe.node-frame").count() == 0
+    results = page.evaluate("() => window.StudyMap.state.search.results.map(r => [r.kind, r.nodeId || r.type])")
+    assert results == [["page-text", "node-01-01-01"], ["annotation", "sticky"]]
+    assert page.locator(".search-group-title").all_text_contents() == ["教材1", "書き込み1"]
+    assert page.locator("#search-results mark").all_text_contents() == ["不変条件", "不変条件"]
+    assert page.locator("#search-count").text_content() == "1 / 2"
+
+    # Choosing it shows the page live, highlights the match and says it is in a closed part
+    page.keyboard.press("Enter")
+    page.wait_for_function("() => document.querySelector('.toast')")
+    _wait_view_still(page)
+    frame = page.frame(name="node-01-01-01")
+    assert frame is not None
+    assert "閉じている部分" in page.locator(".toast").first.text_content()
+    assert page.evaluate("() => window.StudyMap.state.viewport.scale") >= 0.45
+    highlights = "() => [...CSS.highlights.keys()].sort().map(k => k + ':' + CSS.highlights.get(k).size)"
+    assert frame.evaluate(highlights) == ["study-map-search:1", "study-map-search-active:1"]
+    assert page.evaluate("() => window.StudyMap.state.pageStates") == {}
+
+    # A shown match is centered left of the search panel
+    frame.evaluate("() => document.querySelector('.accordion-btn').click()")
+    page.locator("#search-input").fill("不変条件")
+    page.keyboard.press("Enter")
+    _wait_view_still(page)
+    box = frame.evaluate(
+        """() => { const r = CSS.highlights.get('study-map-search-active').values().next().value.getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }"""
+    )
+    frame_box = page.locator('iframe[name="node-01-01-01"]').bounding_box()
+    panel_left = page.locator("#search-bar").bounding_box()["x"]
+    scale = page.evaluate("() => window.StudyMap.state.viewport.scale")
+    assert abs(frame_box["x"] + box["x"] * scale - panel_left / 2) < 40
+
+    # Closing the search removes the highlights
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(200)
+    assert frame.evaluate(highlights) == []
+
+    page.keyboard.press("Control+f")
+    page.keyboard.press("Enter")
+    assert page.evaluate("() => window.StudyMap.state.selection.ids.length") == 1
+
+
 def test_viewer_self_replicating_save_and_localstorage_autosave(
     viewer_page: Page,
     viewer_context: BrowserContext,
@@ -695,9 +805,49 @@ def test_viewer_bars_do_not_overlap(viewer_page: Page, size: tuple[int, int]) ->
         assert not overlap("#tool-rail", selector), selector
     assert not overlap("#interact-banner", "#layer-panel")
 
+    # The previous / next bar takes the banner's place once a page is chosen
+    viewer_page.evaluate("() => window.StudyMap.canvas.setMode('interact', 'node-01-01-01')")
+    assert viewer_page.locator("#interact-banner").is_hidden()
+    for selector in ("#toolbar", "#tool-rail", "#layer-panel", "#search-bar"):
+        assert not overlap("#page-nav", selector), selector
+
     viewer_page.locator('button[data-tool="shape"]').click()
     assert not overlap("#toolbar", "#tool-options-bar")
     assert not overlap("#tool-rail", "#tool-options-bar")
+
+
+def test_viewer_page_nav_steps_through_pages_in_number_order(viewer_page: Page) -> None:
+    page = viewer_page
+    nav = page.locator("#page-nav")
+    page.evaluate("() => window.StudyMap.canvas.setMode('interact')")
+    assert nav.is_hidden() and page.locator("#interact-banner").is_visible()
+
+    # node-02 is only a placeholder in this book, so it is skipped
+    order = ["node-01", "node-01-01", "node-01-01-01", "node-02-01", "node-02-01-01"]
+    assert page.evaluate("() => window.StudyMap.pageNav.getPageOrder()") == order
+    page.evaluate("() => window.StudyMap.canvas.setMode('interact', 'node-01')")
+    assert nav.is_visible()
+    assert page.locator("#btn-page-prev").is_disabled()
+    assert page.locator("#page-nav-position").text_content() == "1 / 5"
+    assert page.locator("#btn-page-next").get_attribute("title").startswith("次の教材：01-01 ")
+
+    for index, node_id in enumerate(order[1:], start=2):
+        page.locator("#btn-page-next").click()
+        assert page.evaluate("() => window.StudyMap.state.activeInteractNodeId") == node_id
+        assert page.locator("#page-nav-number").text_content() == node_id.removeprefix("node-")
+        assert page.locator("#page-nav-position").text_content() == f"{index} / 5"
+        _wait_view_still(page)
+        # The page is shown live below the bar and can be used right away
+        card = page.locator(f'.node-card[data-node-id="{node_id}"]').bounding_box()
+        assert card["y"] >= nav.bounding_box()["y"] + nav.bounding_box()["height"]
+        assert card["y"] < 800 and card["x"] < 1280 and card["x"] + card["width"] > 0
+        page.wait_for_function(f"() => document.querySelector('iframe[name=\"{node_id}\"]')")
+    assert page.locator("#btn-page-next").is_disabled()
+
+    page.locator("#btn-page-prev").click()
+    assert page.evaluate("() => window.StudyMap.state.activeInteractNodeId") == "node-02-01"
+    page.keyboard.press("Escape")
+    assert page.evaluate("() => window.StudyMap.state.mode") == "nav" and nav.is_hidden()
 
 
 def test_viewer_interact_mode_never_picks_a_target(viewer_page: Page) -> None:
@@ -793,7 +943,7 @@ def test_viewer_repeated_clicks_and_link_open_pages(viewer_page: Page, scale: fl
     with page.context.expect_page() as opened:
         click_times(3)
     opened.value.wait_for_load_state()
-    assert opened.value.url.endswith("/01-01_core_concepts.html")
+    assert opened.value.url.endswith("/lessons/01-01_core_concepts.html")
     assert page.evaluate(status) == ["nav", None]
     assert page.evaluate(view) == view_before
     opened.value.close()
@@ -823,7 +973,7 @@ def test_viewer_repeated_clicks_and_link_open_pages(viewer_page: Page, scale: fl
     assert page.evaluate(view) != view_before
     with page.context.expect_page() as opened:
         link.click()
-    assert opened.value.url.endswith("/01-01_core_concepts.html")
+    assert opened.value.url.endswith("/lessons/01-01_core_concepts.html")
     opened.value.close()
     assert page.locator(".node-card.is-virtual a.node-open-link").count() == 0
 
@@ -897,6 +1047,44 @@ _STUB_PICKER = """(outcome) => {
         };
     };
 }"""
+
+
+_VIEW_CENTER = """() => { const c = window.StudyMap.canvas; const r = c.getViewportRect();
+    return c.screenToWorld(r.left + r.width / 2, r.top + (r.height + 40) / 2); }"""
+
+
+def test_viewer_saved_file_opens_where_it_was_saved(
+    viewer_page: Page, viewer_context: BrowserContext, built_sample_book: Path, tmp_path: Path
+) -> None:
+    page = viewer_page
+    rect = page.evaluate("() => window.StudyMap.layout.getNodeRect('node-02-01-01')")
+    page.evaluate(
+        "([x, y]) => window.StudyMap.canvas.focusWorldPoint(x, y, 0.8)",
+        [rect["x"] + 300, rect["y"] + 120],
+    )
+    # Moving the map is not an unsaved change
+    assert page.evaluate("() => window.StudyMap.state.ui.dirty") is False
+    center = page.evaluate(_VIEW_CENTER)
+    page.evaluate(_STUB_PICKER, "ok")
+    page.keyboard.press("Control+s")
+    page.wait_for_function("() => window.__saved.html !== null")
+    view = extract_script_json(page.evaluate("() => window.__saved.html"), "annotation-data")["view"]
+    assert view["nodeId"] == "node-02-01-01" and view["scale"] == 0.8
+    assert abs(view["dx"] - 300) < 1 and abs(view["dy"] - 120) < 1
+
+    # Opened on a smaller screen, the same place is in the center; a rebuild keeps it
+    saved_book = copy_built_textbook(built_sample_book, tmp_path / "saved")
+    (saved_book / "index.html").write_text(page.evaluate("() => window.__saved.html"), encoding="utf-8", newline="\n")
+    assert run_build_cli(saved_book, "--allow-missing-parents").returncode == 0
+    reopened = viewer_context.new_page()
+    reopened.set_viewport_size({"width": 1000, "height": 700})
+    reopened.goto((saved_book / "index.html").resolve().as_uri())
+    reopened.wait_for_function("() => Boolean(window.StudyMap && window.StudyMap.state)")
+    reopened.wait_for_timeout(300)
+    assert reopened.evaluate("() => window.StudyMap.state.viewport.scale") == 0.8
+    moved = reopened.evaluate(_VIEW_CENTER)
+    assert abs(moved["x"] - center["x"]) < 2 and abs(moved["y"] - center["y"]) < 2
+    assert reopened.evaluate("() => window.StudyMap.state.ui.dirty") is False
 
 
 @pytest.mark.parametrize("key", ["n", "c"])
@@ -1147,7 +1335,7 @@ _DETAILS = "<details><summary>more</summary><div style='height:400px'>x</div></d
 def test_viewer_node_height_is_stable_and_unclipped(
     viewer_context: BrowserContext, tmp_path: Path, doctype: str, css: str
 ) -> None:
-    (tmp_path / "01_page.html").write_text(
+    (pages_of(tmp_path) / "01_page.html").write_text(
         f"{doctype}<html><head><title>p</title><style>{css}</style></head>"
         f"<body>{_LINES}{_DETAILS}</body></html>",
         encoding="utf-8",
@@ -1329,7 +1517,7 @@ def test_viewer_resized_page_centers_its_image_when_zoomed_out(viewer_page: Page
 
 
 def test_viewer_page_state_covers_forms_and_custom_state(viewer_context: BrowserContext, tmp_path: Path) -> None:
-    (tmp_path / "01_page.html").write_text(_STATEFUL_PAGE, encoding="utf-8")
+    (pages_of(tmp_path) / "01_page.html").write_text(_STATEFUL_PAGE, encoding="utf-8")
     assert run_build_cli(tmp_path).returncode == 0
     index = tmp_path / "index.html"
     page = viewer_context.new_page()
@@ -1373,7 +1561,7 @@ def test_viewer_page_state_covers_forms_and_custom_state(viewer_context: Browser
 def test_viewer_page_state_works_with_guide_template(viewer_context: BrowserContext, tmp_path: Path) -> None:
     guide = (REPO_ROOT / "docs" / "TEXTBOOK_GUIDE.md").read_text(encoding="utf-8")
     template = guide.split("```html\n", 1)[1].split("```", 1)[0]
-    (tmp_path / "01_example.html").write_text(template, encoding="utf-8")
+    (pages_of(tmp_path) / "01_example.html").write_text(template, encoding="utf-8")
     assert run_build_cli(tmp_path).returncode == 0
     page = viewer_context.new_page()
     errors: list[str] = []
@@ -1390,6 +1578,10 @@ def test_viewer_page_state_works_with_guide_template(viewer_context: BrowserCont
     page.wait_for_timeout(300)
     expected = [True, "a", "\u4e0d\u6b63\u89e3\u3002", "block"]
     assert frame.evaluate(read) == expected
+    # The template's quiz is counted in the study records: answered, but wrong
+    assert page.evaluate("() => window.StudyMap.state.records.quizResults") == {
+        "node-01": {"total": 1, "answered": 1, "correct": 0}
+    }
 
     page.evaluate("() => { window.StudyMap.canvas.setMode('nav'); window.StudyMap.canvas.zoomAt(0.2); }")
     page.wait_for_function("() => document.querySelectorAll('iframe.node-frame').length === 0")
@@ -1398,7 +1590,7 @@ def test_viewer_page_state_works_with_guide_template(viewer_context: BrowserCont
 
 
 def test_viewer_nested_vh_growth_is_bounded(viewer_context: BrowserContext, tmp_path: Path) -> None:
-    (tmp_path / "01_page.html").write_text(
+    (pages_of(tmp_path) / "01_page.html").write_text(
         "<!DOCTYPE html><html><head><title>p</title></head>"
         f"<body><section style='min-height:100vh'>hero</section>{_LINES}</body></html>",
         encoding="utf-8",
@@ -1418,3 +1610,151 @@ def test_viewer_nested_vh_growth_is_bounded(viewer_context: BrowserContext, tmp_
     frame = page.frame(name="node-01")
     assert frame is not None
     assert frame.evaluate("() => getComputedStyle(document.documentElement).overflowY") != "hidden"
+
+
+# === Study Records, Saved Settings and Reset ===
+_RECORDS = "() => JSON.parse(JSON.stringify(window.StudyMap.state.records))"
+# Green pixels, which the minimap uses only for pages marked as done (the view box tints them blue)
+_MINIMAP_DONE_PIXELS = """() => { const c = document.getElementById('minimap-canvas');
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 1] - d[i] > 40 && d[i + 1] - d[i + 2] > 15) n += 1;
+    return n; }"""
+
+
+def _open_book(context: BrowserContext, book: Path) -> Page:
+    page = context.new_page()
+    page.goto((book / "index.html").resolve().as_uri())
+    page.wait_for_function("() => Boolean(window.StudyMap && window.StudyMap.state && window.StudyMap.records)")
+    page.wait_for_timeout(300)
+    return page
+
+
+def test_viewer_study_records_and_settings_are_saved_and_restored(
+    viewer_page: Page, viewer_context: BrowserContext, built_sample_book: Path, tmp_path: Path
+) -> None:
+    page = viewer_page
+    # The read mark on a card is a checkbox; clicking it does not start using the page
+    page.evaluate("() => window.StudyMap.canvas.focusNode('node-01')")
+    page.locator('.node-card[data-node-id="node-01"] .node-read-toggle').click()
+    assert page.evaluate(_RECORDS)["readPages"] == ["node-01"]
+    assert page.evaluate("() => [window.StudyMap.state.mode, window.StudyMap.state.ui.dirty]") == ["nav", True]
+    assert page.locator('.node-card[data-node-id="node-02"] .node-read-toggle').count() == 0
+
+    page.keyboard.press("p")
+    page.locator("#opt-pen-color").fill("#123456")
+    assert page.evaluate("() => window.StudyMap.state.toolOptions.penColor") == "#123456"
+
+    # Quiz results come from the page once the user answers
+    quiz = _interact(page, "node-02-01-01")
+    quiz.locator("[name=q1][value=b]").check()
+    quiz.locator(".check-btn").nth(0).click()
+    quiz.locator("[name=q2][value=c]").check()
+    quiz.locator(".check-btn").nth(1).click()
+    page.wait_for_function("() => (window.StudyMap.state.records.quizResults['node-02-01-01'] || {}).answered === 2")
+    assert page.evaluate(_RECORDS)["quizResults"] == {"node-02-01-01": {"total": 3, "answered": 2, "correct": 1}}
+    assert page.locator(".page-nav-read").inner_text().strip() == "済"
+    # The page shows its own title, so the bar and the header show only the number
+    nav_text = page.locator("#page-nav").inner_text()
+    assert "02-01-01" in nav_text and "Quiz" not in nav_text
+    header = page.locator('.node-card[data-node-id="node-02-01-01"] .node-card-header')
+    assert header.inner_text().strip() == "02-01-01" and "Quiz" in header.get_attribute("title")
+    page.locator("#page-nav-read").check()
+    assert page.evaluate(_RECORDS)["readPages"] == ["node-01", "node-02-01-01"]
+    page.wait_for_function("() => (window.StudyMap.state.records.studyTime['node-02-01-01'] || 0) >= 1.5")
+
+    page.locator("#btn-toggle-records").click()
+    assert "2 / 5" in page.locator("#record-summary").inner_text()
+    assert "正解 1 / 解答 2（全 3 問）" in page.locator("#record-summary").inner_text()
+    page.locator("#btn-add-bookmark").click()
+    page.locator(".bookmark-name").fill("復習するところ")
+    page.locator(".bookmark-name").press("Enter")
+    mark = page.evaluate(_RECORDS)["bookmarks"][0]
+    assert mark["name"] == "復習するところ" and mark["nodeId"] == "node-02-01-01"
+    rows = page.locator(".record-page-row")
+    assert rows.count() == 5 and rows.nth(4).locator(".record-read-toggle").is_checked()
+
+    page.evaluate(_STUB_PICKER, "ok")
+    page.keyboard.press("Control+s")
+    page.wait_for_function("() => window.__saved.html !== null")
+    saved = extract_script_json(page.evaluate("() => window.__saved.html"), "annotation-data")
+    assert saved["records"]["readPages"] == ["node-01", "node-02-01-01"]
+    assert saved["records"]["studyTime"]["node-02-01-01"] >= 1
+    assert saved["settings"]["interactNodeId"] == "node-02-01-01"
+    assert saved["settings"]["toolOptions"]["penColor"] == "#123456"
+
+    saved_book = copy_built_textbook(built_sample_book, tmp_path / "saved")
+    (saved_book / "index.html").write_text(page.evaluate("() => window.__saved.html"), encoding="utf-8", newline="\n")
+    reopened = _open_book(viewer_context, saved_book)
+    records = reopened.evaluate(_RECORDS)
+    assert records["readPages"] == saved["records"]["readPages"]
+    assert records["quizResults"] == saved["records"]["quizResults"]
+    assert records["bookmarks"] == saved["records"]["bookmarks"]
+    state = reopened.evaluate(
+        "() => [window.StudyMap.state.mode, window.StudyMap.state.activeInteractNodeId, window.StudyMap.state.ui.dirty]"
+    )
+    assert state == ["interact", "node-02-01-01", False]
+    assert reopened.evaluate("() => window.StudyMap.state.toolOptions.penColor") == "#123456"
+    assert reopened.locator("#page-nav-read").is_checked()
+    assert reopened.locator('.node-card[data-node-id="node-02-01-01"]').get_attribute("class").count("is-read") == 1
+
+    # A bookmark brings back the place where it was added
+    rect = reopened.evaluate("() => window.StudyMap.layout.getNodeRect('node-02-01-01')")
+    expected = {"x": rect["x"] + mark["dx"], "y": rect["y"] + mark["dy"]}
+    reopened.evaluate("() => window.StudyMap.canvas.focusNode('node-01')")
+    reopened.locator("#btn-toggle-records").click()
+    reopened.locator(".bookmark-row button", has_text="移動").click()
+    _wait_view_still(reopened)
+    center = reopened.evaluate(_VIEW_CENTER)
+    assert abs(center["x"] - expected["x"]) < 2 and abs(center["y"] - expected["y"]) < 2
+    assert reopened.evaluate("() => window.StudyMap.state.viewport.scale") == mark["scale"]
+
+
+def test_viewer_reset_returns_everything_to_plain(viewer_page: Page) -> None:
+    page = viewer_page
+    page.keyboard.press("n")
+    page.mouse.click(460, 600)
+    page.keyboard.type("note")
+    page.keyboard.press("Escape")
+    page.locator("#opt-sticky-color").fill("#000000")
+    page.evaluate("""() => {
+        window.StudyMap.records.setRead('node-01', true);
+        window.StudyMap.state.pageStates['node-01-01-01'] = { controls: { 'details:0': true } };
+        window.StudyMap.persistence.readView() && window.StudyMap.records.addBookmark(
+            window.StudyMap.persistence.readView(), 'mark');
+    }""")
+    assert page.evaluate(_MINIMAP_DONE_PIXELS) > 0
+    before = page.evaluate("() => [window.StudyMap.state.annotations.items.length, window.StudyMap.state.records]")
+    assert before[0] == 1 and before[1]["readPages"] == ["node-01"] and len(before[1]["bookmarks"]) == 1
+
+    # Cancelling, by button or by Esc, changes nothing
+    page.locator("#btn-toggle-records").click()
+    for close in ("button", "Escape"):
+        page.locator("#btn-reset-all").click()
+        assert page.locator("#reset-dialog").is_visible()
+        if close == "button":
+            page.locator("#btn-reset-cancel").click()
+        else:
+            page.keyboard.press("Escape")
+        assert page.locator("#reset-dialog").is_hidden()
+        assert page.evaluate("() => window.StudyMap.state.annotations.items.length") == 1
+    assert page.locator("#record-panel").is_visible()
+
+    page.locator("#btn-reset-all").click()
+    page.locator("#btn-reset-confirm").click()
+    state = page.evaluate("""() => { const s = window.StudyMap.state; return {
+        items: s.annotations.items.length, pageStates: s.pageStates, read: s.records.readPages,
+        bookmarks: s.records.bookmarks, quiz: s.records.quizResults, undo: s.history.undoStack.length,
+        sticky: s.toolOptions.stickyColor, mode: s.mode, dirty: s.ui.dirty }; }""")
+    assert state == {
+        "items": 0, "pageStates": {}, "read": [], "bookmarks": [], "quiz": {}, "undo": 0,
+        "sticky": "#fef08a", "mode": "nav", "dirty": True,
+    }
+    assert page.locator("#opt-sticky-color").input_value() == "#fef08a"
+    assert page.locator(".node-read-toggle:checked").count() == 0
+    assert page.evaluate(_MINIMAP_DONE_PIXELS) == 0
+    assert "0 / 5" in page.locator("#record-summary").inner_text()
+    # The reset reaches the browser autosave, so a reload does not bring the notes back silently
+    page.wait_for_function("""() => {
+        const raw = localStorage.getItem(window.StudyMap.persistence.getAutosaveKey());
+        return raw !== null && JSON.parse(raw).data.items.length === 0;
+    }""")

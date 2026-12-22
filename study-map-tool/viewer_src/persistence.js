@@ -50,12 +50,111 @@
     var items = raw.items.map(function (it, idx) {
       return normalizer ? normalizer(it, idx + 1) : cloneJson(it);
     });
-    return {
+    var payload = {
       version: 1,
       updatedAt: typeof raw.updatedAt === "string" && raw.updatedAt ? raw.updatedAt : new Date(0).toISOString(),
       items: items,
       pageStates: StudyMap.pages.normalizePageStates(raw.pageStates)
     };
+    var view = normalizeView(raw.view);
+    if (view) payload.view = view;
+    var records = normalizeRecordsForFile(raw.records);
+    if (records) payload.records = records;
+    var settings = normalizeSettings(raw.settings);
+    if (settings) payload.settings = settings;
+    return payload;
+  }
+
+  function normalizeRecordsForFile(raw) {
+    var records = StudyMap.records.normalize(raw);
+    var isEmpty = !records.readPages.length && !records.bookmarks.length &&
+      !Object.keys(records.studyTime).length && !Object.keys(records.quizResults).length;
+    return isEmpty ? null : records;
+  }
+
+  // === Saved View ===
+  // The place shown when the file was saved. It is kept relative to the page nearest to the
+  // center of the screen, so it still points to the same place after pages are added.
+  function normalizeView(raw) {
+    if (!raw || typeof raw !== "object" || typeof raw.nodeId !== "string" || !raw.nodeId) return null;
+    var dx = Number(raw.dx);
+    var dy = Number(raw.dy);
+    var scale = Number(raw.scale);
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(scale) || scale <= 0) return null;
+    return { nodeId: raw.nodeId, dx: dx, dy: dy, scale: scale };
+  }
+
+  function getDistanceToRect(x, y, rect) {
+    var dx = Math.max(rect.x - x, 0, x - (rect.x + rect.width));
+    var dy = Math.max(rect.y - y, 0, y - (rect.y + rect.height));
+    return Math.hypot(dx, dy);
+  }
+
+  function readView() {
+    var state = ensureState();
+    var canvas = StudyMap.canvas;
+    if (!canvas || !state.tree || !state.viewport) return null;
+    var screen = canvas.getViewportRect();
+    var center = canvas.screenToWorld(screen.left + screen.width / 2, screen.top + (screen.height + 40) / 2);
+    var best = null;
+    var bestDistance = Infinity;
+    Object.keys(state.tree.nodes || {}).sort().forEach(function (nodeId) {
+      var rect = StudyMap.layout.getNodeRect(nodeId);
+      var distance = rect ? getDistanceToRect(center.x, center.y, rect) : Infinity;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = rect;
+      }
+    });
+    if (!best) return null;
+    return {
+      nodeId: best.id,
+      dx: Math.round((center.x - best.x) * 10) / 10,
+      dy: Math.round((center.y - best.y) * 10) / 10,
+      scale: Math.round(state.viewport.scale * 10000) / 10000
+    };
+  }
+
+  function applyView(view, options) {
+    var rect = view ? StudyMap.layout.getNodeRect(view.nodeId) : null;
+    if (!rect) return false;
+    StudyMap.canvas.focusWorldPoint(rect.x + view.dx, rect.y + view.dy, view.scale, options);
+    return true;
+  }
+
+  // === Saved Settings ===
+  // Like the view, these are written only when the file is saved: the tool settings and the
+  // page that was being used.
+  function normalizeSettings(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    var settings = {};
+    if (raw.toolOptions && typeof raw.toolOptions === "object" && !Array.isArray(raw.toolOptions)) {
+      settings.toolOptions = cloneJson(raw.toolOptions);
+    }
+    if (typeof raw.interactNodeId === "string" && raw.interactNodeId) {
+      settings.interactNodeId = raw.interactNodeId;
+    }
+    return Object.keys(settings).length ? settings : null;
+  }
+
+  function readSettings() {
+    var state = ensureState();
+    var settings = { toolOptions: cloneJson(state.toolOptions || {}) };
+    if (state.mode === "interact" && state.activeInteractNodeId) {
+      settings.interactNodeId = state.activeInteractNodeId;
+    }
+    return settings;
+  }
+
+  function applySettings(settings) {
+    if (!settings) return;
+    StudyMap.annotations.applyToolOptions(settings.toolOptions);
+    var state = ensureState();
+    var node = settings.interactNodeId ? state.tree.nodes[settings.interactNodeId] : null;
+    // Starting to use a page zooms in to it, which would undo the saved view
+    if (node && !node.isVirtual && state.viewport.scale >= state.viewport.lodThreshold) {
+      StudyMap.canvas.setMode("interact", node.id);
+    }
   }
 
   function applyPayload(payload) {
@@ -63,10 +162,11 @@
     var data = cloneJson(payload);
     state.annotations = { version: data.version, updatedAt: data.updatedAt, items: data.items };
     state.pageStates = data.pageStates;
+    state.records = StudyMap.records.normalize(data.records);
   }
 
   function getContentJson(payload) {
-    return JSON.stringify([payload.items, payload.pageStates]);
+    return JSON.stringify([payload.items, payload.pageStates, StudyMap.records.getContentRecords(payload.records)]);
   }
 
   function parseEmbeddedAnnotationScript() {
@@ -113,7 +213,7 @@
 
   function serializeAnnotations() {
     var state = ensureState();
-    return {
+    var payload = {
       version: 1,
       updatedAt: typeof state.annotations.updatedAt === "string" && state.annotations.updatedAt
         ? state.annotations.updatedAt
@@ -121,6 +221,9 @@
       items: cloneJson(state.annotations.items || []),
       pageStates: StudyMap.pages.normalizePageStates(state.pageStates)
     };
+    var records = StudyMap.records.serialize();
+    if (records) payload.records = records;
+    return payload;
   }
 
   // === Self-Replicating HTML Save ===
@@ -128,6 +231,9 @@
     ensureState().annotations.updatedAt = new Date().toISOString();
 
     var payload = serializeAnnotations();
+    var view = readView();
+    if (view) payload.view = view;
+    payload.settings = readSettings();
     // An HTML comment opener in the data could keep the closing script tag from being recognized.
     // It is not spelled out here because this file is itself inlined into a script element.
     var safeJson = JSON.stringify(payload).replace(/<\//g, "<\\/").replace(/<(?=!--)/g, "\\u003c");
@@ -314,6 +420,7 @@
     state.ui.dirty = true;
     pendingRestoreData = null;
     hideAutosaveBanner();
+    StudyMap.records.apply(state.records);
     if (StudyMap.annotations && typeof StudyMap.annotations.renderAnnotations === "function") {
       StudyMap.annotations.renderAnnotations();
     }
@@ -330,6 +437,22 @@
     } catch (_) {
       // Ignore storage errors
     }
+  }
+
+  // === Reset ===
+  // Back to the textbook as it was built. The file itself changes only when it is saved.
+  function resetAll() {
+    var state = ensureState();
+    pendingRestoreData = null;
+    hideAutosaveBanner();
+    StudyMap.canvas.setMode("nav");
+    StudyMap.annotations.clearAll();
+    state.pageStates = {};
+    StudyMap.records.apply(null);
+    state.ui.dirty = true;
+    StudyMap.layout.reloadPages();
+    StudyMap.bus.emit("pages:changed", { nodeId: null });
+    showToast("保存した情報をすべてリセットしました。保存するまでファイルは変わりません");
   }
 
   // === Event Wiring & Initialization ===
@@ -366,6 +489,8 @@
     if (StudyMap.bus && typeof StudyMap.bus.on === "function") {
       StudyMap.bus.on("annotations:changed", scheduleAutosave);
       StudyMap.bus.on("pages:changed", scheduleAutosave);
+      StudyMap.bus.on("records:changed", scheduleAutosave);
+      StudyMap.bus.on("records:time", scheduleAutosave);
       StudyMap.bus.on("shortcut:save", saveHtml);
       StudyMap.bus.on("save:requested", saveHtml);
     }
@@ -379,6 +504,8 @@
     if (!initialized) {
       initialized = true;
       wirePersistenceEvents();
+      applyView(embeddedBaseline.view);
+      applySettings(embeddedBaseline.settings);
     }
     checkPendingAutosave();
   }
@@ -392,7 +519,10 @@
     autosaveLocal: autosaveLocal,
     restoreLocal: restoreLocal,
     dismissAutosave: dismissAutosave,
-    getAutosaveKey: getAutosaveKey
+    getAutosaveKey: getAutosaveKey,
+    readView: readView,
+    applyView: applyView,
+    resetAll: resetAll
   };
 
   // === Single Deterministic Boot Entrypoint ===
@@ -413,6 +543,18 @@
     }
     if (sm.annotations && typeof sm.annotations.init === "function") {
       sm.annotations.init();
+    }
+    if (sm.search && typeof sm.search.init === "function") {
+      sm.search.init();
+    }
+    if (sm.pageNav && typeof sm.pageNav.init === "function") {
+      sm.pageNav.init();
+    }
+    if (sm.records && typeof sm.records.init === "function") {
+      sm.records.init();
+    }
+    if (sm.recordPanel && typeof sm.recordPanel.init === "function") {
+      sm.recordPanel.init();
     }
     if (sm.persistence && typeof sm.persistence.init === "function") {
       sm.persistence.init();

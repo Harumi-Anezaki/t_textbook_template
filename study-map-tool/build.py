@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Study Map Tool build script.
 
-Scans a textbook directory for hierarchical HTML files, deploys shared assets,
+Scans the lessons/ folder of a textbook for hierarchical HTML files, deploys shared assets,
 injects resize_notifier.js, measures and captures WebP thumbnails with
 Playwright (incrementally cached via .build_cache.json), inherits existing
 #annotation-data if present, and bundles a single self-contained index.html.
@@ -28,10 +28,14 @@ from annotation_data import (
     safe_script_json,
     utc_now_iso,
 )
+from page_folder import check_page_folder, move_pages_into_folder
+from page_text import count_quizzes, extract_page_text
 from page_numbers import (
     FILENAME_RE,
+    PAGES_DIR_NAME,
     check_duplicates,
     check_parents,
+    get_pages_dir,
     list_pages,
     parse_renumber_rules,
     renumber_pages,
@@ -97,12 +101,14 @@ def inject_resize_notifier(html_text: str) -> tuple[str, bool]:
 def scan_and_build_tree(
     target_dir: Path, allow_missing_parents: bool = False
 ) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    check_page_folder(target_dir)
+    pages_dir = get_pages_dir(target_dir)
     pages = list_pages(target_dir)
     if not pages:
-        raise ValueError(f"No matching textbook HTML files (NN_title.html) found in: {target_dir}")
+        raise ValueError(f"No matching textbook HTML files (NN_title.html) found in: {pages_dir}")
     check_duplicates(pages)
     if not allow_missing_parents:
-        check_parents(pages, target_dir)
+        check_parents(pages, pages_dir)
 
     real_records: list[dict[str, Any]] = []
     for path_str, filename in pages:
@@ -115,7 +121,7 @@ def scan_and_build_tree(
                 "segments": [int(part) for part in parts],
                 "slug": FILENAME_RE.match(filename).group(2),
                 "filename": filename,
-                "file_path": target_dir / filename,
+                "file_path": pages_dir / filename,
             }
         )
 
@@ -126,7 +132,7 @@ def scan_and_build_tree(
             "path": rec["path"],
             "segments": rec["segments"],
             "title": rec["slug"].replace("_", " ").strip() or rec["slug"],
-            "file": f"./{rec['filename']}",
+            "file": f"./{PAGES_DIR_NAME}/{rec['filename']}",
             "thumbnail": f"./thumbnails/{rec['id']}.webp",
             "isVirtual": False,
             "depth": len(rec["segments"]) - 1,
@@ -183,7 +189,7 @@ def scan_and_build_tree(
 
 
 def deploy_shared_assets(target_dir: Path) -> tuple[str, str]:
-    assets_dir = target_dir / "assets"
+    assets_dir = get_pages_dir(target_dir) / "assets"
     assets_dir.mkdir(parents=True, exist_ok=True)
 
     common_css_dest = assets_dir / "common.css"
@@ -335,7 +341,11 @@ def bundle_viewer_html(
         "core_canvas.js",
         "layout_engine.js",
         "annotation_engine.js",
+        "search_panel.js",
+        "page_nav.js",
         "page_state.js",
+        "study_record.js",
+        "record_panel.js",
         "persistence.js",
     ]
     contents: dict[str, str] = {}
@@ -361,7 +371,11 @@ def bundle_viewer_html(
             contents["core_canvas.js"],
             contents["layout_engine.js"],
             contents["annotation_engine.js"],
+            contents["search_panel.js"],
+            contents["page_nav.js"],
             contents["page_state.js"],
+            contents["study_record.js"],
+            contents["record_panel.js"],
             contents["persistence.js"],
         ]
     )
@@ -408,6 +422,8 @@ def build_study_map(target_dir: Path, force: bool = False, allow_missing_parents
             html_text = updated_html
 
         node["title"] = extract_title(html_text, node["_slug"])
+        node["text"] = extract_page_text(html_text)
+        node["quizCount"] = count_quizzes(html_text)
         html_hash = sha256_bytes(html_text.encode("utf-8"))
         node["_html_hash"] = html_hash
 
@@ -483,6 +499,7 @@ def build_study_map(target_dir: Path, force: bool = False, allow_missing_parents
     print(
         f"Carried over {len(annotation_data['items'])} notes and "
         f"the state of {len(annotation_data['pageStates'])} pages"
+        + (" and the study records" if annotation_data.get("records") else "")
     )
     lost_ids = find_lost_page_ids(annotation_data, set(public_nodes))
     if lost_ids:
@@ -491,9 +508,10 @@ def build_study_map(target_dir: Path, force: bool = False, allow_missing_parents
 
 
 def show_notes(target_dir: Path) -> None:
+    check_page_folder(target_dir)
     filenames = {f"node-{number}": filename for number, filename in list_pages(target_dir)}
     lines = describe_all_notes(extract_existing_annotations(target_dir / "index.html"), filenames)
-    print("\n".join(lines) if lines else "No notes or page states are saved.")
+    print("\n".join(lines) if lines else "No notes, page states or study records are saved.")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -519,6 +537,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Before building, change a page number with its child pages, links, and notes (repeatable)",
     )
     parser.add_argument(
+        "--move-pages",
+        action="store_true",
+        help=f"Before building, move pages kept next to index.html into {PAGES_DIR_NAME}/ with assets/ and images/",
+    )
+    parser.add_argument(
         "--show-notes",
         action="store_true",
         help="List the saved notes and page states by page, without building",
@@ -536,6 +559,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.show_notes:
             show_notes(target_dir)
             return 0
+        if args.move_pages:
+            moved, broken = move_pages_into_folder(target_dir)
+            print(f"Moved into {PAGES_DIR_NAME}/: {', '.join(moved)}")
+            if broken:
+                print(
+                    "Warning: These links point to files that stayed next to index.html:\n  " + "\n  ".join(broken),
+                    file=sys.stderr,
+                )
         if args.renumber:
             rules = parse_renumber_rules(args.renumber)
             backup_path = back_up_index(target_dir)

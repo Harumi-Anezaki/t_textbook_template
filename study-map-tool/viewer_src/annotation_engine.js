@@ -12,11 +12,31 @@
   var VALID_TYPES = [
     "sticky", "text", "freehand", "comment", "shape", "connector", "frame"
   ];
+  var DEFAULT_TOOL_OPTIONS = {
+    stickyColor: "#fef08a",
+    fontSize: 15,
+    penColor: "#ef4444",
+    penWidth: 3,
+    highlighterColor: "#facc15",
+    highlighterWidth: 18,
+    shapeType: "rect",
+    shapeStroke: "#2563eb",
+    shapeFill: "#eff6ff",
+    connectorStyle: "bezier",
+    frameColor: "#64748b"
+  };
+  var TOOL_OPTION_CHOICES = {
+    fontSize: [10, 72],
+    penWidth: [1, 60],
+    highlighterWidth: [1, 60],
+    shapeType: ["rect", "circle", "callout"],
+    connectorStyle: ["bezier", "straight"]
+  };
+  var COLOR_RE = /^#[0-9a-f]{6}$/i;
 
   var initialized = false;
   var interaction = null;
   var inlineEditOriginal = null;
-  var searchHasJumped = false;
   var optionBeforeJson = null;
   var spacePressed = false;
 
@@ -25,19 +45,7 @@
     var state = StudyMap.state = StudyMap.state || {};
     state.mode = state.mode || "nav";
     state.tool = state.tool || "select";
-    state.toolOptions = Object.assign({
-      stickyColor: "#fef08a",
-      fontSize: 15,
-      penColor: "#ef4444",
-      penWidth: 3,
-      highlighterColor: "#facc15",
-      highlighterWidth: 18,
-      shapeType: "rect",
-      shapeStroke: "#2563eb",
-      shapeFill: "#eff6ff",
-      connectorStyle: "bezier",
-      frameColor: "#64748b"
-    }, state.toolOptions || {});
+    state.toolOptions = Object.assign({}, DEFAULT_TOOL_OPTIONS, state.toolOptions || {});
     state.tree = state.tree || { rootIds: [], nodes: {} };
     state.annotations = state.annotations || {
       version: 1,
@@ -1657,7 +1665,7 @@
     layer.replaceChildren(svg);
   }
 
-  // === Panels: Layers, Frames, Comment Popup, Search & Toast ===
+  // === Panels: Layers, Frames, Comment Popup & Toast ===
   function updateHistoryButtons() {
     var state = ensureState();
     var undoBtn = document.getElementById("btn-undo");
@@ -1956,126 +1964,47 @@
     }
   }
 
-  function search(query) {
+  // === Saved Tool Settings & Reset ===
+  // Only known settings with a usable value are taken from a saved file
+  function isValidToolOption(key, value) {
+    var choices = TOOL_OPTION_CHOICES[key];
+    if (typeof DEFAULT_TOOL_OPTIONS[key] === "number") {
+      return typeof value === "number" && Number.isFinite(value) && value >= choices[0] && value <= choices[1];
+    }
+    if (choices) return choices.indexOf(value) !== -1;
+    return typeof value === "string" && COLOR_RE.test(value);
+  }
+
+  function applyToolOptions(raw) {
     var state = ensureState();
-    var q = String(query || "").trim().toLowerCase();
-    state.search.query = String(query || "");
-    var results = [];
-
-    if (q) {
-      var nodes = state.tree.nodes || {};
-      Object.keys(nodes).forEach(function (nid) {
-        var n = nodes[nid];
-        if (!n) return;
-        var title = String(n.title || "");
-        var path = String(n.path || "");
-        if (title.toLowerCase().indexOf(q) !== -1 || path.toLowerCase().indexOf(q) !== -1) {
-          results.push({
-            kind: "node",
-            id: n.id,
-            type: n.isVirtual ? "section" : "node",
-            label: title || path,
-            rect: getNodeRect(n.id) || { x: n.x || 0, y: n.y || 0, width: n.width || 280, height: n.height || 84 }
-          });
-        }
-      });
-
-      state.annotations.items.forEach(function (it) {
-        var haystack = "";
-        if (it.type === "sticky" || it.type === "text" || it.type === "shape") {
-          haystack = it.data.text || "";
-        } else if (it.type === "comment") {
-          haystack = (it.data.title || "") + " " + (it.data.text || "");
-        } else if (it.type === "connector") {
-          haystack = it.data.label || "";
-        } else if (it.type === "frame") {
-          haystack = it.data.title || "";
-        }
-        if (haystack.trim() && haystack.toLowerCase().indexOf(q) !== -1) {
-          results.push({
-            kind: "annotation",
-            id: it.id,
-            type: it.type,
-            label: haystack.trim(),
-            rect: getItemWorldRect(it)
-          });
-        }
+    if (raw && typeof raw === "object") {
+      Object.keys(DEFAULT_TOOL_OPTIONS).forEach(function (key) {
+        if (isValidToolOption(key, raw[key])) state.toolOptions[key] = raw[key];
       });
     }
-
-    state.search.results = results;
-    state.search.activeIndex = results.length > 0 ? 0 : -1;
-    searchHasJumped = false;
-    renderSearchResults();
-    return results;
+    syncToolOptionInputs();
   }
 
-  function renderSearchResults() {
+  // Removes every note and its history, and puts the tool settings back to their defaults
+  function clearAll() {
     var state = ensureState();
-    var countEl = document.getElementById("search-count");
-    var listEl = document.getElementById("search-results");
-    var results = state.search.results || [];
-    var idx = state.search.activeIndex;
-    if (countEl) {
-      countEl.textContent = results.length > 0 ? ((idx + 1) + "/" + results.length) : "0/0";
+    if (state.selection.editingId) {
+      finishInlineEdit(state.selection.editingId, inlineEditOriginal, true);
     }
-    if (!listEl) return;
-    var frag = document.createDocumentFragment();
-    results.forEach(function (hit, i) {
-      var btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "search-result-item" + (i === idx ? " is-active" : "");
-      var text = "[" + hit.type + "] " + hit.label;
-      btn.textContent = text.length > 60 ? text.slice(0, 60) + "…" : text;
-      btn.addEventListener("click", function () {
-        jumpToSearchResult(i);
-      });
-      frag.appendChild(btn);
-    });
-    listEl.replaceChildren(frag);
-  }
-
-  function jumpToSearchResult(index) {
-    var state = ensureState();
-    var results = state.search.results || [];
-    if (results.length === 0) return;
-    var wrapped = ((index % results.length) + results.length) % results.length;
-    state.search.activeIndex = wrapped;
-    searchHasJumped = true;
-    var hit = results[wrapped];
-    if (hit.kind === "annotation") {
-      selectIds([hit.id]);
-    }
-    if (StudyMap.canvas && typeof StudyMap.canvas.focusWorldRect === "function") {
-      StudyMap.canvas.focusWorldRect(hit.rect, 80);
-    }
-    renderSearchResults();
-  }
-
-  function setSearchButtonActive(isActive) {
-    var btn = document.getElementById("btn-toggle-search");
-    if (btn) btn.classList.toggle("is-active", isActive);
-  }
-
-  function openSearchBar() {
-    var state = ensureState();
-    var bar = document.getElementById("search-bar");
-    var input = document.getElementById("search-input");
-    state.ui.searchOpen = true;
-    if (bar) bar.classList.remove("is-hidden");
-    setSearchButtonActive(true);
-    if (input) {
-      input.focus();
-      input.select();
-    }
-  }
-
-  function closeSearchBar() {
-    var state = ensureState();
-    var bar = document.getElementById("search-bar");
-    state.ui.searchOpen = false;
-    if (bar) bar.classList.add("is-hidden");
-    setSearchButtonActive(false);
+    closeCommentPopup();
+    interaction = null;
+    clearPreview();
+    state.annotations.items = [];
+    state.annotations.updatedAt = new Date().toISOString();
+    state.selection.ids = [];
+    state.selection.editingId = null;
+    state.history.undoStack = [];
+    state.history.redoStack = [];
+    state.toolOptions = Object.assign({}, DEFAULT_TOOL_OPTIONS);
+    state.ui.dirty = true;
+    syncToolOptionInputs();
+    renderAnnotations();
+    emitBus("annotations:changed", { items: state.annotations.items });
   }
 
   function showToast(message) {
@@ -2103,7 +2032,8 @@
     if (!target || typeof target.closest !== "function") return false;
     return Boolean(target.closest(
       "#toolbar, #tool-rail, #tool-options-bar, #layer-panel, #frame-panel, #search-bar, " +
-      "#minimap, #comment-popup, #autosave-banner, #interact-banner"
+      "#minimap, #comment-popup, #autosave-banner, #interact-banner, #page-nav, " +
+      "#record-panel, #reset-dialog"
     ));
   }
 
@@ -2648,7 +2578,7 @@
     if (state.ui.searchOpen) {
       e.preventDefault();
       e.stopPropagation();
-      closeSearchBar();
+      StudyMap.canvas.closeSearch();
     }
   }
 
@@ -2660,7 +2590,7 @@
     if (ctrl && lowerKey === "f") {
       if (!e.defaultPrevented) {
         e.preventDefault();
-        openSearchBar();
+        StudyMap.canvas.openSearch();
       }
       return;
     }
@@ -2719,39 +2649,7 @@
 
     bindClick("btn-undo", undo);
     bindClick("btn-redo", redo);
-    // Panel and search toggle buttons are wired once in core_canvas.js
-    bindClick("search-next", function () {
-      jumpToSearchResult(ensureState().search.activeIndex + 1);
-    });
-    bindClick("search-prev", function () {
-      jumpToSearchResult(ensureState().search.activeIndex - 1);
-    });
-
-    var searchInput = document.getElementById("search-input");
-    if (searchInput) {
-      searchInput.addEventListener("input", function () {
-        search(searchInput.value);
-      });
-      searchInput.addEventListener("keydown", function (e) {
-        if (isImeKey(e)) return;
-        if (e.key === "Enter") {
-          e.preventDefault();
-          var delta = e.shiftKey ? -1 : 1;
-          var s = ensureState().search;
-          if (s.results.length > 0) {
-            if (!searchHasJumped && delta === 1) {
-              jumpToSearchResult(Math.max(0, s.activeIndex));
-            } else {
-              jumpToSearchResult(s.activeIndex + delta);
-            }
-          }
-        } else if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
-          closeSearchBar();
-        }
-      });
-    }
+    // Panel and search toggle buttons are wired once in core_canvas.js; the search itself in search_panel.js
 
     var bindOption = function (id, handler) {
       var el = document.getElementById(id);
@@ -2825,11 +2723,10 @@
       StudyMap.bus.on("tool:change", function () {
         syncToolOptionInputs();
       });
-      StudyMap.bus.on("search:open", openSearchBar);
       StudyMap.bus.on("escape:pressed", function () {
         var st = ensureState();
         if (st.ui.activeCommentId) closeCommentPopup();
-        if (st.ui.searchOpen) closeSearchBar();
+        if (st.ui.searchOpen) StudyMap.canvas.closeSearch();
         if (st.selection.ids.length > 0) selectIds([]);
       });
     }
@@ -2863,13 +2760,11 @@
     getItemWorldRect: getItemWorldRect,
     resolveConnectorEndpoints: resolveConnectorEndpoints,
     renderAnnotations: renderAnnotations,
-    search: search,
-    openSearch: openSearchBar,
-    closeSearch: closeSearchBar,
-    jumpToSearchResult: jumpToSearchResult,
     openCommentPopup: openCommentPopup,
     closeCommentPopup: closeCommentPopup,
     showToast: showToast,
-    normalizeItem: normalizeItem
+    normalizeItem: normalizeItem,
+    applyToolOptions: applyToolOptions,
+    clearAll: clearAll
   };
 })(window);

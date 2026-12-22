@@ -12,17 +12,30 @@ from annotation_data import parse_annotation_data, remap_page_ids, replace_annot
 FILENAME_RE = re.compile(r"^(\d{2}(?:-\d{2})*)_(.+)\.html$")
 NUMBER_RE = re.compile(r"^\d{2}(?:-\d{2})*$")
 LINK_RE = re.compile(r"""(\b(?:href|src)\s*=\s*)(["'])([^"'#?]+)""", re.IGNORECASE)
+# The pages sit one level below index.html
+PAGES_DIR_NAME = "lessons"
 
 
 # === Rules ===
-def list_pages(target_dir: Path) -> list[tuple[str, str]]:
-    """Return (number, filename) of every textbook page."""
+def get_pages_dir(target_dir: Path) -> Path:
+    return target_dir / PAGES_DIR_NAME
+
+
+def list_page_files(folder: Path) -> list[tuple[str, str]]:
+    """Return (number, filename) of every page file directly in the folder."""
+    if not folder.is_dir():
+        return []
     pages = []
-    for entry in sorted(target_dir.iterdir(), key=lambda path: path.name):
+    for entry in sorted(folder.iterdir(), key=lambda path: path.name):
         match = FILENAME_RE.match(entry.name)
         if entry.is_file() and match:
             pages.append((match.group(1), entry.name))
     return pages
+
+
+def list_pages(target_dir: Path) -> list[tuple[str, str]]:
+    """Return (number, filename) of every textbook page in lessons/."""
+    return list_page_files(get_pages_dir(target_dir))
 
 
 def check_duplicates(pages: list[tuple[str, str]]) -> None:
@@ -90,6 +103,7 @@ def update_links(html_text: str, renamed: dict[str, str]) -> str:
 
 def renumber_pages(target_dir: Path, rules: dict[str, str], allow_missing_parents: bool = False) -> dict[str, str]:
     """Rename pages and update links and notes together. Undo everything if any step fails."""
+    pages_dir = get_pages_dir(target_dir)
     pages = list_pages(target_dir)
     for old in rules:
         if not any(number == old or number.startswith(f"{old}-") for number, _ in pages):
@@ -99,7 +113,7 @@ def renumber_pages(target_dir: Path, rules: dict[str, str], allow_missing_parent
     ]
     check_duplicates(planned)
     if not allow_missing_parents:
-        check_parents(planned, target_dir)
+        check_parents(planned, pages_dir)
     renamed = {old: new for (_, old), (_, new) in zip(pages, planned) if old != new}
 
     index_path = target_dir / "index.html"
@@ -127,11 +141,11 @@ def renumber_pages(target_dir: Path, rules: dict[str, str], allow_missing_parent
     try:
         # Temporary names first, because a new name may still be taken by another page
         for old in renamed:
-            move(target_dir / old, target_dir / f"{old}.renumbering")
+            move(pages_dir / old, pages_dir / f"{old}.renumbering")
         for old, new in renamed.items():
-            move(target_dir / f"{old}.renumbering", target_dir / new)
+            move(pages_dir / f"{old}.renumbering", pages_dir / new)
         for _, filename in planned:
-            path = target_dir / filename
+            path = pages_dir / filename
             rewrite(path, update_links(path.read_bytes().decode("utf-8"), renamed).encode("utf-8"))
         if new_index is not None:
             rewrite(index_path, new_index)

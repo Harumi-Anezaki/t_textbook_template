@@ -63,6 +63,7 @@
   // === Public Exports ===
   StudyMap.pages = {
     init: init,
-    normalizePageStates: normalizePageStates
+    normalizePageStates: normalizePageStates,
+    findNodeIdBySource: findNodeIdBySource
   };
 })(window);

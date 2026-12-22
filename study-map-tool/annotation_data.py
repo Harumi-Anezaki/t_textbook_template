@@ -1,4 +1,4 @@
-"""Read, back up, and rewrite the notes and page states stored in index.html."""
+"""Read, back up, and rewrite the notes, page states and study records stored in index.html."""
 
 from __future__ import annotations
 
@@ -49,12 +49,25 @@ def parse_annotation_data(html_text: str) -> dict[str, Any]:
 
     updated_at = parsed.get("updatedAt")
     page_states = parsed.get("pageStates")
-    return {
+    data = {
         "version": 1,
         "updatedAt": updated_at if isinstance(updated_at, str) and updated_at.strip() else utc_now_iso(),
         "items": [item for item in parsed["items"] if isinstance(item, dict)],
         "pageStates": page_states if isinstance(page_states, dict) else {},
     }
+    view = parsed.get("view")
+    if isinstance(view, dict) and isinstance(view.get("nodeId"), str):
+        # The place shown when the viewer saved the file, relative to a page
+        data["view"] = view
+    records = parsed.get("records")
+    if isinstance(records, dict) and records:
+        # Read marks, study time, quiz results and bookmarks, page by page
+        data["records"] = records
+    settings = parsed.get("settings")
+    if isinstance(settings, dict) and settings:
+        # Tool settings and the page being used when the viewer saved the file
+        data["settings"] = settings
+    return data
 
 
 def extract_existing_annotations(index_path: Path) -> dict[str, Any]:
@@ -90,7 +103,7 @@ def back_up_index(target_dir: Path) -> Path | None:
         return None
     try:
         data = parse_annotation_data(index_path.read_text(encoding="utf-8"))
-        if not data["items"] and not data["pageStates"]:
+        if not data["items"] and not data["pageStates"] and not data.get("records"):
             return None
     except ValueError:
         pass  # Unreadable notes are the ones that most need a copy
@@ -127,6 +140,30 @@ def get_page_ids(item: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(node_id for node_id in ids if isinstance(node_id, str) and node_id))
 
 
+def get_record_page_ids(data: dict[str, Any]) -> list[str]:
+    """Node ids that the study records refer to."""
+    records = data.get("records") if isinstance(data.get("records"), dict) else {}
+    ids: list[Any] = list(records.get("readPages") or []) if isinstance(records.get("readPages"), list) else []
+    for key in ("studyTime", "quizResults"):
+        if isinstance(records.get(key), dict):
+            ids.extend(records[key])
+    if isinstance(records.get("bookmarks"), list):
+        ids.extend(mark.get("nodeId") for mark in records["bookmarks"] if isinstance(mark, dict))
+    return list(dict.fromkeys(node_id for node_id in ids if isinstance(node_id, str) and node_id))
+
+
+def _remap_records(records: dict[str, Any], remap: Callable[[str], str]) -> None:
+    if isinstance(records.get("readPages"), list):
+        records["readPages"] = sorted(remap(node_id) if isinstance(node_id, str) else node_id
+                                      for node_id in records["readPages"])
+    for key in ("studyTime", "quizResults"):
+        if isinstance(records.get(key), dict):
+            records[key] = {remap(node_id): value for node_id, value in records[key].items()}
+    for mark in records.get("bookmarks") or []:
+        if isinstance(mark, dict) and isinstance(mark.get("nodeId"), str):
+            mark["nodeId"] = remap(mark["nodeId"])
+
+
 def remap_page_ids(data: dict[str, Any], remap: Callable[[str], str]) -> dict[str, Any]:
     """Return a copy of the notes attached to the renumbered pages."""
     result = json.loads(json.dumps(data))
@@ -141,6 +178,12 @@ def remap_page_ids(data: dict[str, Any], remap: Callable[[str], str]) -> dict[st
             if isinstance(endpoint, dict) and endpoint.get("kind") == "node" and endpoint.get("id"):
                 endpoint["id"] = remap(endpoint["id"])
     result["pageStates"] = {remap(node_id): state for node_id, state in result["pageStates"].items()}
+    if "view" in result:
+        result["view"]["nodeId"] = remap(result["view"]["nodeId"])
+    if "records" in result:
+        _remap_records(result["records"], remap)
+    if isinstance(result.get("settings", {}).get("interactNodeId"), str):
+        result["settings"]["interactNodeId"] = remap(result["settings"]["interactNodeId"])
     # Newer than any browser autosave, which still refers to the old numbers
     result["updatedAt"] = utc_now_iso()
     return result
@@ -164,8 +207,28 @@ def describe_note(item: dict[str, Any]) -> str:
     return f"{item.get('type', 'note')}{position}" + (f": {text}" if text else "")
 
 
+def describe_records(data: dict[str, Any]) -> dict[str, list[str]]:
+    """Study records as text, page by page."""
+    records = data.get("records") if isinstance(data.get("records"), dict) else {}
+    by_page: dict[str, list[str]] = {}
+    for node_id in records.get("readPages") or []:
+        by_page.setdefault(str(node_id), []).append("read")
+    for node_id, seconds in (records.get("studyTime") or {}).items():
+        if isinstance(seconds, (int, float)) and seconds > 0:
+            by_page.setdefault(node_id, []).append(f"study time: {round(seconds / 60)} min")
+    for node_id, result in (records.get("quizResults") or {}).items():
+        if isinstance(result, dict):
+            by_page.setdefault(node_id, []).append(
+                f"quiz: {result.get('correct', 0)} correct of {result.get('answered', 0)} answered"
+            )
+    for mark in records.get("bookmarks") or []:
+        if isinstance(mark, dict):
+            by_page.setdefault(str(mark.get("nodeId", "")), []).append(f"bookmark: {mark.get('name', '')}")
+    return by_page
+
+
 def describe_all_notes(data: dict[str, Any], filenames: dict[str, str]) -> list[str]:
-    """List notes and saved page states page by page. Positions are px from the page's top left."""
+    """List notes, saved page states and study records page by page. Positions are px from the page's top left."""
     by_page: dict[str, list[str]] = {}
     for item in data["items"]:
         for node_id in get_page_ids(item) or [""]:
@@ -176,6 +239,8 @@ def describe_all_notes(data: dict[str, Any], filenames: dict[str, str]) -> list[
         if isinstance(state, dict) and state.get("custom"):
             details.append("custom state")
         by_page.setdefault(node_id, []).append("page state: " + ", ".join(details))
+    for node_id, texts in describe_records(data).items():
+        by_page.setdefault(node_id, []).extend(texts)
 
     lines: list[str] = []
     for node_id in sorted(by_page):
@@ -187,4 +252,5 @@ def describe_all_notes(data: dict[str, Any], filenames: dict[str, str]) -> list[
 
 def find_lost_page_ids(data: dict[str, Any], node_ids: set[str]) -> list[str]:
     used = {node_id for item in data["items"] for node_id in get_page_ids(item)} | set(data["pageStates"])
+    used |= set(get_record_page_ids(data))
     return sorted(used - node_ids)

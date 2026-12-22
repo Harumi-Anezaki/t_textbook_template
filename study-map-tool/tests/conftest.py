@@ -17,6 +17,7 @@ BUILD_SCRIPT = STUDY_MAP_TOOL_DIR / "build.py"
 DEFAULT_COMMON_CSS = STUDY_MAP_TOOL_DIR / "default_common.css"
 RESIZE_NOTIFIER_JS = STUDY_MAP_TOOL_DIR / "resize_notifier.js"
 SAMPLE_TEXTBOOK_DIR = REPO_ROOT / "sample-textbook"
+PAGES_DIR_NAME = "lessons"
 
 # Lets tests reach failure paths that the CLI cannot trigger
 sys.path.insert(0, str(STUDY_MAP_TOOL_DIR))
@@ -27,10 +28,16 @@ RESIZE_SCRIPT_TAG_RE = re.compile(
 )
 
 
+def pages_of(book: Path) -> Path:
+    """The lessons/ folder of a textbook, created when missing."""
+    folder = book / PAGES_DIR_NAME
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
 def copy_clean_textbook(src_dir: Path, dst_dir: Path, *, strip_notifier: bool = True) -> Path:
-    """Copy source textbook *.html files (excluding index.html) into an isolated directory."""
-    dst_dir.mkdir(parents=True, exist_ok=True)
-    for item in src_dir.iterdir():
+    """Copy the page files of a textbook (no assets, thumbnails or index.html) into an isolated directory."""
+    for item in pages_of(src_dir).iterdir():
         if not item.is_file():
             continue
         if item.suffix.lower() != ".html":
@@ -40,13 +47,13 @@ def copy_clean_textbook(src_dir: Path, dst_dir: Path, *, strip_notifier: bool = 
         text = item.read_text(encoding="utf-8")
         if strip_notifier:
             text = RESIZE_SCRIPT_TAG_RE.sub("", text)
-        (dst_dir / item.name).write_text(text, encoding="utf-8", newline="\n")
+        (pages_of(dst_dir) / item.name).write_text(text, encoding="utf-8", newline="\n")
     return dst_dir
 
 
 def remove_parent_page(book: Path) -> Path:
     """Drop the 02 page so that builds need --allow-missing-parents and get a virtual node-02."""
-    (book / "02_practice.html").unlink()
+    (pages_of(book) / "02_practice.html").unlink()
     return book
 
 

@@ -226,14 +226,14 @@
 
         feedback.hidden = false;
         if (!selected) {
-          feedback.className = "quiz-feedback is-wrong";
+          feedback.className = "quiz-feedback is-visible is-wrong";
           feedback.textContent = "選択肢を1つ選んでから確認してください。";
           return;
         }
 
         const isCorrect = selected.value === answer;
         checkedMap.set(qId, isCorrect);
-        feedback.className = isCorrect ? "quiz-feedback is-correct" : "quiz-feedback is-wrong";
+        feedback.className = isCorrect ? "quiz-feedback is-visible is-correct" : "quiz-feedback is-visible is-wrong";
         feedback.textContent = (isCorrect ? "〇 正解！ " : "× 不正解。 ") + (explanations[qId] || "");
         updateScore();
       }
