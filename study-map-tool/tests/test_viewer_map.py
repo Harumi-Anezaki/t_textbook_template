@@ -113,7 +113,7 @@ def test_viewer_initial_load_tree_and_modes(viewer_page: Page) -> None:
 
 
 def test_viewer_places_top_level_groups_side_by_side(viewer_page: Page) -> None:
-    # Each top-level page and its descendants form a group; groups line up left to right, top-aligned
+    # Two groups fit an A4-landscape frame best side by side: one column each, top-aligned
     groups = viewer_page.evaluate(
         """() => {
             const sm = window.StudyMap;
@@ -137,6 +137,63 @@ def test_viewer_places_top_level_groups_side_by_side(viewer_page: Page) -> None:
         assert abs(group["rootX"] - group["left"]) < 0.5
     assert abs(groups[1]["left"] - (groups[0]["right"] + 400)) < 0.5
 
+
+_TALL_CHAPTER = (
+    "<!DOCTYPE html><html><head><title>Chapter {0}</title></head>"
+    "<body><p>Chapter {0}</p><div style='height:1400px'></div></body></html>"
+)
+
+_ROOT_BOXES = "() => window.StudyMap.state.tree.rootIds.map(id => window.StudyMap.layout.getNodeRect(id))"
+
+
+@pytest.fixture(scope="module")
+def eight_chapter_book(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A textbook of eight top-level pages of the same height, with no child pages."""
+    book = tmp_path_factory.mktemp("eight_chapters")
+    for number in range(1, 9):
+        (pages_of(book) / f"{number:02d}_chapter.html").write_text(_TALL_CHAPTER.format(number), encoding="utf-8")
+    proc = run_build_cli(book)
+    assert proc.returncode == 0, proc.stderr
+    return book
+
+
+def _open_root_boxes(context: BrowserContext, book: Path) -> tuple[Page, list[dict[str, float]]]:
+    page = context.new_page()
+    page.goto((book / "index.html").resolve().as_uri())
+    page.wait_for_function(
+        "() => Boolean(window.StudyMap && window.StudyMap.state && window.StudyMap.state.tree"
+        " && window.StudyMap.state.tree.rootIds.length === 8)"
+    )
+    return page, page.evaluate(_ROOT_BOXES)
+
+
+def test_viewer_flows_many_groups_into_columns(viewer_context: BrowserContext, eight_chapter_book: Path) -> None:
+    _, boxes = _open_root_boxes(viewer_context, eight_chapter_book)
+    width, height = boxes[0]["width"], boxes[0]["height"]
+    # At these heights, four columns of two show the map largest in an A4-landscape frame
+    assert width == 960 and 921 < height < 3505
+    # Groups go down a column in number order and continue at the top of the next column
+    for index, box in enumerate(boxes):
+        column, row = divmod(index, 2)
+        assert abs(box["x"] - (60 + column * (width + 400))) < 0.5, index
+        assert abs(box["y"] - (60 + row * (height + 400))) < 0.5, index
+
+
+def test_viewer_keeps_columns_when_a_page_grows(viewer_context: BrowserContext, eight_chapter_book: Path) -> None:
+    page, before = _open_root_boxes(viewer_context, eight_chapter_book)
+    # 01 grows so much that choosing the columns again would give it a column of its own
+    page.evaluate(
+        "(h) => window.postMessage({ type: 'node-resize', nodeId: 'node-01', height: h, width: 960 }, '*')",
+        before[0]["height"] + 6000,
+    )
+    page.wait_for_function("() => window.StudyMap.state.tree.nodes['node-01'].height > 6000")
+    after = page.evaluate(_ROOT_BOXES)
+    # Only 02, below 01 in the same column, moves, and only down
+    assert abs(after[1]["y"] - (before[1]["y"] + 6000)) < 0.5
+    for index in range(8):
+        assert after[index]["x"] == before[index]["x"], index
+        if index != 1:
+            assert after[index]["y"] == before[index]["y"], index
 
 def test_viewer_accordion_resize_anchor_compensation_and_annotation_tracking(viewer_page: Page) -> None:
     page = viewer_page

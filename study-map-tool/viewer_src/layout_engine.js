@@ -8,6 +8,8 @@
   const COLUMN_GAP = 140;
   const SIBLING_GAP = 80;
   const GROUP_GAP = 400;
+  // A4 landscape (297 : 210); the number of columns is chosen so that the whole map fits this shape at the largest size
+  const TARGET_ASPECT = Math.SQRT2;
   const ORIGIN_X = 60;
   const ORIGIN_Y = 60;
   const CULL_MARGIN = 240;
@@ -20,6 +22,8 @@
 
   const cardById = new Map();
   let initialized = false;
+  // The column of each top-level group, chosen at the first layout and kept afterwards
+  let groupColumns = null;
 
   // === Helpers ===
   function encodeRelativePath(relPath) {
@@ -102,7 +106,7 @@
     state.tree.nodes = nodes;
   }
 
-  // === Top-Level Groups Side by Side, Left-to-Right Tree Inside ===
+  // === Top-Level Groups in Columns, Left-to-Right Tree Inside ===
   function shiftSubtreeY(nodeId, deltaY, visited) {
     if (!deltaY || visited.has(nodeId)) return;
     visited.add(nodeId);
@@ -114,11 +118,74 @@
     }
   }
 
+  // Groups keep their order, going down a column and on to the top of the next one. For each number of
+  // columns the split with the lowest tallest column is found, and the number whose map fits the
+  // TARGET_ASPECT frame at the largest size wins. Returns the column index of each group, by root id.
+  function planGroupColumns(groups) {
+    const count = groups.length;
+    const sums = [0];
+    for (let i = 0; i < count; i += 1) {
+      sums[i + 1] = sums[i] + groups[i].height;
+    }
+    function stackHeight(from, to) {
+      return sums[to] - sums[from] + (to - from - 1) * GROUP_GAP;
+    }
+
+    // tallest[k][i]: the lowest height of the tallest column when the first i groups fill k columns;
+    // lastStart[k][i]: the first group of the last of those columns
+    const tallest = [[], []];
+    const lastStart = [[], []];
+    for (let i = 1; i <= count; i += 1) {
+      tallest[1][i] = stackHeight(0, i);
+      lastStart[1][i] = 0;
+    }
+    for (let k = 2; k <= count; k += 1) {
+      tallest[k] = [];
+      lastStart[k] = [];
+      for (let i = k; i <= count; i += 1) {
+        tallest[k][i] = Infinity;
+        for (let start = k - 1; start < i; start += 1) {
+          const height = Math.max(tallest[k - 1][start], stackHeight(start, i));
+          // On a tie the last column starts later, so that the earlier columns fill up first
+          if (height <= tallest[k][i]) {
+            tallest[k][i] = height;
+            lastStart[k][i] = start;
+          }
+        }
+      }
+    }
+
+    let bestColumns = new Map();
+    let bestFrame = Infinity;
+    for (let k = 1; k <= count; k += 1) {
+      const columnOf = new Map();
+      let width = (k - 1) * GROUP_GAP;
+      let end = count;
+      for (let column = k; column >= 1; column -= 1) {
+        const start = lastStart[column][end];
+        let columnWidth = 0;
+        for (let i = start; i < end; i += 1) {
+          columnOf.set(groups[i].rootId, column - 1);
+          columnWidth = Math.max(columnWidth, groups[i].width);
+        }
+        width += columnWidth;
+        end = start;
+      }
+      // The smaller the frame of that shape that holds the map, the larger the map shows in it
+      const frame = Math.max(width / TARGET_ASPECT, tallest[k][count]);
+      if (frame < bestFrame) {
+        bestFrame = frame;
+        bestColumns = columnOf;
+      }
+    }
+    return bestColumns;
+  }
+
   function computeLayout() {
     const nodes = StudyMap.state.tree.nodes || {};
     const rootIds = StudyMap.state.tree.rootIds || [];
     const placed = new Set();
-    let groupX = ORIGIN_X;
+    let groupIds = [];
 
     // Widest node at each level of one group, visited in the same order as layoutSubtree
     function collectLevelWidths(rootId) {
@@ -142,6 +209,7 @@
         return { height: 0, centerY: topY };
       }
       placed.add(nodeId);
+      groupIds.push(nodeId);
 
       node.x = columnX[level] !== undefined ? columnX[level] : columnX[0];
 
@@ -198,29 +266,65 @@
       };
     }
 
-    // Each top-level page and its descendants form a group; groups line up left to right, top-aligned
+    // Each top-level page and its descendants form a group, laid out with its top-left corner at (0, 0)
     function layoutGroup(rootId) {
       const widths = collectLevelWidths(rootId);
-      if (widths.length === 0) return;
+      if (widths.length === 0) return null;
       const columnX = [];
-      let x = groupX;
+      let x = 0;
       for (let level = 0; level < widths.length; level += 1) {
         columnX[level] = x;
         x += (widths[level] || 280) + COLUMN_GAP;
       }
-      layoutSubtree(rootId, ORIGIN_Y, 0, columnX);
-      groupX = x - COLUMN_GAP + GROUP_GAP;
+      groupIds = [];
+      const size = layoutSubtree(rootId, 0, 0, columnX);
+      return { rootId: rootId, ids: groupIds, width: x - COLUMN_GAP, height: size.height };
     }
 
-    for (let i = 0; i < rootIds.length; i += 1) {
-      layoutGroup(rootIds[i]);
-    }
-
-    // Place any remaining unlinked nodes safely to the right of the groups
-    Object.keys(nodes).forEach(function (id) {
-      if (!placed.has(id)) {
-        layoutGroup(id);
+    function moveGroup(group, left, top) {
+      for (let i = 0; i < group.ids.length; i += 1) {
+        const node = nodes[group.ids[i]];
+        node.x += left;
+        node.y += top;
       }
+    }
+
+    const groups = [];
+    for (let i = 0; i < rootIds.length; i += 1) {
+      const group = layoutGroup(rootIds[i]);
+      if (group) groups.push(group);
+    }
+
+    // The first layout uses the heights measured by the build. Keeping its columns means that a page
+    // that grows only pushes down the groups below it in the same column.
+    if (!groupColumns) groupColumns = planGroupColumns(groups);
+    const columns = [];
+    groups.forEach(function (group) {
+      const index = groupColumns.has(group.rootId) ? groupColumns.get(group.rootId) : columns.length;
+      if (!columns[index]) columns[index] = [];
+      columns[index].push(group);
+    });
+
+    // Groups in a column are left-aligned and stacked from the top; columns line up left to right
+    let left = ORIGIN_X;
+    columns.forEach(function (column) {
+      let top = ORIGIN_Y;
+      let width = 0;
+      column.forEach(function (group) {
+        moveGroup(group, left, top);
+        top += group.height + GROUP_GAP;
+        width = Math.max(width, group.width);
+      });
+      left += width + GROUP_GAP;
+    });
+
+    // Place any remaining unlinked nodes safely to the right of the columns, top-aligned
+    Object.keys(nodes).forEach(function (id) {
+      if (placed.has(id)) return;
+      const group = layoutGroup(id);
+      if (!group) return;
+      moveGroup(group, left, ORIGIN_Y);
+      left += group.width + GROUP_GAP;
     });
   }
 
