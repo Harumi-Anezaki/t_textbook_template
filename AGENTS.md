@@ -39,7 +39,7 @@
 │   ├── page_text.py                    # 検索用の本文と、クイズの問題数を教材から読み取る
 │   ├── check_textbook.py               # 教材の点検（正解の値・リンク・id・書き方の規則）と、答えを除いたクイズの出力
 │   ├── default_common.css              # 教材用デフォルト共通CSS（オフライン完結）
-│   ├── resize_notifier.js              # 教材iframe側の通知（リサイズ／ショートカット／ピンチ）と操作状態の読み書き
+│   ├── resize_notifier.js              # 教材iframe側の通知（リサイズ／ショートカット／ピンチ／別の教材へのリンク）と操作状態の読み書き
 │   ├── viewer_src/
 │   │   ├── template.html               # ビューアベースHTML（ツールバー・パネル・ミニマップ等）
 │   │   ├── style.css                   # ビューアUI・ノードカード・アノテーションCSS
@@ -47,7 +47,7 @@
 │   │   ├── layout_engine.js            # 最上位ページのまとまりの段組み（A4横に合わせた列数）・左→右ツリー座標計算・LOD/カリング・アンカー視点補正
 │   │   ├── annotation_engine.js        # 7種Miro風ツール＋消去・レイヤー・Undo/Redo
 │   │   ├── search_panel.js             # 教材の本文・タイトル・書き込みの検索と、教材内の強調
-│   │   ├── page_nav.js                 # 教材操作モードで、番号順に前後の教材へ移る
+│   │   ├── page_nav.js                 # 教材操作モードで、番号順に前後の教材や、リンク先の教材へ移る
 │   │   ├── page_state.js               # 教材ごとの操作状態（開閉・入力・選択）の保持と受け渡し
 │   │   ├── study_record.js             # 学習の記録（読んだ印・学習時間・クイズの成績・しおり）
 │   │   ├── record_panel.js             # 「記録」パネル・しおりの操作・保存情報のリセット
@@ -59,7 +59,7 @@
 │       ├── test_check.py               # check_textbook.py の点検と問題用紙のテスト
 │       ├── test_viewer_map.py          # ビューアE2E：地図の表示・操作モード・LOD・ページの高さ
 │       ├── test_viewer_annotations.py  # ビューアE2E：書き込みのツール・コネクタ・入力中のショートカット
-│       ├── test_viewer_search.py       # ビューアE2E：検索・番号順のページ移動・クリックでページを開く
+│       ├── test_viewer_search.py       # ビューアE2E：検索・番号順やリンクでのページ移動・クリックでページを開く
 │       ├── test_viewer_save.py         # ビューアE2E：自己複製保存・自動保存・操作状態
 │       └── test_viewer_records.py      # ビューアE2E：学習の記録・設定・リセット
 └── sample-textbook/                    # サンプル教材（2章・15ページ＋生成物。docs/TEXTBOOK_GUIDE.md の見本）

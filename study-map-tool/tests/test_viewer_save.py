@@ -255,13 +255,13 @@ def test_viewer_page_state_survives_lod_save_and_rebuild(
         Array.from(document.querySelectorAll('.quiz-hint'), (h) => h.open)]"""
 
     # Looking at pages changes nothing
-    accordion = enter_interact_mode(page, "node-01-01-01")
-    closed_height = page.evaluate("() => window.StudyMap.state.tree.nodes['node-01-01-01'].height")
+    accordion = enter_interact_mode(page, "node-02-01-02")
+    closed_height = page.evaluate("() => window.StudyMap.state.tree.nodes['node-02-01-02'].height")
     assert page.evaluate("() => [window.StudyMap.state.ui.dirty, window.StudyMap.state.pageStates]") == [False, {}]
 
     accordion.locator("summary").nth(1).click()
     page.wait_for_timeout(300)
-    open_height = page.evaluate("() => window.StudyMap.state.tree.nodes['node-01-01-01'].height")
+    open_height = page.evaluate("() => window.StudyMap.state.tree.nodes['node-02-01-02'].height")
     assert open_height > closed_height + 50
     assert page.evaluate("() => window.StudyMap.state.ui.dirty") is True
 
@@ -274,8 +274,8 @@ def test_viewer_page_state_survives_lod_save_and_rebuild(
     assert quiz_before[0] == "a" and quiz_before[1][1] != "" and quiz_before[2] == [False, False, True]
 
     def assert_restored(target: Page) -> None:
-        assert enter_interact_mode(target, "node-01-01-01").evaluate(read_accordion) == [False, True, False]
-        height = target.evaluate("() => window.StudyMap.state.tree.nodes['node-01-01-01'].height")
+        assert enter_interact_mode(target, "node-02-01-02").evaluate(read_accordion) == [False, True, False, False, False, False]
+        height = target.evaluate("() => window.StudyMap.state.tree.nodes['node-02-01-02'].height")
         assert abs(height - open_height) <= 1
         assert enter_interact_mode(target, "node-02-01-03").evaluate(read_quiz) == quiz_before
 
@@ -300,7 +300,7 @@ def test_viewer_page_state_survives_lod_save_and_rebuild(
     # Returning the page to its first state leaves nothing to save
     reopened.frame(name="node-02-01-03").locator("#quiz-reset").click()
     reopened.wait_for_timeout(300)
-    assert list(reopened.evaluate("() => window.StudyMap.state.pageStates")) == ["node-01-01-01"]
+    assert list(reopened.evaluate("() => window.StudyMap.state.pageStates")) == ["node-02-01-02"]
 
 
 def test_viewer_page_state_covers_forms_and_custom_state(viewer_context: BrowserContext, tmp_path: Path) -> None:
@@ -356,16 +356,15 @@ def test_viewer_page_state_works_with_guide_template(viewer_context: BrowserCont
     errors: list[str] = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto((tmp_path / "index.html").resolve().as_uri())
-    read = """() => [document.querySelector("details").open, document.querySelector("input:checked").value,
+    read = """() => [document.querySelector("input:checked").value,
         document.querySelector(".quiz-feedback").textContent.slice(0, 4),
         getComputedStyle(document.querySelector(".quiz-feedback")).display]"""
 
     frame = enter_interact_mode(page, "node-01")
-    frame.locator("summary").click()
     frame.locator("#quiz-1-a").check()
     frame.locator(".btn").click()
     page.wait_for_timeout(300)
-    expected = [True, "a", "\u4e0d\u6b63\u89e3\u3002", "block"]
+    expected = ["a", "\u4e0d\u6b63\u89e3\u3002", "block"]
     assert frame.evaluate(read) == expected
     # The template's quiz is counted in the study records: answered, but wrong
     assert page.evaluate("() => window.StudyMap.state.records.quizResults") == {

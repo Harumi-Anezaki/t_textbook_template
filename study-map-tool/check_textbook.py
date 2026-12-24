@@ -44,6 +44,11 @@ NUMBER_REF_RE = re.compile(r"第\s*[0-9０-９一二三四五六七八九十]+\s
 TITLE_NUMBER_RE = re.compile(r"^\s*\d{2}(?:-\d{2})*(?:[.．。:：]|\s)")
 KIND_CLASSES = {"kind-guide", "kind-explain", "kind-compare", "kind-example", "kind-summary", "kind-glossary",
                 "kind-exercise", "kind-quiz"}
+# Readers should think before they look at hints and answers, so only these pages may fold them
+FOLDING_KINDS = {"kind-exercise", "kind-quiz"}
+BOLD_TAGS = {"strong", "b"}
+# A bold line that ends a sentence is emphasis; one that does not may be a heading in disguise
+SENTENCE_ENDS = ("。", "．", ".")
 # A page with pictures but less text than this is hard to find by search
 MIN_TEXT_WITH_IMAGES = 80
 
@@ -218,6 +223,7 @@ def check_rules(html_text: str, root: Element, filename: str) -> list[tuple[str,
     if headings:
         listed = ", ".join(f"<{tag}> x{count}" for tag, count in sorted(headings.items()))
         findings.append((RULE, f"headings inside the page ({listed}); make each section a child page"))
+    findings.extend(check_sections(root))
     title = next((el for el in root.walk() if el.tag == "title"), None)
     if title is None or not text_of(title):
         findings.append((CHECK, "no <title>; the map shows the file name instead"))
@@ -240,6 +246,42 @@ def check_rules(html_text: str, root: Element, filename: str) -> list[tuple[str,
         if count > 1:
             findings.append((ERROR, f'the id "{count_id}" is used {count} times; saved states and links need unique ids'))
     return findings
+
+
+def check_sections(root: Element) -> list[tuple[str, str]]:
+    # Ways to divide or shorten a page other than <h2>; the guide makes child pages or plain text of them too
+    findings: list[tuple[str, str]] = []
+    titles = sum(1 for el in root.walk() if el.tag == "h1")
+    if titles > 1:
+        findings.append((RULE, f"{titles} <h1> in the page; keep one as the title and make each section a child page"))
+    kinds = set().union(*(el.classes & KIND_CLASSES for el in root.walk() if "lesson-kicker" in el.classes))
+    folds = Counter("<details>" if el.tag == "details" else "aria-expanded" for el in root.walk()
+                    if el.tag == "details" or "aria-expanded" in el.attrs)
+    if folds and not kinds & FOLDING_KINDS:
+        listed = ", ".join(f"{name} x{count}" for name, count in sorted(folds.items()))
+        findings.append((RULE, f"folding parts outside an exercise or quiz page ({listed}); write their text in the page, "
+                               "or make a section a child page"))
+    lines = bold_only_lines(root)
+    if lines:
+        listed = ", ".join(f'"{line}"' for line in lines[:3]) + (", ..." if len(lines) > 3 else "")
+        findings.append((CHECK, f"lines only in bold ({listed}); if one names a section, make that section a child page"))
+    return findings
+
+
+def bold_only_lines(element: Element) -> list[str]:
+    lines: list[str] = []
+    for child in element.children:
+        # The page face and the quizzes have forms of their own, so bold there does not divide the page
+        if (not isinstance(child, Element) or child.tag in INERT_TAGS or "lesson-header" in child.classes
+                or "data-answer" in child.attrs):
+            continue
+        parts = [part for part in child.children if not isinstance(part, str) or part.strip()]
+        if child.tag in {"p", "div"} and len(parts) == 1 and isinstance(parts[0], Element) and parts[0].tag in BOLD_TAGS:
+            line = text_of(parts[0])
+            if line and not line.endswith(SENTENCE_ENDS):
+                lines.append(line)
+        lines.extend(bold_only_lines(child))
+    return lines
 
 
 def check_page_face(root: Element, title: Element | None) -> list[tuple[str, str]]:

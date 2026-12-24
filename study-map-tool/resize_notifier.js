@@ -737,6 +737,57 @@
     window.setTimeout(scheduleMeasure, 60);
   }
 
+  // === Links to Other Pages ===
+  // In the map, a link to another page of the textbook moves the map to that page instead of
+  // opening a new tab. A click with a modifier key keeps the browser's own way (a new tab or window).
+  var PAGE_FILE_RE = /^\d{2}(?:-\d{2})*_.+\.html$/;
+
+  // The file name of the page a link points to, when that page sits in this page's folder
+  function linkedPageFile(target) {
+    var element = target && target.nodeType === 1 ? target : target && target.parentElement;
+    var link = element && typeof element.closest === "function" ? element.closest("a[href]") : null;
+    if (!link || link.hasAttribute("download")) {
+      return null;
+    }
+    var url;
+    try {
+      url = new URL(link.getAttribute("href"), document.baseURI);
+    } catch (error) {
+      return null;
+    }
+    var here = window.location;
+    var folder = here.pathname.slice(0, here.pathname.lastIndexOf("/") + 1);
+    if (url.protocol !== here.protocol || url.host !== here.host || url.pathname === here.pathname) {
+      return null;
+    }
+    if (url.pathname.indexOf(folder) !== 0) {
+      return null;
+    }
+    var name;
+    try {
+      name = decodeURIComponent(url.pathname.slice(folder.length));
+    } catch (error) {
+      return null;
+    }
+    return name.indexOf("/") === -1 && PAGE_FILE_RE.test(name) ? name : null;
+  }
+
+  function onLinkClick(event) {
+    if (event.defaultPrevented || event.button !== 0) {
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    var file = linkedPageFile(event.target);
+    if (!file) {
+      return;
+    }
+    event.preventDefault();
+    flushStateCapture();
+    window.parent.postMessage({ type: "open-page", file: file }, "*");
+  }
+
   // A page opened on its own needs none of this
   if (!isEmbedded) {
     return;
@@ -772,5 +823,6 @@
   document.addEventListener("transitionend", onContentChange, true);
   document.addEventListener("animationend", onContentChange, true);
   document.addEventListener("keydown", onKeyDown, false);
+  document.addEventListener("click", onLinkClick, false);
   window.addEventListener("wheel", onWheel, { passive: false });
 })();

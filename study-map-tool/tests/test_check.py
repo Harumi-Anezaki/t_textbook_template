@@ -130,6 +130,23 @@ def test_page_face_and_written_numbers_are_reported(tmp_path: Path) -> None:
     assert out.count("no .lesson-summary") == 1
 
 
+def test_other_ways_to_divide_a_page_are_reported(tmp_path: Path) -> None:
+    folded = '<details id="more"><summary>補足</summary><p>補足の文</p></details>'
+    _write(tmp_path, "01_説明.html", "<h1>題名</h1><h1>二つ目の題名</h1>" + folded
+           + '<button type="button" aria-expanded="false">開く</button>'
+           + "<p><strong>節の名前</strong></p><p><strong>強調した一文。</strong></p><p>本文に<strong>強調</strong>がある。</p>")
+    # Exercises and quizzes may fold their hints and answers, and bold inside a quiz is part of the question
+    for name, kind in (("01-01_演習.html", "kind-exercise"), ("01-02_クイズ.html", "kind-quiz")):
+        quiz = _quiz("q1", "a", explanation="正解は A です。").replace("</legend>", "</legend><p><strong>条件</strong></p>")
+        _write(tmp_path, name, FACE.replace("kind-explain", kind) + "<h1>題名</h1>" + folded + quiz, face=False)
+    out = _run(tmp_path).stdout
+    assert "rule: 2 <h1> in the page; keep one as the title" in out
+    assert "rule: folding parts outside an exercise or quiz page (<details> x1, aria-expanded x1)" in out
+    assert 'check: lines only in bold ("節の名前"); if one names a section' in out
+    assert "強調した一文" not in out
+    assert "01-01_演習.html" not in out and "01-02_クイズ.html" not in out
+
+
 def test_sample_follows_the_guide() -> None:
     # The sample is a model for real textbooks, so it passes every check
     result = _run(REPO_ROOT / "sample-textbook")

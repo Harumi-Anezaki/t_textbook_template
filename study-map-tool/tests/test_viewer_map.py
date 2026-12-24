@@ -197,14 +197,14 @@ def test_viewer_keeps_columns_when_a_page_grows(viewer_context: BrowserContext, 
 
 def test_viewer_accordion_resize_anchor_compensation_and_annotation_tracking(viewer_page: Page) -> None:
     page = viewer_page
-    ensure_close_lod_on_node(page, "node-01-01-01", min_scale=0.6)
+    ensure_close_lod_on_node(page, "node-02-01-02", min_scale=0.6)
 
-    # Create a sticky annotation anchored to node-01-01-01
+    # Create a sticky annotation anchored to node-02-01-02
     ann_id = page.evaluate(
         """() => {
             const item = window.StudyMap.annotations.createItem({
                 type: 'sticky',
-                anchorNodeId: 'node-01-01-01',
+                anchorNodeId: 'node-02-01-02',
                 dx: 24,
                 dy: 24,
                 width: 180,
@@ -215,17 +215,17 @@ def test_viewer_accordion_resize_anchor_compensation_and_annotation_tracking(vie
         }"""
     )
 
-    # Enter interact mode on node-01-01-01
-    page.evaluate("() => window.StudyMap.canvas.setMode('interact', 'node-01-01-01')")
+    # Enter interact mode on node-02-01-02
+    page.evaluate("() => window.StudyMap.canvas.setMode('interact', 'node-02-01-02')")
     page.wait_for_function("() => window.StudyMap.state.mode === 'interact'")
 
-    card = page.locator('.node-card[data-node-id="node-01-01-01"]')
+    card = page.locator('.node-card[data-node-id="node-02-01-02"]')
     ann_el = page.locator(f'.ann-item[data-ann-id="{ann_id}"]')
-    iframe_loc = page.frame_locator('.node-card[data-node-id="node-01-01-01"] iframe.node-frame')
+    iframe_loc = page.frame_locator('.node-card[data-node-id="node-02-01-02"] iframe.node-frame')
     accordion_toggle = iframe_loc.locator("summary, button[aria-expanded], .accordion-header, .accordion-toggle, button").first
     accordion_toggle.wait_for(state="visible")
 
-    before_height = page.evaluate("() => window.StudyMap.state.tree.nodes['node-01-01-01'].height")
+    before_height = page.evaluate("() => window.StudyMap.state.tree.nodes['node-02-01-02'].height")
     before_card_box = card.bounding_box()
     before_ann_box = ann_el.bounding_box()
     assert before_card_box is not None and before_ann_box is not None
@@ -233,7 +233,7 @@ def test_viewer_accordion_resize_anchor_compensation_and_annotation_tracking(vie
     # Expand accordion -> height grows, zero overlaps, node screen pos anchored, annotation moves with node
     accordion_toggle.click()
     page.wait_for_function(
-        "(h0) => window.StudyMap.state.tree.nodes['node-01-01-01'].height > h0 + 50",
+        "(h0) => window.StudyMap.state.tree.nodes['node-02-01-02'].height > h0 + 50",
         arg=before_height,
     )
     page.wait_for_timeout(150)
@@ -241,7 +241,7 @@ def test_viewer_accordion_resize_anchor_compensation_and_annotation_tracking(vie
     after_expand = page.evaluate(
         """(aid) => {
             const sm = window.StudyMap;
-            const n = sm.state.tree.nodes['node-01-01-01'];
+            const n = sm.state.tree.nodes['node-02-01-02'];
             const rects = Object.values(sm.state.tree.nodes).map(x => sm.layout.getNodeRect(x.id));
             const ann = sm.state.annotations.items.find(i => i.id === aid);
             const annRect = sm.annotations.getItemWorldRect(ann);
@@ -271,7 +271,7 @@ def test_viewer_accordion_resize_anchor_compensation_and_annotation_tracking(vie
     # Collapse accordion -> height shrinks back, zero overlaps, screen pos still anchored
     accordion_toggle.click()
     page.wait_for_function(
-        "(hExpanded) => window.StudyMap.state.tree.nodes['node-01-01-01'].height < hExpanded - 50",
+        "(hExpanded) => window.StudyMap.state.tree.nodes['node-02-01-02'].height < hExpanded - 50",
         arg=after_expand["nodeHeight"],
     )
     page.wait_for_timeout(150)
@@ -558,8 +558,11 @@ def test_viewer_pages_have_no_scrollbars_at_display_scale(
 
 def test_viewer_resized_page_centers_its_image_when_zoomed_out(viewer_page: Page) -> None:
     page = viewer_page
-    node_id = "node-01-01-01"
-    enter_interact_mode(page, node_id).locator("summary").nth(1).click()
+    node_id = "node-02-01-02"
+    # Open both hints and the answer of the first question, so that the page grows well past its image
+    frame = enter_interact_mode(page, node_id)
+    for index in range(3):
+        frame.locator("summary").nth(index).click()
     page.wait_for_timeout(300)
     page.evaluate("() => window.StudyMap.canvas.zoomAt(0.4 / window.StudyMap.state.viewport.scale)")
     image = page.locator(f'.node-card[data-node-id="{node_id}"] img.node-thumb')

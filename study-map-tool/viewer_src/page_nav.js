@@ -4,6 +4,7 @@
   // === Namespace & Constants ===
   // While a page is being used, moves to the page before or after it in number order:
   // a page, then its child pages, then the next page on the same level.
+  // A click on a link to another page moves to that page the same way.
   const StudyMap = (global.StudyMap = global.StudyMap || {});
   const SCREEN_MARGIN = 24;
   const LEFT_PADDING = 100;
@@ -95,6 +96,30 @@
     goTo(delta < 0 ? around.prev : around.next);
   }
 
+  // === Links Between Pages ===
+  // A page in the map sends the file name its link points to, and the map moves to that page
+  function findNodeByFile(file) {
+    const wanted = file.normalize("NFC");
+    const nodes = StudyMap.state.tree.nodes || {};
+    const found = Object.keys(nodes).find(function (id) {
+      const node = nodes[id];
+      return !node.isVirtual && node.file && node.file.split("/").pop().normalize("NFC") === wanted;
+    });
+    return found || null;
+  }
+
+  function onPageMessage(event) {
+    const data = event.data;
+    if (!data || data.type !== "open-page" || typeof data.file !== "string") return;
+    if (!StudyMap.pages.findNodeIdBySource(event.source)) return;
+    const nodeId = findNodeByFile(data.file);
+    if (nodeId) {
+      goTo(nodeId);
+    } else {
+      StudyMap.annotations.showToast("リンク先の教材が地図にありません：" + data.file);
+    }
+  }
+
   // === Initialization ===
   function init() {
     if (initialized) return;
@@ -117,6 +142,7 @@
       dom.read.blur();
       StudyMap.records.setRead(StudyMap.state.activeInteractNodeId, dom.read.checked);
     });
+    global.addEventListener("message", onPageMessage);
     StudyMap.bus.on("mode:change", render);
     StudyMap.bus.on("records:changed", render);
     render();

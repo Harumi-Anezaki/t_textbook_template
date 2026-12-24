@@ -114,26 +114,26 @@ def test_viewer_search_finds_page_text_and_highlights_it(viewer_page: Page) -> N
     page.evaluate(
         """() => window.StudyMap.annotations.createItem({
             type: 'sticky', anchorNodeId: 'node-01', dx: 10, dy: 10, width: 160, height: 90,
-            data: { text: '不変条件を復習する', color: '#fef08a', fontSize: 14 },
+            data: { text: '空になる時を復習する', color: '#fef08a', fontSize: 14 },
         })"""
     )
     page.keyboard.press("Control+f")
     assert "検索します" in page.locator("#search-results").text_content()
 
     # The text of a closed section is found although no page is loaded at this scale
-    page.locator("#search-input").fill("  不変条件 ")
+    page.locator("#search-input").fill("  空になる ")
     assert page.locator("iframe.node-frame").count() == 0
     results = page.evaluate("() => window.StudyMap.state.search.results.map(r => [r.kind, r.nodeId || r.type])")
-    assert results == [["page-text", "node-02-01-01"], ["annotation", "sticky"]]
+    assert results == [["page-text", "node-02-01-02"], ["annotation", "sticky"]]
     assert page.locator(".search-group-title").all_text_contents() == ["教材1", "書き込み1"]
-    assert page.locator("#search-results mark").all_text_contents() == ["不変条件", "不変条件"]
+    assert page.locator("#search-results mark").all_text_contents() == ["空になる", "空になる"]
     assert page.locator("#search-count").text_content() == "1 / 2"
 
     # Choosing it shows the page live, highlights the match and says it is in a closed part
     page.keyboard.press("Enter")
     page.wait_for_function("() => document.querySelector('.toast')")
     wait_view_still(page)
-    frame = page.frame(name="node-02-01-01")
+    frame = page.frame(name="node-02-01-02")
     assert frame is not None
     assert "閉じている部分" in page.locator(".toast").first.text_content()
     assert page.evaluate("() => window.StudyMap.state.viewport.scale") >= 0.45
@@ -142,15 +142,15 @@ def test_viewer_search_finds_page_text_and_highlights_it(viewer_page: Page) -> N
     assert page.evaluate("() => window.StudyMap.state.pageStates") == {}
 
     # A shown match is centered left of the search panel
-    frame.evaluate("() => { document.getElementById('detail-invariant').open = true; }")
-    page.locator("#search-input").fill("不変条件")
+    frame.evaluate("() => { document.getElementById('exercise-2-solution').open = true; }")
+    page.locator("#search-input").fill("空になる")
     page.keyboard.press("Enter")
     wait_view_still(page)
     box = frame.evaluate(
         """() => { const r = CSS.highlights.get('study-map-search-active').values().next().value.getBoundingClientRect();
             return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }"""
     )
-    frame_box = page.locator('iframe[name="node-02-01-01"]').bounding_box()
+    frame_box = page.locator('iframe[name="node-02-01-02"]').bounding_box()
     panel_left = page.locator("#search-bar").bounding_box()["x"]
     scale = page.evaluate("() => window.StudyMap.state.viewport.scale")
     assert abs(frame_box["x"] + box["x"] * scale - panel_left / 2) < 40
@@ -333,16 +333,80 @@ def test_viewer_repeated_clicks_and_link_open_pages(viewer_page: Page, scale: fl
 
 def test_viewer_quick_click_elsewhere_reaches_selected_page(viewer_page: Page) -> None:
     page = viewer_page
-    ensure_close_lod_on_node(page, "node-01-01-01")
+    ensure_close_lod_on_node(page, "node-02-01-02")
     page.evaluate("() => window.StudyMap.canvas.setMode('interact')")
-    box = page.locator('.node-card[data-node-id="node-01-01-01"]').bounding_box()
+    box = page.locator('.node-card[data-node-id="node-02-01-02"]').bounding_box()
     assert box is not None
-    summary = page.frame_locator('iframe[name="node-01-01-01"]').locator("summary").first
+    summary = page.frame_locator('iframe[name="node-02-01-02"]').locator("summary").first
     target = summary.bounding_box()
     assert target is not None
-    page.mouse.click(box["x"] + 20, box["y"] + 20)
+    # Click a little above the summary: the top of a tall page may be off the screen or under the toolbar
+    page.mouse.click(box["x"] + 20, target["y"] - 30)
     page.mouse.move(target["x"] + 60, target["y"] + 10, steps=3)
     page.mouse.down()
     page.mouse.up()
     page.wait_for_timeout(100)
     assert summary.evaluate("(el) => el.parentElement.open") is True
+
+
+# Links to a page of the book written raw and encoded, to a page the book does not have, and to a spot in this page
+_LINKING_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>links</title></head><body>
+<h1>リンク</h1>
+<p><a id="raw" href="./01-01_子ページ.html" target="_blank" rel="noopener">子ページ</a></p>
+<p><a id="encoded" href="./01-01_%E5%AD%90%E3%83%9A%E3%83%BC%E3%82%B8.html" target="_blank" rel="noopener">子ページ</a></p>
+<p><a id="missing" href="./02_missing.html" target="_blank" rel="noopener">ないページ</a></p>
+<p id="spot"><a id="here" href="#spot">このページの中</a></p>
+</body></html>"""
+
+_LINKED_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>linked</title></head><body>
+<h1>子ページ</h1><p>リンク先</p>
+</body></html>"""
+
+
+def test_viewer_link_to_another_page_moves_the_map_there(viewer_context: BrowserContext, tmp_path: Path) -> None:
+    (pages_of(tmp_path) / "01_リンク.html").write_text(_LINKING_PAGE, encoding="utf-8")
+    (pages_of(tmp_path) / "01-01_子ページ.html").write_text(_LINKED_PAGE, encoding="utf-8")
+    assert run_build_cli(tmp_path).returncode == 0
+    page = viewer_context.new_page()
+    page.goto((tmp_path / "index.html").resolve().as_uri())
+    active = "() => window.StudyMap.state.activeInteractNodeId"
+    view = "() => { const v = window.StudyMap.state.viewport; return [v.x, v.y, v.scale]; }"
+
+    # A plain click moves the map to the linked page, in the same tab, however the link is written
+    for link in ["#raw", "#encoded"]:
+        frame = enter_interact_mode(page, "node-01")
+        frame.locator(link).click()
+        page.wait_for_function(f"() => ({active})() === 'node-01-01'")
+        wait_view_still(page)
+        nav = page.locator("#page-nav").bounding_box()
+        card = page.locator('.node-card[data-node-id="node-01-01"]').bounding_box()
+        assert nav is not None and card is not None
+        assert card["y"] >= nav["y"] + nav["height"] and card["y"] + card["height"] <= 800
+        assert len(viewer_context.pages) == 1
+
+    # With Ctrl the browser opens the page in a new tab, and the map stays as it was
+    frame = enter_interact_mode(page, "node-01")
+    with viewer_context.expect_page() as opened:
+        frame.locator("#raw").click(modifiers=["Control"])
+    opened.value.wait_for_url(lambda url: unquote(url).endswith("/lessons/01-01_子ページ.html"))
+    opened.value.close()
+    assert page.evaluate(active) == "node-01"
+
+    # A page the map does not have is only reported; a link to a spot in the same page is left to the page
+    wait_view_still(page)
+    view_before = page.evaluate(view)
+    frame.locator("#missing").click()
+    page.wait_for_function(
+        "() => [...document.querySelectorAll('#toast-container .toast')].some((t) => t.textContent.endsWith('02_missing.html'))"
+    )
+    frame.locator("#here").click()
+    page.wait_for_timeout(300)
+    assert page.evaluate(active) == "node-01" and page.evaluate(view) == view_before
+    assert len(viewer_context.pages) == 1
+
+    # A page opened on its own keeps its links as they are
+    alone = viewer_context.new_page()
+    alone.goto((pages_of(tmp_path) / "01_リンク.html").resolve().as_uri())
+    with viewer_context.expect_page() as opened:
+        alone.locator("#raw").click()
+    opened.value.wait_for_url(lambda url: unquote(url).endswith("/lessons/01-01_子ページ.html"))
