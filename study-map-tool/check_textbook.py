@@ -27,7 +27,6 @@ CHECK = "check"  # May be wrong; read it to decide
 INERT_TAGS = {"template", "noscript"}
 VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 CHOICE_TYPES = {"radio", "checkbox"}
-RESOURCE_TAGS = {"script", "link", "img", "iframe", "source", "video", "audio", "embed"}
 # Created by build.py, so a page may refer to them before the first build
 BUILD_ASSETS = {"assets/common.css", "assets/resize_notifier.js"}
 # Hidden until answered, or not part of the question
@@ -42,6 +41,17 @@ SPACE_RE = re.compile(r"\s+")
 # Numbers that --renumber does not change: "第2章" or a page number such as "02-01" written in the text
 NUMBER_REF_RE = re.compile(r"第\s*[0-9０-９一二三四五六七八九十]+\s*[章節部]|(?<![\d.-])\d{2}(?:-\d{2})+(?![\d-])")
 TITLE_NUMBER_RE = re.compile(r"^\s*\d{2}(?:-\d{2})*(?:[.．。:：]|\s)")
+# Pages use classic scripts only and read no data from APIs
+DYNAMIC_IMPORT_RE = re.compile(r"\bimport\s*\(")
+DATA_READ_RE = re.compile(r"\bfetch\s*\(|\bXMLHttpRequest\b")
+# Pages use no online videos, neither embedded nor linked
+VIDEO_SITE_RE = re.compile(
+    r"^(?:https?:)?//(?:[\w-]+\.)*(?:youtube\.com|youtu\.be|youtube-nocookie\.com|vimeo\.com|dailymotion\.com|dai\.ly"
+    r"|nicovideo\.jp|nico\.ms|bilibili\.com|b23\.tv|tiktok\.com|twitch\.tv|loom\.com)(?:[/:?#]|$)",
+    re.IGNORECASE,
+)
+VIDEO_FILE_RE = re.compile(r"\.(?:mp4|webm|ogv|mov|m4v|m3u8)(?:[?#]|$)", re.IGNORECASE)
+EMBED_TAGS = {"iframe", "embed", "object"}
 KIND_CLASSES = {"kind-guide", "kind-explain", "kind-compare", "kind-example", "kind-summary", "kind-glossary",
                 "kind-exercise", "kind-quiz"}
 # Readers should think before they look at hints and answers, so only these pages may fold them
@@ -199,9 +209,8 @@ def check_links(root: Element, pages_dir: Path) -> list[tuple[str, str]]:
             if not value or value.startswith("#"):
                 continue
             if EXTERNAL_RE.match(value):
-                if el.tag in RESOURCE_TAGS:
-                    findings.append((RULE, f"loads an external file (CDN or web): {value}"))
-                elif el.tag == "a" and el.attrs.get("target") != "_blank":
+                # Files from the web may be loaded; a link must still not open its site inside the card
+                if el.tag == "a" and el.attrs.get("target") != "_blank":
                     findings.append((RULE, f'a link to another site without target="_blank": {value}'))
                 continue
             if SCHEME_RE.match(value):
@@ -238,14 +247,60 @@ def check_rules(html_text: str, root: Element, filename: str) -> list[tuple[str,
         findings.append((RULE, "uses position: fixed or sticky, which does not stay in place in the map"))
 
     scripts = [el for el in root.walk() if el.tag == "script"]
-    if any(el.attrs.get("type", "").lower() == "module" for el in scripts):
-        findings.append((RULE, 'uses <script type="module">, which does not load from file://'))
+    findings.extend(check_modules_and_data_reads(scripts))
+    findings.extend(check_online_videos(root))
     if any(DIALOG_RE.search(text_of_raw(el)) for el in scripts):
         findings.append((RULE, "uses alert, confirm or prompt, which stops the whole map"))
     for count_id, count in Counter(el.attrs["id"] for el in root.walk() if el.attrs.get("id")).items():
         if count > 1:
             findings.append((ERROR, f'the id "{count_id}" is used {count} times; saved states and links need unique ids'))
     return findings
+
+
+def check_modules_and_data_reads(scripts: list[Element]) -> list[tuple[str, str]]:
+    # Whether a site allows file:// pages (CORS) cannot be known beforehand, so neither is used at all
+    findings: list[tuple[str, str]] = []
+    if any(el.attrs.get("type", "").lower() == "module" or DYNAMIC_IMPORT_RE.search(text_of_raw(el)) for el in scripts):
+        findings.append((RULE, 'uses ES modules (<script type="module"> or import()); use classic scripts'))
+    if any(DATA_READ_RE.search(text_of_raw(el)) for el in scripts):
+        findings.append((RULE, "reads data with fetch or XMLHttpRequest; pages do not use external APIs"))
+    return findings
+
+
+def check_online_videos(root: Element) -> list[tuple[str, str]]:
+    embedded: list[str] = []
+    linked: list[str] = []
+    for el in root.walk():
+        url = (el.attrs.get("data", "") if el.tag == "object" else el.attrs.get("href" if el.tag == "a" else "src", "")).strip()
+        if not EXTERNAL_RE.match(url):
+            continue
+        is_video = bool(VIDEO_SITE_RE.match(url) or VIDEO_FILE_RE.search(url))
+        if el.tag == "a" and is_video:
+            linked.append(url)
+        elif (el.tag in EMBED_TAGS and is_video) or el.tag == "video" or (el.tag == "source" and VIDEO_FILE_RE.search(url)):
+            embedded.append(url)
+    findings: list[tuple[str, str]] = []
+    if embedded:
+        findings.append((RULE, f"embeds online videos ({', '.join(embedded[:3])}); pages use no online videos"))
+    if linked:
+        findings.append((RULE, f"links to online videos ({', '.join(linked[:3])}); pages use no online videos"))
+    return findings
+
+
+def check_child_list(root: Element, child_files: set[str]) -> list[tuple[str, str]]:
+    # The map shows child pages right next to their parent, so a parent does not list them
+    linked: list[str] = []
+    for el in root.walk():
+        value = el.attrs.get("href", "").strip() if el.tag == "a" else ""
+        if not value or EXTERNAL_RE.match(value) or SCHEME_RE.match(value):
+            continue
+        name = os.path.normpath(unquote(value.split("#", 1)[0].split("?", 1)[0])).replace("\\", "/")
+        if name in child_files and name not in linked:
+            linked.append(name)
+    if len(linked) < 2:
+        return []
+    return [(CHECK, f"links to {len(linked)} of its child pages ({', '.join(linked[:3])}); "
+                    "the map already shows them next to this page, so a parent page does not list them")]
 
 
 def check_sections(root: Element) -> list[tuple[str, str]]:
@@ -286,8 +341,6 @@ def bold_only_lines(element: Element) -> list[str]:
 
 def check_page_face(root: Element, title: Element | None) -> list[tuple[str, str]]:
     findings: list[tuple[str, str]] = []
-    if not any("lesson-summary" in el.classes and text_of(el) for el in root.walk()):
-        findings.append((RULE, "no .lesson-summary; write the point of the page in one sentence under the title"))
     if not any("lesson-kicker" in el.classes and el.classes & KIND_CLASSES for el in root.walk()):
         findings.append((CHECK, "no page type; add a kind-* class to .lesson-kicker"))
     titles = [text_of(el) for el in root.walk() if el.tag == "h1"] + ([text_of(title)] if title is not None else [])
@@ -311,11 +364,12 @@ def text_of_raw(element: Element) -> str:
     return "".join(child for child in element.children if isinstance(child, str))
 
 
-def check_page(path: Path) -> list[tuple[str, str]]:
+def check_page(path: Path, child_files: set[str]) -> list[tuple[str, str]]:
     html_text = path.read_text(encoding="utf-8", errors="replace")
     root = parse_page(html_text)
     quizzes = find_quizzes(root)
     findings = check_rules(html_text, root, path.name) + check_links(root, path.parent)
+    findings.extend(check_child_list(root, child_files))
     for quiz in quizzes:
         findings.extend(check_quiz(quiz))
     findings.extend(check_radio_names(quizzes))
@@ -384,8 +438,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     totals: Counter[str] = Counter()
-    for _, filename in pages:
-        findings = check_page(pages_dir / filename)
+    for number, filename in pages:
+        child_files = {name for other, name in pages if other.startswith(number + "-")}
+        findings = check_page(pages_dir / filename, child_files)
         if findings:
             print(filename)
             print("\n".join(f"  {level}: {message}" for level, message in findings))

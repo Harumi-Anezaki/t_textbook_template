@@ -7,7 +7,7 @@ from PIL import Image
 import pytest
 from playwright.sync_api import Browser, BrowserContext, Page
 
-from conftest import ensure_close_lod_on_node, enter_interact_mode, pages_of, run_build_cli
+from conftest import LocalWebSite, ensure_close_lod_on_node, enter_interact_mode, pages_of, run_build_cli
 
 
 def _nodes_overlap(rects: list[dict[str, float]]) -> bool:
@@ -606,6 +606,42 @@ def test_viewer_nested_vh_growth_is_bounded(viewer_context: BrowserContext, tmp_
     frame = page.frame(name="node-01")
     assert frame is not None
     assert frame.evaluate("() => getComputedStyle(document.documentElement).overflowY") != "hidden"
+
+
+def test_viewer_page_grows_with_images_from_the_web_that_arrive_one_by_one(
+    viewer_context: BrowserContext, tmp_path: Path, web_site: LocalWebSite
+) -> None:
+    # The browser opens six connections to a site. The first six images hold them until the page
+    # already sends its sizes; the rest then arrive in groups, often just as the card's resize lands.
+    figure = io.BytesIO()
+    Image.new("RGB", (420, 60), (40, 120, 200)).save(figure, "PNG")
+    images = ""
+    for index in range(54):
+        url = web_site.add(f"/{index}.png", "image/png", figure.getvalue(), delay=1.8 if index < 6 else 0.016)
+        images += f'<p>図 {index}</p><img src="{url}" alt="図 {index}">'
+    (pages_of(tmp_path) / "01_図.html").write_text(
+        "<!DOCTYPE html><html><head><meta charset='utf-8'><title>図</title></head>"
+        f"<body>{images}<p>おわり</p></body></html>",
+        encoding="utf-8",
+    )
+    proc = run_build_cli(tmp_path)
+    assert proc.returncode == 0, proc.stderr
+
+    page = viewer_context.new_page()
+    page.goto((tmp_path / "index.html").resolve().as_uri())
+    frame = enter_interact_mode(page, "node-01")
+    frame.wait_for_function("() => [...document.images].every((img) => img.complete && img.naturalHeight > 0)")
+    page.wait_for_timeout(800)
+    root = frame.evaluate(
+        """() => {
+            const root = document.documentElement;
+            return { content: root.scrollHeight, shown: root.clientHeight, overflow: getComputedStyle(root).overflowY };
+        }"""
+    )
+    # The card shows the whole page, and the growth was never taken for feedback (no scrollbar)
+    assert root["content"] <= root["shown"] + 1
+    assert root["overflow"] == "hidden"
+    assert page.evaluate("() => window.StudyMap.state.tree.nodes['node-01'].height") == root["content"]
 
 
 def test_viewer_opens_pages_with_japanese_names(viewer_context: BrowserContext, tmp_path: Path) -> None:

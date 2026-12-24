@@ -3,15 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ハッシュ表は、計算した場所を直接見に行く</title>
+  <title>ハッシュ表</title>
   <link rel="stylesheet" href="./assets/common.css">
 </head>
 <body>
   <main class="lesson-container">
     <header class="lesson-header">
       <span class="lesson-kicker kind-explain">説明</span>
-      <h1>ハッシュ表は、計算した場所を直接見に行く</h1>
-      <p class="lesson-summary">ハッシュ表は、キーから計算した場所にデータを置くので、探す時も同じ計算で場所が分かり、平均 O(1) で見つかる。</p>
+      <h1>ハッシュ表</h1>
       <div class="key-figure">入れる箱の番号 ＝ 学籍番号を 8 で割った余り</div>
     </header>
 
@@ -35,7 +34,7 @@
 
     <div class="callout is-warning">1003 と 1011 のように、違うキーが同じ箱になることを<strong>衝突</strong>という。衝突した箱では、中のデータを順に比べる。箱が少なすぎたり、ハッシュ関数の結果が偏っていたりすると衝突が増え、最悪ではすべてのデータが 1 つの箱に入って O(n) になる。そのため、ハッシュ表の速さは「平均」O(1) と言う。</div>
 
-    <p>箱の番号は値の大小と関係がないので、ハッシュ表は、データを小さい順に取り出したり、「学籍番号が 1000〜1999 の学生」のように範囲で探したりするのが苦手である。こうした処理には、並べ替えたデータを二分探索で探す方法（<a href="./02-01-01_二分探索のしくみ.html" target="_blank" rel="noopener">真ん中と比べるたびに、探す範囲が半分になる</a>）が向く。</p>
+    <p>箱の番号は値の大小と関係がないので、ハッシュ表は、データを小さい順に取り出したり、「学籍番号が 1000〜1999 の学生」のように範囲で探したりするのが苦手である。こうした処理には、並べ替えたデータを二分探索で探す方法（<a href="./02-01-01_二分探索のしくみ.html" target="_blank" rel="noopener">二分探索のしくみ</a>）が向く。</p>
   </main>
 <script src="./assets/resize_notifier.js"></script>
 </body>

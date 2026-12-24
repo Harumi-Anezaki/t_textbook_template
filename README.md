@@ -6,13 +6,13 @@ A fully offline toolkit that lays out local hierarchical HTML textbooks on a lef
 
 ## Features
 
-- **Hierarchy scanning & parent page check**: Parses `NN_title.html` files (for example, `01_計算量で速さを比べる.html`, `01-01-01_O記法の読み方.html`) with numeric array sorting. If a parent page is missing (such as `02_*.html` for `02-01_*.html`), the build stops and lists the files to create.
+- **Hierarchy scanning & parent page check**: Parses `NN_title.html` files (for example, `01_計算量とデータ構造.html`, `01-01-01_O記法の読み方.html`) with numeric array sorting. If a parent page is missing (such as `02_*.html` for `02-01_*.html`), the build stops and lists the files to create.
 - **Incremental differential build & WebP thumbnails**: Uses Playwright Chromium to measure actual textbook dimensions and capture `thumbnails/*.webp`, rebuilding only changed pages via `.build_cache.json`.
 - **Three interaction modes**: Switch cleanly between Navigation mode (`H`), Textbook Interact mode (press `I` and click the page you want, or double-click a node, to operate accordions and quizzes), and Annotate mode (`V`). In Interact mode, the Previous / Next buttons at the top move to the neighboring page in number order. Clicking a link in a page to another page of the textbook moves to that page instead of opening a new tab (hold `Ctrl` while clicking to open it in a new tab).
 - **Pages in `lessons/`, the built viewers at the top**: Pages and shared assets live in `lessons/`; the build writes `index.html` and `study.html` directly in the textbook folder. Older textbooks with pages at the top can be moved with `--move-pages`.
 - **Separate public and personal copies**: `index.html` is the public copy, built without notes or study records, so it can go into Git and be published as is. Notes, page states, and study records live in your personal `study.html` (its tab title ends with 「（自分用）」, "for me") and are carried over on every build. Saving (`Ctrl+S`) suggests `study.html`.
 - **Update textbooks without losing notes**: Each build keeps the previous `study.html` in `backups/` when it contains notes, and `--renumber` changes chapter numbers together with links and attached notes.
-- **Textbook checks**: `check_textbook.py` finds quiz answer keys that are not one of the choices, broken links, duplicate `id`s, and breaks of the page rules (headings, folding parts on pages other than exercises and quizzes, the one-line summary, external files, `100vh`, chapter numbers written in the text, and so on). It can also print the quizzes without answers (`--quiz-sheet`) and the answers alone (`--answer-key`), so the quizzes can be solved again blind. It never changes files.
+- **Textbook checks**: `check_textbook.py` finds quiz answer keys that are not one of the choices, broken links, duplicate `id`s, and breaks of the page rules (headings, folding parts on pages other than exercises and quizzes, reading files of the textbook folder with `type="module"` or `fetch`, `100vh`, chapter numbers written in the text, and so on). It can also print the quizzes without answers (`--quiz-sheet`) and the answers alone (`--answer-key`), so the quizzes can be solved again blind. It never changes files.
 - **Open a page on its own**: Click the small link at the top right of a page, or triple-click the page, to open its HTML in a new tab.
 - **Seven Miro-style tools + eraser**: Create and edit sticky notes (`N`), text boxes (`T`), pen (`P`), highlighter, eraser, comment pins (`C`), shapes (`S`: rectangle, circle, callout), connectors (`L`: bezier or straight with labels; can be moved and reattached after placement), and frames (`F`).
 - **Organized tools & immediate typing**: Modes and save sit at the top, annotation tools on the left, and zoom controls below the minimap. Settings appear only when they apply to the active tool or selected item, and you can type into notes and comments as soon as you create them.
@@ -26,7 +26,7 @@ A fully offline toolkit that lays out local hierarchical HTML textbooks on a lef
 - **Python 3** (3.12+ recommended) with packages: `playwright>=1.48.0`, `Pillow>=10.0.0`, `pytest>=8.0.0`
 - **Playwright Chromium** (used for build-time page measurement, WebP thumbnail capture, and E2E tests)
 - **Modern browser** (such as Chromium-based browsers; supports opening directly via `file://`)
-- **No external APIs or internet connection required** (fully local and offline)
+- **The tool needs no external APIs or internet connection** (fully local and offline). If textbook pages load scripts from a CDN or images from the web, building and reading that textbook need an internet connection (what pages may load follows `docs/TEXTBOOK_GUIDE.md`)
 
 ## Installation & Usage
 
@@ -78,11 +78,11 @@ No API keys or environment variables are required because this project uses no e
 ## Notes & Limitations
 
 - See [`docs/TEXTBOOK_GUIDE.md`](docs/TEXTBOOK_GUIDE.md) (Japanese) for page authoring rules and a starter template.
-- Textbook HTML filenames must match `^(\d{2}(?:-\d{2})*)_(.+)\.html$` (two-digit zero-padded hierarchical segments + `_` + name, e.g., `01_計算量で速さを比べる.html`, `01-01_O記法.html`). The name may be Japanese, and the authoring guide asks for Japanese names. Duplicate numeric prefixes, zero matching files, or missing parent pages fail the build.
+- Textbook HTML filenames must match `^(\d{2}(?:-\d{2})*)_(.+)\.html$` (two-digit zero-padded hierarchical segments + `_` + name, e.g., `01_計算量とデータ構造.html`, `01-01_O記法.html`). The name may be Japanese, and the authoring guide asks for Japanese names. Duplicate numeric prefixes, zero matching files, or missing parent pages fail the build.
 - `Ctrl+S` (or the Save button) opens a dialog for choosing where to save. It suggests `study.html`; select the original `study.html` in the textbook folder to overwrite it (pages are loaded through relative paths, so they will not appear if you save to a different folder). The same applies when you wrote the notes in the public `index.html`. If you save into `index.html` by mistake, the next build rebuilds it without notes, warns you, and keeps a copy in `backups/`. Browsers without this dialog, such as Firefox and Safari, download the file instead; move it into the textbook folder.
 - Textbook state, including typed text and answers, is stored in `study.html` and in the browser autosave. Keep this in mind when sharing `study.html` (publish `index.html`, which holds no notes, together with `lessons/` and `thumbnails/`). Password and file inputs are never recorded.
 - For a textbook built before the two copies were split (it has no `study.html`), save the map into `index.html`, then build: the notes and study records move into `study.html`, and the old `index.html` is kept in `backups/`. If the textbook is in Git, then remove `index.html` and `thumbnails/` from `.gitignore` and add `study.html`.
-- To save a page's own state, handle these two events in the textbook HTML and pass JSON-compatible values through `event.detail` (see `sample-textbook/lessons/02-01-03_二分探索の確認クイズ.html`).
+- To save a page's own state, handle these two events in the textbook HTML and pass JSON-compatible values through `event.detail` (see `sample-textbook/lessons/02-01-03_二分探索の確認クイズ.html`). For state that does not change the page (DOM), such as figures and simulations drawn on a canvas, the textbook sends a `study-map:state-changed` event when the state should be recorded.
 
   ```html
   <script>

@@ -61,6 +61,8 @@ STUDY_TITLE_MARK = "（自分用）"
 
 PROBE_WIDTH = 960
 PROBE_HEIGHT = 100
+# Pages may load files from the web; one still loading after this long is measured as it is
+PAGE_LOAD_TIMEOUT_MS = 30000
 VIRTUAL_WIDTH = 280
 VIRTUAL_HEIGHT = 84
 CACHE_VERSION = 1
@@ -269,6 +271,7 @@ def measure_and_capture_pages(
     target_dir: Path,
 ) -> dict[str, tuple[int, int]]:
     from PIL import Image
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
     from playwright.sync_api import sync_playwright
 
     thumbs_dir = target_dir / "thumbnails"
@@ -311,7 +314,15 @@ def measure_and_capture_pages(
                 for node in miss_nodes:
                     file_path: Path = node["_file_path"]
                     page.set_viewport_size({"width": PROBE_WIDTH, "height": PROBE_HEIGHT})
-                    page.goto(file_path.resolve().as_uri(), wait_until="networkidle")
+                    try:
+                        page.goto(file_path.resolve().as_uri(), wait_until="networkidle", timeout=PAGE_LOAD_TIMEOUT_MS)
+                    except PlaywrightTimeoutError:
+                        # A file from the web that never finishes must not stop the whole build
+                        print(
+                            f"Warning: {file_path.name} was still loading after {PAGE_LOAD_TIMEOUT_MS // 1000} s; "
+                            "measured it as it was",
+                            file=sys.stderr,
+                        )
                     page.wait_for_timeout(500)
 
                     measured = page.evaluate(measure_js)

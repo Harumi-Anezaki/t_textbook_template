@@ -10,6 +10,7 @@ from conftest import (
     REPO_ROOT,
     STUB_PICKER,
     VIEW_CENTER,
+    LocalWebSite,
     copy_built_textbook,
     enter_interact_mode,
     extract_script_json,
@@ -375,3 +376,99 @@ def test_viewer_page_state_works_with_guide_template(viewer_context: BrowserCont
     page.wait_for_function("() => document.querySelectorAll('iframe.node-frame').length === 0")
     assert enter_interact_mode(page, "node-01").evaluate(read) == expected
     assert errors == []
+
+
+def test_viewer_page_loads_files_from_the_web_also_in_the_saved_file(
+    viewer_context: BrowserContext, tmp_path: Path, web_site: LocalWebSite
+) -> None:
+    script = web_site.add("/lib.js", "text/javascript", b'document.getElementById("script").textContent = "ok";')
+    style = web_site.add("/style.css", "text/css", b"#style { color: rgb(0, 128, 0); }")
+    (pages_of(tmp_path) / "01_外部.html").write_text(
+        f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>web</title>
+<link rel="stylesheet" href="{style}"></head><body>
+<h1>外から読み込む</h1>
+<p id="script"></p><p id="style">色</p>
+<script src="{script}"></script>
+</body></html>""",
+        encoding="utf-8",
+    )
+    assert run_build_cli(tmp_path).returncode == 0
+    loaded = "() => document.getElementById('script').textContent === 'ok'"
+    color = "() => getComputedStyle(document.getElementById('style')).color"
+
+    page = viewer_context.new_page()
+    page.goto((tmp_path / "index.html").resolve().as_uri())
+    frame = enter_interact_mode(page, "node-01")
+    frame.wait_for_function(loaded)
+    assert frame.evaluate(color) == "rgb(0, 128, 0)"
+
+    # The copy that the save button writes shows the page the same way
+    page.evaluate(STUB_PICKER, "ok")
+    page.keyboard.press("Control+s")
+    page.wait_for_function("() => window.__saved.html !== null")
+    (tmp_path / "study.html").write_text(page.evaluate("() => window.__saved.html"), encoding="utf-8", newline="\n")
+    saved = viewer_context.new_page()
+    saved.goto((tmp_path / "study.html").resolve().as_uri())
+    saved.wait_for_function("() => Boolean(window.StudyMap && window.StudyMap.canvas)")
+    frame = enter_interact_mode(saved, "node-01")
+    frame.wait_for_function(loaded)
+    assert frame.evaluate(color) == "rgb(0, 128, 0)"
+
+
+_SIMULATION_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>sim</title></head><body>
+<button id="start" type="button">start</button>
+<canvas id="figure" width="300" height="200"></canvas>
+<script>
+  // Drawing on a canvas changes nothing that the page's DOM observer could see
+  let t = 0;
+  let zoom = 1;
+  const draw = () => {
+    const ctx = document.getElementById("figure").getContext("2d");
+    ctx.clearRect(0, 0, 300, 200);
+    ctx.fillRect(10 + t * 20, 100, 10 * zoom, 10 * zoom);
+  };
+  document.getElementById("start").addEventListener("click", () => {
+    const timer = setInterval(() => {
+      t += 1;
+      draw();
+      if (t % 5 === 0) document.dispatchEvent(new Event("study-map:state-changed"));
+      if (t === 10) clearInterval(timer);
+    }, 40);
+  });
+  document.getElementById("figure").addEventListener("wheel", (e) => {
+    e.preventDefault();
+    zoom *= 2;
+    draw();
+  }, { passive: false });
+  document.addEventListener("study-map:save-state", (e) => { e.detail.t = t; e.detail.zoom = zoom; });
+  document.addEventListener("study-map:restore-state", (e) => { t = e.detail.t; zoom = e.detail.zoom; draw(); });
+</script></body></html>"""
+
+
+def test_viewer_keeps_the_state_of_a_figure_and_a_simulation_drawn_on_a_canvas(
+    viewer_context: BrowserContext, tmp_path: Path
+) -> None:
+    (pages_of(tmp_path) / "01_sim.html").write_text(_SIMULATION_PAGE, encoding="utf-8")
+    assert run_build_cli(tmp_path).returncode == 0
+    page = viewer_context.new_page()
+    page.goto((tmp_path / "index.html").resolve().as_uri())
+    custom = "(window.StudyMap.state.pageStates['node-01'] || {}).custom || {}"
+
+    # Zooming the figure with the wheel is the first action, and no click follows
+    frame = enter_interact_mode(page, "node-01")
+    figure = frame.locator("#figure").bounding_box()
+    assert figure is not None
+    page.mouse.move(figure["x"] + 20, figure["y"] + 20)
+    page.mouse.wheel(0, 100)
+    page.wait_for_function(f"() => ({custom}).zoom === 2")
+
+    # The steps after the click are kept because the page tells when its state changed
+    frame.click("#start")
+    frame.wait_for_function("() => t === 10")
+    page.wait_for_function(f"() => ({custom}).t === 10")
+
+    # Unmounting the page (a far view shows its picture) and showing it again restores both
+    page.evaluate("() => window.StudyMap.canvas.zoomAt(0.2 / window.StudyMap.state.viewport.scale)")
+    page.wait_for_function("() => document.querySelectorAll('iframe.node-frame').length === 0")
+    frame = enter_interact_mode(page, "node-01")
+    frame.wait_for_function("() => t === 10 && zoom === 2")

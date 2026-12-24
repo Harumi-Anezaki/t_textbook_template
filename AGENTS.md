@@ -10,7 +10,7 @@
 ### プロジェクト概要・種別
 - **プロジェクト名**: `t_textbook_template`（教材テンプレート ＋ Study Map ツール）
 - **種別**: `standard`（通常アプリ・教材テンプレート／ローカル静的ビューア生成ツール）
-- **外部API利用**: なし（完全ローカル／オフライン完結・外部CDN不使用）
+- **外部API利用**: なし（ツールとビューアは完全ローカル／オフライン完結・外部CDN不使用。教材のページは `docs/TEXTBOOK_GUIDE.md` に従い、外部の読み込みを使ってよい）
 - **技術スタック**:
   - **ビルドツール・テスト**: Python 3（Playwright for Python, Pillow, pytest）
   - **ビューア・教材ランタイム**: バニラ HTML / CSS / JavaScript（`file://` 互換の単一 HTML インライン IIFE バンドル。公開用 `index.html` と自分用 `study.html`）
@@ -53,22 +53,22 @@
 │   │   ├── record_panel.js             # 「記録」パネル・しおりの操作・保存情報のリセット
 │   │   └── persistence.js              # 単一ブート入口・自己複製保存・localStorage自動保存
 │   └── tests/
-│       ├── conftest.py                 # pytest フィクスチャ・分離コピー・Playwright設定・ビューアテスト共通の補助関数
+│       ├── conftest.py                 # pytest フィクスチャ・分離コピー・Playwright設定・ビューアテスト共通の補助関数・外部サイトの代わりのローカルサーバー
 │       ├── test_build.py               # build.py のCLI・ツリー・キャッシュ・引き継ぎテスト
 │       ├── test_notes.py               # 公開用と自分用の分離・書き込みの引き継ぎ・バックアップ・番号変更のテスト
 │       ├── test_check.py               # check_textbook.py の点検と問題用紙のテスト
 │       ├── test_viewer_map.py          # ビューアE2E：地図の表示・操作モード・LOD・ページの高さ
 │       ├── test_viewer_annotations.py  # ビューアE2E：書き込みのツール・コネクタ・入力中のショートカット
 │       ├── test_viewer_search.py       # ビューアE2E：検索・番号順やリンクでのページ移動・クリックでページを開く
-│       ├── test_viewer_save.py         # ビューアE2E：自己複製保存・自動保存・操作状態
+│       ├── test_viewer_save.py         # ビューアE2E：自己複製保存・自動保存・操作状態・外から読み込むページ
 │       └── test_viewer_records.py      # ビューアE2E：学習の記録・設定・リセット
 └── sample-textbook/                    # サンプル教材（2章・15ページ＋生成物。docs/TEXTBOOK_GUIDE.md の見本）
     ├── index.html                      # 生成された自己完結型 Study Map ビューア（公開用。書き込みは入らない）
     ├── study.html                      # 同じビューアの自分用（書き込みと学習の記録が入る。Git には入れない）
     ├── lessons/                        # 教材ページ（演習込みの教材で使うページの型を一通り含む）
-    │   ├── 01_計算量で速さを比べる.html  # 第1章の案内
+    │   ├── 01_計算量とデータ構造.html  # 第1章の案内
     │   ├── 01-*.html                   # 第1章：O記法（説明・例題・確認クイズ）、配列と連結リストの比較、用語
-    │   ├── 02_探し方で手間が変わる.html  # 第2章の案内（ビューアのテストでは外して仮の親ノードにする）
+    │   ├── 02_探索.html  # 第2章の案内（ビューアのテストでは外して仮の親ノードにする）
     │   ├── 02-*.html                   # 第2章：二分探索（説明・演習・確認クイズ）、ハッシュ表、まとめ
     │   └── assets/                     # build.py が配置する共通アセット
     │       ├── common.css              # default_common.css と同じ内容

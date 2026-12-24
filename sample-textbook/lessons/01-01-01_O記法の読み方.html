@@ -3,15 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>O記法は、データが増えた時の手間の増え方を表す</title>
+  <title>O記法の読み方</title>
   <link rel="stylesheet" href="./assets/common.css">
 </head>
 <body>
   <main class="lesson-container">
     <header class="lesson-header">
       <span class="lesson-kicker kind-explain">説明</span>
-      <h1>O記法は、データが増えた時の手間の増え方を表す</h1>
-      <p class="lesson-summary">O(n) は「データが 2 倍なら手間もほぼ 2 倍」、O(n²) は「ほぼ 4 倍」を表し、細かい回数や係数は気にしない。</p>
+      <h1>O記法の読み方</h1>
       <div class="key-figure">
         <table>
           <thead>
@@ -32,7 +31,7 @@
 
     <p>表の O(log n) にある log n は、log₂ n のことである（この教材では log n と書く）。log₂ n は、「n を何回 2 で割ると 1 になるか」を表す。1,024 は 2 で 10 回割ると 1 になるので、log₂ 1,024 = 10 である。</p>
 
-    <p>n が 2 倍になっても、log n は 1 しか増えない。データが 100 万個に増えても約 20 にしかならないので、O(log n) のアルゴリズムは、データが多いほど有利になる。探す範囲を毎回半分にする探し方が、この性質を持つ（<a href="./02-01-01_二分探索のしくみ.html" target="_blank" rel="noopener">真ん中と比べるたびに、探す範囲が半分になる</a>）。</p>
+    <p>n が 2 倍になっても、log n は 1 しか増えない。データが 100 万個に増えても約 20 にしかならないので、O(log n) のアルゴリズムは、データが多いほど有利になる。探す範囲を毎回半分にする探し方が、この性質を持つ（<a href="./02-01-01_二分探索のしくみ.html" target="_blank" rel="noopener">二分探索のしくみ</a>）。</p>
 
     <p>O記法では、一番速く増える項だけを残し、係数も省く。3n + 5 回の処理は O(n)、n² + n 回の処理は O(n²) と書く。</p>
 

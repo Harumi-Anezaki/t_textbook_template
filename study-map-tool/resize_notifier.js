@@ -809,9 +809,12 @@
     window.setTimeout(sendReady, LOAD_TIMEOUT_MS);
   }
   window.addEventListener("message", onMessage);
-  ["click", "input", "change", "keydown"].forEach(function (type) {
-    document.addEventListener(type, onUserInput, true);
+  // Dragging or zooming a figure can end without a click
+  ["click", "input", "change", "keydown", "pointerup", "wheel"].forEach(function (type) {
+    document.addEventListener(type, onUserInput, { capture: true, passive: true });
   });
+  // A simulation that moves on its own tells when its state is worth keeping; see docs/SPEC.md
+  document.addEventListener("study-map:state-changed", scheduleStateCapture);
   ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"].forEach(function (type) {
     document.addEventListener(type, onActivity, { capture: true, passive: true });
   });
@@ -822,6 +825,13 @@
   document.addEventListener("toggle", onInteractionTrigger, true);
   document.addEventListener("transitionend", onContentChange, true);
   document.addEventListener("animationend", onContentChange, true);
+  // A file from the web can arrive just as our own resize lands; its growth is content, not feedback
+  ["load", "loadedmetadata"].forEach(function (type) {
+    document.addEventListener(type, onContentChange, true);
+  });
+  if (document.fonts && typeof document.fonts.addEventListener === "function") {
+    document.fonts.addEventListener("loadingdone", onContentChange);
+  }
   document.addEventListener("keydown", onKeyDown, false);
   document.addEventListener("click", onLinkClick, false);
   window.addEventListener("wheel", onWheel, { passive: false });

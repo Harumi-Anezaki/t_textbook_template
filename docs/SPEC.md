@@ -8,7 +8,7 @@
 
 - **名称**: `t_textbook_template`（Study Map 教材テンプレート＆単一HTMLビューア生成ツール）
 - **種別**: `standard`（完全ローカル／オフライン完結ツール）
-- **外部API利用**: なし（外部CDN・外部フォント・クラウド通信不使用）
+- **外部API利用**: なし（ツールとビューアは外部CDN・外部フォント・クラウド通信を使わない。教材のページは、`docs/TEXTBOOK_GUIDE.md` の「外から読み込むもの」に従い、CDN のスクリプト・CSS と Web 上の画像を読み込んでよい。ES Module・外部 API・Web フォント・オンラインの動画は使わない）
 - **技術スタック**:
   - ビルド＆テスト: Python 3（`playwright>=1.48.0`, `Pillow>=10.0.0`, `pytest>=8.0.0`）
   - ビューア: バニラ HTML / CSS / JavaScript（`file://` 互換の単一 HTML インライン IIFE バンドル。公開用 `index.html` と自分用 `study.html`）
@@ -59,7 +59,7 @@ python ./study-map-tool/build.py <target_dir> [--force] [--allow-missing-parents
 ### 2.4 差分ビルドキャッシュ (`.build_cache.json`) と Playwright 実寸計測・WebP 撮影
 1. `<target_dir>/.build_cache.json`（`version: 1`）に `sharedHashes`（`commonCss`, `resizeNotifierJs` の SHA-256）およびページ単位の `htmlHash`・`width`・`height`・`title`・`thumbnail` を保存する。
 2. `--force` 未指定かつ `sharedHashes`・`htmlHash` が一致し、`<target_dir>/thumbnails/<nodeId>.webp` が空でなく存在し、`width > 0` かつ `height > 0` の場合はキャッシュヒットとし、Playwright 起動をスキップする。
-3. キャッシュミスしたページのみ Playwright Chromium を初期プローブビューポート `960x100`（`device_scale_factor=1`）で開き、`wait_until="networkidle"`＋`500ms` 待機後、`document.body` 基準で実寸 `width`（最小 `960`）・`height`（最小 `100`）を計測する。
+3. キャッシュミスしたページのみ Playwright Chromium を初期プローブビューポート `960x100`（`device_scale_factor=1`）で開き、`wait_until="networkidle"`＋`500ms` 待機後（外から読み込むファイルが届かないなどで `30` 秒たっても読み込みが終わらないページは、警告を出し、その時の状態で計測・撮影する）、`document.body` 基準で実寸 `width`（最小 `960`）・`height`（最小 `100`）を計測する。
 4. 計測サイズへビューポートを変更して `50ms` 待機後、`full_page=True` で PNG 撮影し、Pillow で RGB WebP（`quality=82, method=4`）として `<target_dir>/thumbnails/<nodeId>.webp` に保存する。
 5. 削除されたページのキャッシュ項目や孤立した `thumbnails/node-*.webp` を自動整理する。
 
@@ -82,8 +82,8 @@ python ./study-map-tool/check_textbook.py <target_dir> [--quiz-sheet | --answer-
 ```
 - `lessons/` の教材ページを読み、ファイルは変更しない。結果はページごとに英語で出し、最後に件数をまとめる。`error` または `rule` が 1 件でもあれば終了コード `1`、なければ `0`。教材ページがない場合は `stderr` にエラーを出して終了コード `1`。
 - `error`（確実に壊れている）: `data-answer` が空、または選択肢の `value` にない値。ラジオボタンの問題に正解が複数。選択肢も入力欄もない問題。同じページの別の問題とラジオボタンの `name` が同じ。`id` の重複。存在しないファイルへの相対リンク（`href` / `src`。ビルドで置かれる `assets/common.css`・`assets/resize_notifier.js` は除く）。
-- `rule`（`docs/TEXTBOOK_GUIDE.md` の規則違反）: 先頭が `<!DOCTYPE html>` でない。ファイル名に空白や `\ / : * ? " < > | # % '`。`<h2>`〜`<h6>`。2 つ目の `<h1>`。型の札が `kind-exercise`・`kind-quiz` でないページの開閉（`<details>` と、`aria-expanded` を持つ要素）。外部の `script`・`link`・`img`・`iframe` など。`target="_blank"` のない外部リンク。`100vh`・`height: 100%`・`position: fixed / sticky`。`<script type="module">`。`alert`・`confirm`・`prompt`。結論の一文（中身のある `.lesson-summary`）がない。
-- `check`（誤りかもしれない）: 1 つの問題の中で、ラジオボタンの `name` が違う。`.quiz-feedback` がない。問題の文や `data-explanation` にある「正解は X」が `data-answer` と違う。`<title>` がない。型の札（`kind-*` の付いた `.lesson-kicker`）がない。`<title>` か `<h1>` が番号（`01.` など）で始まる。`<h1>` 以外の本文に「第N章・節・部」や `02-01` の形の番号がある（`--renumber` で変わらないため。最初の 3 つを示す）。画像（`img`・`svg`・`canvas`）があり、本文の文字が 80 文字未満。太字だけの行（中身が `<strong>` か `<b>` 1 つだけの `<p>`・`<div>` で、文末が「。」「．」「.」でないもの。顔の `.lesson-header` とクイズの中は除く。最初の 3 つを示す）。
+- `rule`（`docs/TEXTBOOK_GUIDE.md` の規則違反）: 先頭が `<!DOCTYPE html>` でない。ファイル名に空白や `\ / : * ? " < > | # % '`。`<h2>`〜`<h6>`。2 つ目の `<h1>`。型の札が `kind-exercise`・`kind-quiz` でないページの開閉（`<details>` と、`aria-expanded` を持つ要素）。`target="_blank"` のない外部リンク。`100vh`・`height: 100%`・`position: fixed / sticky`。ES Module（`<script type="module">` か、スクリプトの中の `import()`）。`fetch`・`XMLHttpRequest`（読み込み先が手元のファイルか Web かは問わない）。オンラインの動画（動画サイト〈YouTube・Vimeo・ニコニコ動画など〉の `<iframe>`・`<embed>`・`<object>`、Web 上の `<video>`、Web 上の動画ファイル〈`.mp4` など〉の `<source>`、動画サイトか Web 上の動画ファイルへのリンク。最初の 3 つを示す）。`alert`・`confirm`・`prompt`。
+- `check`（誤りかもしれない）: 1 つの問題の中で、ラジオボタンの `name` が違う。`.quiz-feedback` がない。問題の文や `data-explanation` にある「正解は X」が `data-answer` と違う。`<title>` がない。型の札（`kind-*` の付いた `.lesson-kicker`）がない。`<title>` か `<h1>` が番号（`01.` など）で始まる。`<h1>` 以外の本文に「第N章・節・部」や `02-01` の形の番号がある（`--renumber` で変わらないため。最初の 3 つを示す）。画像（`img`・`svg`・`canvas`）があり、本文の文字が 80 文字未満。太字だけの行（中身が `<strong>` か `<b>` 1 つだけの `<p>`・`<div>` で、文末が「。」「．」「.」でないもの。顔の `.lesson-header` とクイズの中は除く。最初の 3 つを示す）。子ページ（孫以下も含む）のうち 2 つ以上へのリンク（最初の 3 つを示す）。
 - `<template>`・`<noscript>`・`<script>` の中は調べない。
 - `--quiz-sheet`: クイズのあるページごとに、問題文と選択肢（`value` とラベル）だけを出して終了する。`.quiz-feedback`・`.quiz-hint`・`hidden` の付いた要素・ボタン・入力欄は問題文に含めない。選択肢がない問題は `(written answer)` と出す。
 - `--answer-key`: クイズのあるページごとに、各問題の `data-answer` だけを出して終了する。
@@ -174,7 +174,7 @@ python ./study-map-tool/check_textbook.py <target_dir> [--quiz-sheet | --answer-
   - 列の分け方は最初の配置で、ビルド時に計測したページの高さから決め、表示中は変えない。`node-resize` でページの高さが変わっても、同じ列でその下にあるまとまりが動くだけになる。ページを足してビルドし直すと決め直す。
   - どの最上位のページからもたどれないノードは、列の右に上端をそろえて並べる。
   - まとまりの中は左から右への階層ツリー配置（列の位置はまとまりごとに、各階層で最も広いノードの幅から決める。列間 `COLUMN_GAP = 140px`、兄弟サブツリー間 `SIBLING_GAP = 80px`）により、ノード高さに関わらず重なりゼロを保証。
-  - `resize_notifier.js` は `document.body` の `getBoundingClientRect` / `scrollWidth` / `scrollHeight` / `offsetHeight` を `ResizeObserver` と `MutationObserver` 等で監視し、`body` の外側余白を含めた寸法で `node-resize` を送信する。計測中だけ `html` / `body` の `height`・`min-height` を内容基準に置き換えるため、`100vh` / `100%` 指定や DOCTYPE なしの教材でも高さが内容に一致する。`body` 内の要素が `100vh` に依存して高さが伸び続ける場合は、内容の変化がないまま 5 回続いた時点で送信を止める。表示枠が内容に追従するため、ビューア内の教材にはスクロールバーを表示しない（表示倍率やズームの端数による 1px の不足でも出さない）。送信を止めた教材だけはスクロールできる。
+  - `resize_notifier.js` は `document.body` の `getBoundingClientRect` / `scrollWidth` / `scrollHeight` / `offsetHeight` を `ResizeObserver` と `MutationObserver` 等で監視し、`body` の外側余白を含めた寸法で `node-resize` を送信する。計測中だけ `html` / `body` の `height`・`min-height` を内容基準に置き換えるため、`100vh` / `100%` 指定や DOCTYPE なしの教材でも高さが内容に一致する。`body` 内の要素が `100vh` に依存して高さが伸び続ける場合は、内容の変化がないまま 5 回続いた時点で送信を止める。DOM の変化のほか、ファイルの読み込みの完了（画像・CSS・スクリプト・動画の大きさ・Web フォント）も内容の変化に数えるため、Web から次々に届く画像で伸びる教材では止めない。表示枠が内容に追従するため、ビューア内の教材にはスクロールバーを表示しない（表示倍率やズームの端数による 1px の不足でも出さない）。送信を止めた教材だけはスクロールできる。
   - `node-resize` 受信時は即座に `computeLayout()` を再計算し、トリガーとなったノードの画面上位置がズレないよう `state.viewport.panX -= (newX - oldX) * scale` / `panY -= (newY - oldY) * scale` でアンカー補正する。
 - **アノテーションアンカー構造**:
   - `sticky`, `text`, `freehand`, `comment`, `shape` は配置・移動時に周囲 `40px` 以内のノード（実ノード優先）を `anchorNodeId` として紐づけ、左上からの相対座標 `(dx, dy)` で保持する。周囲にノードがない場所に置いたものは `anchorNodeId` を持たず、地図上の座標で保持するため、配置が変わってもノードと一緒には動かない。
@@ -187,12 +187,14 @@ python ./study-map-tool/check_textbook.py <target_dir> [--quiz-sheet | --answer-
 - **対象**: `<details>` と `aria-expanded` を持つボタンの開閉、テキスト入力欄（`<input>` / `<textarea>`）、チェックボックス、ラジオボタン、`<select>`。
 - **対象外**: パスワード・ファイル選択・非表示・ボタン型の `<input>`、`aria-haspopup` を持つメニュー、別ページへのリンク、`contenteditable`。
 - **保持**: 読み込み直後の状態との差分だけを `state.pageStates[nodeId]` に保持する。利用者が教材を操作するまでは記録しない。初期状態へ戻すと記録も消える。Undo/Redo の対象外。
+- **記録の時期**: 利用者の操作（`click`・`input`・`change`・`keydown`・`pointerup`・`wheel`）の後、教材の DOM の変化（`MutationObserver`）の後、教材が `study-map:state-changed` を送った時に、100 ms 後にまとめて読み、前回と違う時だけ送る。利用者が操作する前は、どれがあっても読まない。
 - **通信**: 教材は読み込み完了後に `page-ready` を送り、ビューアは `page-restore` で保存済みの状態を返す。以後の変化は `page-state` で送る。ビューアは、送信元がマウント中の教材 `<iframe>` の場合だけ受け付ける。復元が終わるまで（最長 1 秒）`node-resize` は送らない。
 - **復元時期**: 保存したファイル（`study.html`）を開いたとき、LOD・カリングで外れた `<iframe>` を再マウントしたとき、自動保存データを復元したとき。
 - **復元方法**: 開閉ボタンはクリックして教材側の処理を動かし、入力欄は値を設定して `input` / `change` を発行する。要素は `id`、なければ `name`・`aria-controls`・`<summary>` の文字と出現順で特定するため、教材の編集で一致しなくなった項目は復元しない。
 - **教材独自の状態**: 教材は `document` で次の 2 つのイベントを受け取る。独自の状態は、上記の復元が終わった後に渡す。
   - `study-map:save-state`: `event.detail` に JSON 化できる値を書き込む。操作のたびに呼ばれるため、副作用のない処理にする。
   - `study-map:restore-state`: 保存した値を `event.detail` から読み、画面に反映する。
+  - `study-map:state-changed`: 教材が送る。canvas に描く図やシミュレーションなど、DOM が変わらない状態を記録してほしい時に使う。
 - `scale < 0.45` で表示する WebP サムネイルは、操作状態を反映しない初期状態の画像とする。
 
 ### 3.6 学習の記録・保存する設定・リセット (`study_record.js`, `record_panel.js`)
@@ -220,11 +222,11 @@ python ./study-map-tool/check_textbook.py <target_dir> [--quiz-sheet | --answer-
 
 ## 5. サンプル教材仕様 (`./sample-textbook/`)
 
-`docs/TEXTBOOK_GUIDE.md` の書き方に沿った見本の教材です（題材はデータ構造とアルゴリズム基礎、目的は演習込み）。2 章・15 ページ・3 階層で、ページの型（章の案内・説明・比較・例題・まとめ・用語・演習・確認クイズ）を一通り含みます。補足の説明は開閉に入れず本文に書き、開閉は演習と確認クイズのヒント・解答だけに使います。`check_textbook.py` の点検で `0 errors, 0 rule violations, 0 to check` になります。ページは `sample-textbook/lessons/` に置き、生成された `index.html`（公開用）と `study.html`（自分用。Git には入れない）は `sample-textbook/` 直下に置きます。`lessons/assets/common.css` は `study-map-tool/default_common.css` と同じ内容です。自動テストもこの教材を使います。
+`docs/TEXTBOOK_GUIDE.md` の書き方に沿った見本の教材です（題材はデータ構造とアルゴリズム基礎、目的は演習込み）。2 章・15 ページ・3 階層で、ページの型（章の案内・説明・比較・例題・まとめ・用語・演習・確認クイズ）を一通り含みます。補足の説明は開閉に入れず本文に書き、開閉は演習と確認クイズのヒント・解答だけに使います。題名は目次に並ぶような普通の見出しにし、結論の一文（`.lesson-summary`）は、比べる 2 ページ（配列・連結リスト）とまとめのページにだけ書いています。`check_textbook.py` の点検で `0 errors, 0 rule violations, 0 to check` になります。ページは `sample-textbook/lessons/` に置き、生成された `index.html`（公開用）と `study.html`（自分用。Git には入れない）は `sample-textbook/` 直下に置きます。`lessons/assets/common.css` は `study-map-tool/default_common.css` と同じ内容です。自動テストもこの教材を使います。
 
 | 番号 | ファイル | 型 | 見本・テストで使う点 |
 | --- | --- | --- | --- |
-| `01` | `01_計算量で速さを比べる.html` | 章の案内 | 子ページへのリンクの一覧 |
+| `01` | `01_計算量とデータ構造.html` | 章の案内 | 章のねらいだけを書き、子ページの一覧は書かない |
 | `01-01` | `01-01_O記法.html` | 章の案内 | 代表の式（`.key-figure`） |
 | `01-01-01` | `01-01-01_O記法の読み方.html` | 説明 | 代表の表。表に初めて出る用語（log n）を本文で説明する |
 | `01-01-02` | `01-01-02_二重ループの例題.html` | 例題 | 問題・手順・答えを最初から見せる |
@@ -232,7 +234,7 @@ python ./study-map-tool/check_textbook.py <target_dir> [--quiz-sheet | --answer-
 | `01-02` | `01-02_配列.html` | 比較 | 兄弟ページを同じ形（文の順・表の列・図の形）にそろえる。図はインライン SVG |
 | `01-03` | `01-03_連結リスト.html` | 比較 | 同上 |
 | `01-04` | `01-04_計算量の用語.html` | 用語 | 用語の表 |
-| `02` | `02_探し方で手間が変わる.html` | 章の案内 | ビューアのテストでは、このページを外して仮の親ノードを作る |
+| `02` | `02_探索.html` | 章の案内 | ビューアのテストでは、このページを外して仮の親ノードを作る |
 | `02-01` | `02-01_二分探索.html` | 章の案内 | 本文の検索（「二分」が 1 ページに複数ある） |
 | `02-01-01` | `02-01-01_二分探索のしくみ.html` | 説明 | 見落としがない理由（不変条件）を本文で説明する |
 | `02-01-02` | `02-01-02_二分探索をたどる演習.html` | 演習 | 入力欄と、ヒント 1 → ヒント 2 → 解答の開閉。開閉で高さが変わった時の並べ直しと保存、閉じた解答の中だけにある語（「空になる」）の検索 |

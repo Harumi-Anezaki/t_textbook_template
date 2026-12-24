@@ -12,6 +12,7 @@ from conftest import (
     DEFAULT_COMMON_CSS,
     REPO_ROOT,
     RESIZE_NOTIFIER_JS,
+    LocalWebSite,
     copy_clean_textbook,
     pages_of,
     extract_script_json,
@@ -225,7 +226,7 @@ def test_build_tree_virtual_parent_and_numeric_sorting(
     assert n01["depth"] == 0
     assert n01["parentId"] is None
     assert n01["childrenIds"] == ["node-01-01", "node-01-02", "node-01-03", "node-01-04"]
-    assert n01["file"] == "./lessons/01_計算量で速さを比べる.html"
+    assert n01["file"] == "./lessons/01_計算量とデータ構造.html"
     assert n01["thumbnail"] == "./thumbnails/node-01.webp"
 
     n02 = tree["nodes"]["node-02"]
@@ -507,3 +508,20 @@ def test_guide_template_has_only_the_page_title_as_heading() -> None:
     guide = (REPO_ROOT / "docs" / "TEXTBOOK_GUIDE.md").read_text(encoding="utf-8")
     template = guide.split("```html\n", 1)[1].split("```", 1)[0]
     assert re.findall(r"<h[1-6]\b", template, re.IGNORECASE) == ["<h1"]
+
+
+def test_page_still_loading_from_the_web_is_measured_without_stopping_the_build(
+    tmp_path: Path, web_site: LocalWebSite, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import build
+
+    # The picture never arrives in time, so the page never finishes loading
+    picture = web_site.add("/slow.png", "image/png", b"", delay=5)
+    page_file = pages_of(tmp_path) / "01_遅いページ.html"
+    page_file.write_text(f'<!DOCTYPE html><html><body><h1>遅いページ</h1><img src="{picture}"></body></html>',
+                         encoding="utf-8")
+    monkeypatch.setattr(build, "PAGE_LOAD_TIMEOUT_MS", 1000)
+    sizes = build.measure_and_capture_pages([{"id": "node-01", "_file_path": page_file}], tmp_path)
+    assert sizes["node-01"][0] >= 960 and sizes["node-01"][1] >= 100
+    assert (tmp_path / "thumbnails" / "node-01.webp").stat().st_size > 0
+    assert "01_遅いページ.html was still loading after 1 s" in capsys.readouterr().err

@@ -5,6 +5,9 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
@@ -110,6 +113,51 @@ def built_sample_book(tmp_path_factory: pytest.TempPathFactory) -> Path:
     proc = run_build_cli(dest, "--allow-missing-parents")
     assert proc.returncode == 0, f"build.py failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     return dest
+
+
+class LocalWebSite:
+    """Stands in for a site on the web (a CDN) that pages load files from."""
+
+    def __init__(self) -> None:
+        self.files: dict[str, tuple[str, bytes, float]] = {}
+        self.base = ""
+
+    def add(self, path: str, content_type: str, body: bytes, delay: float = 0.0) -> str:
+        self.files[path] = (content_type, body, delay)
+        return self.base + path
+
+    def handler(self) -> type[BaseHTTPRequestHandler]:
+        files = self.files
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                content_type, body, delay = files.get(self.path, ("text/plain", b"", 0.0))
+                time.sleep(delay)
+                try:
+                    self.send_response(200 if self.path in files else 404)
+                    self.send_header("Content-Type", content_type)
+                    self.end_headers()
+                    self.wfile.write(body)
+                except OSError:
+                    pass  # The browser stopped waiting
+
+            def log_message(self, format: str, *args: Any) -> None:
+                pass
+
+        return Handler
+
+
+@pytest.fixture
+def web_site() -> Iterator[LocalWebSite]:
+    site = LocalWebSite()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), site.handler())
+    site.base = f"http://127.0.0.1:{server.server_address[1]}"
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield site
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 @pytest.fixture(scope="session")

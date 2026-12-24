@@ -2,127 +2,127 @@
   "version": 1,
   "sharedHashes": {
     "commonCss": "60f334c0b45244425181955f51f77a64530165c6b928b34c07d1416ebe7994a5",
-    "resizeNotifierJs": "dba67ba941d05c0be400de4aac51df00af339200a2f253a8b262062ed92b2dd7"
+    "resizeNotifierJs": "d68868db8bf09b23ecfffdc63755f0f2423dfb3a5aa24fe316961cc4bb67d62d"
   },
   "pages": {
-    "01_計算量で速さを比べる.html": {
+    "01_計算量とデータ構造.html": {
       "nodeId": "node-01",
-      "htmlHash": "b4a6a240175bba358020b6eaaed21385361e37eb3779c9761013d3411f652c97",
+      "htmlHash": "2f9ab22a746abdafc4a26501edf8600f9adc21b5495fb9006498720f94ae688d",
       "width": 960,
-      "height": 583,
-      "title": "アルゴリズムの速さは計算量で比べる",
+      "height": 322,
+      "title": "計算量とデータ構造",
       "thumbnail": "./thumbnails/node-01.webp"
     },
     "01-01_O記法.html": {
       "nodeId": "node-01-01",
-      "htmlHash": "8e765ae261f8283a11dc1a923a83cae00f9e3380a659e8d71c13f6d985a63baa",
+      "htmlHash": "99efbb224ee64ed8f351ed838a0d3d56a296887a7f02bbeff64b34e389d41f7c",
       "width": 960,
-      "height": 500,
-      "title": "計算量はO記法で表す",
+      "height": 328,
+      "title": "O記法",
       "thumbnail": "./thumbnails/node-01-01.webp"
     },
     "01-01-01_O記法の読み方.html": {
       "nodeId": "node-01-01-01",
-      "htmlHash": "e720732d23bba06e2ba32495951f8604716b770ac31ae29e17b786e428cc58d2",
+      "htmlHash": "a8a97ce4b61bce3d3b3ad801786bf3da107728d77b189cbb982bcb4a903ea0ef",
       "width": 960,
-      "height": 1197,
-      "title": "O記法は、データが増えた時の手間の増え方を表す",
+      "height": 1107,
+      "title": "O記法の読み方",
       "thumbnail": "./thumbnails/node-01-01-01.webp"
     },
     "01-01-02_二重ループの例題.html": {
       "nodeId": "node-01-01-02",
-      "htmlHash": "81420d9826c7b8ef77594ae1ba5ec0c3904e093377ceb6ece485daf91661599f",
+      "htmlHash": "500fe6bcd05976ad89e05da90f3e50e1cf8ca422a892b547be91159ec63fd946",
       "width": 960,
-      "height": 999,
-      "title": "二重ループは、データが10倍になると手間が約100倍になる",
+      "height": 937,
+      "title": "二重ループの例題",
       "thumbnail": "./thumbnails/node-01-01-02.webp"
     },
     "01-01-03_O記法の確認クイズ.html": {
       "nodeId": "node-01-01-03",
-      "htmlHash": "503e024adcd361d1ed7eb7cf277e10d6eedb8b91370e2fc9eb5e6e2e4cc7d95f",
+      "htmlHash": "2b42daf15116d357a5f7972829dbf5fc5fed46ae731874951ecb7d82fd579352",
       "width": 960,
-      "height": 1090,
-      "title": "確認クイズ：O記法を読み取る（2問）",
+      "height": 1042,
+      "title": "O記法の確認クイズ",
       "thumbnail": "./thumbnails/node-01-01-03.webp"
     },
     "01-02_配列.html": {
       "nodeId": "node-01-02",
-      "htmlHash": "bbcb5d98ace9c80663305cc44f216ba1ff0c485ca7a6ff725facbd5474b4bbce",
+      "htmlHash": "3945962569e78a35bda25e5433154a270c13529cd30d31e9052ff42567df91dd",
       "width": 960,
       "height": 836,
-      "title": "配列は、何番目のデータでもすぐ取り出せる",
+      "title": "配列",
       "thumbnail": "./thumbnails/node-01-02.webp"
     },
     "01-03_連結リスト.html": {
       "nodeId": "node-01-03",
-      "htmlHash": "148642943f62d0518a13207c4c943c75d9e1cdf3ab1bdd8b2f398a77ef7e86d5",
+      "htmlHash": "2cac34aab0584e56c29957459225816f7fde7128b3f066bcd25910e7b26efafe",
       "width": 960,
       "height": 865,
-      "title": "連結リストは、途中にデータをすぐ足せる",
+      "title": "連結リスト",
       "thumbnail": "./thumbnails/node-01-03.webp"
     },
     "01-04_計算量の用語.html": {
       "nodeId": "node-01-04",
-      "htmlHash": "891e1484241962abf936d76e631706c76f446bf23a4979a883b42c905f04a3e1",
+      "htmlHash": "bdec50fa38469da063acc6efcfc031c0ddfc8394f6795f0cecc4c2c302e2559a",
       "width": 960,
-      "height": 748,
+      "height": 700,
       "title": "計算量とデータ構造の用語",
       "thumbnail": "./thumbnails/node-01-04.webp"
     },
-    "02_探し方で手間が変わる.html": {
+    "02_探索.html": {
       "nodeId": "node-02",
-      "htmlHash": "5004ecb4c7f65555b31aa050724550c81c9b4d1355cea9c78111c43313f9116f",
+      "htmlHash": "bb3a6992cc5769185cb5db8291549a9ec80e34cd43f36eceb0e01a8e206a6bdc",
       "width": 960,
-      "height": 452,
-      "title": "探し方を変えると、探す手間が大きく減る",
+      "height": 294,
+      "title": "探索",
       "thumbnail": "./thumbnails/node-02.webp"
     },
     "02-01_二分探索.html": {
       "nodeId": "node-02-01",
-      "htmlHash": "ca3b66a2bf35fb08bd968d172632bbae3d0473e73f25e5d070269a59b6c73a32",
+      "htmlHash": "8b86a4e474621be11cc8b8e501f983440107756fb519c303b76e63d9c72a6a9d",
       "width": 960,
-      "height": 452,
-      "title": "二分探索は、並べ替え済みのデータをO(log n)で探す",
+      "height": 294,
+      "title": "二分探索",
       "thumbnail": "./thumbnails/node-02-01.webp"
     },
     "02-01-01_二分探索のしくみ.html": {
       "nodeId": "node-02-01-01",
-      "htmlHash": "9ae3e5cd135b39d35681ce8f03700bf998edba05a92abd395f3ea7b126080cb7",
+      "htmlHash": "5c74993e9b3b963b7ff12052644b32ddfc5053937c14e35917ea7d7bab6d79a3",
       "width": 960,
-      "height": 1240,
-      "title": "真ん中と比べるたびに、探す範囲が半分になる",
+      "height": 1149,
+      "title": "二分探索のしくみ",
       "thumbnail": "./thumbnails/node-02-01-01.webp"
     },
     "02-01-02_二分探索をたどる演習.html": {
       "nodeId": "node-02-01-02",
-      "htmlHash": "14bb6d03a6de1840396bab126c8ec52ad21d106a1d27e79e7cada206ac79168c",
+      "htmlHash": "67ff20347adc0b24069b52ebfd38c4253b118acd8289d8fed01017303b30d011",
       "width": 960,
-      "height": 1337,
-      "title": "二分探索で、比べる位置を順にたどる",
+      "height": 1231,
+      "title": "二分探索をたどる演習",
       "thumbnail": "./thumbnails/node-02-01-02.webp"
     },
     "02-01-03_二分探索の確認クイズ.html": {
       "nodeId": "node-02-01-03",
-      "htmlHash": "cd99a7874711c89b1396a63dbd3a1fe0cced6fb3f8378acf44c3b50c45792177",
+      "htmlHash": "9a65a5d16d8f65cbc254cc9d0c5921658e574a2ff75517f3e4c545e6a582d202",
       "width": 960,
-      "height": 1472,
-      "title": "確認クイズ：二分探索（3問）",
+      "height": 1424,
+      "title": "二分探索の確認クイズ",
       "thumbnail": "./thumbnails/node-02-01-03.webp"
     },
     "02-02_ハッシュ表.html": {
       "nodeId": "node-02-02",
-      "htmlHash": "299751e330fa53fcca566db7c3c8790389acbeef7d3b12b81fefaaf324737f32",
+      "htmlHash": "7b9fe06ca834ec58a2cdcc3c56c170dc6c22865c19c03db635c5b510c52766df",
       "width": 960,
-      "height": 985,
-      "title": "ハッシュ表は、計算した場所を直接見に行く",
+      "height": 896,
+      "title": "ハッシュ表",
       "thumbnail": "./thumbnails/node-02-02.webp"
     },
     "02-03_探し方の選び方.html": {
       "nodeId": "node-02-03",
-      "htmlHash": "21bc2b88ecce53d561b7895bcb68212c6fa71cfcc98dd67266611b7c7e985431",
+      "htmlHash": "c8d5d97110f155d0ed08db02aefe1ebbae7cbc600908f16602f5f19953ceca6e",
       "width": 960,
-      "height": 775,
-      "title": "探す回数と準備の手間で、探し方を選ぶ",
+      "height": 747,
+      "title": "探し方の選び方",
       "thumbnail": "./thumbnails/node-02-03.webp"
     }
   }

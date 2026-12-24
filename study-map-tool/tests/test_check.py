@@ -17,7 +17,7 @@ def _run(book: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-FACE = '<header class="lesson-header"><span class="lesson-kicker kind-explain">説明</span><p class="lesson-summary">要点の一文</p></header>'
+FACE = '<header class="lesson-header"><span class="lesson-kicker kind-explain">説明</span></header>'
 
 
 def _write(book: Path, name: str, body: str, *, title: str = "題名", extra: str = "", face: bool = True) -> None:
@@ -37,8 +37,10 @@ def _quiz(quiz_id: str, answer: str, values: str = "a,b,c", *, kind: str = "radi
 
 
 def test_clean_textbook_passes(tmp_path: Path) -> None:
+    # Scripts and styles from the web may be loaded, so a page that uses them is clean too
     _write(tmp_path, "01_はじめに.html", '<h1>はじめに</h1><p><a href="01-01_確認クイズ.html">クイズへ</a></p>'
-           '<link rel="stylesheet" href="assets/common.css"><a href="https://example.com" target="_blank">外部</a>')
+           '<link rel="stylesheet" href="assets/common.css"><a href="https://example.com" target="_blank">外部</a>'
+           '<link rel="stylesheet" href="https://cdn.example.com/lib.css"><script src="https://cdn.example.com/lib.js"></script>')
     _write(tmp_path, "01-01_確認クイズ.html", "<h1>確認クイズ</h1>" + _quiz("q1", "b", explanation="正解は B です。"))
     result = _run(tmp_path)
     assert result.returncode == 0, result.stdout
@@ -71,8 +73,9 @@ def test_broken_answer_keys_are_errors(tmp_path: Path) -> None:
 def test_guide_rules_are_reported(tmp_path: Path) -> None:
     body = (
         "<h1>題名</h1><h2>見出し</h2><h3>小見出し</h3>"
-        '<script src="https://cdn.example.com/lib.js"></script>'
-        '<script type="module">import "./a.js";</script>'
+        '<script src="https://cdn.example.com/lib.js"></script><img src="https://cdn.example.com/a.png" alt="図">'
+        '<script type="module" src="https://esm.example.com/draw.js"></script>'
+        '<script>fetch("https://api.example.com/v1").then((r) => r.json());</script>'
         '<script>document.querySelector("button").onclick = () => alert("x");</script>'
         '<div style="height: 100vh"></div>'
         '<a href="https://example.com">外部</a>'
@@ -83,8 +86,8 @@ def test_guide_rules_are_reported(tmp_path: Path) -> None:
     out = _run(tmp_path).stdout
     for message in (
         "headings inside the page (<h2> x1, <h3> x1)",
-        "loads an external file (CDN or web): https://cdn.example.com/lib.js",
-        'uses <script type="module">',
+        "uses ES modules",
+        "reads data with fetch or XMLHttpRequest",
         "uses alert, confirm or prompt",
         "uses 100vh or height: 100%",
         "uses position: fixed or sticky",
@@ -94,6 +97,29 @@ def test_guide_rules_are_reported(tmp_path: Path) -> None:
         "the first line is not <!DOCTYPE html>",
     ):
         assert message in out, message
+    assert "cdn.example.com" not in out
+
+
+def test_online_videos_and_lists_of_child_pages_are_reported(tmp_path: Path) -> None:
+    videos = (
+        '<iframe src="https://www.youtube.com/embed/abc"></iframe>'
+        '<video controls><source src="https://cdn.example.com/clip.mp4" type="video/mp4"></video>'
+        '<a href="https://youtu.be/abc" target="_blank" rel="noopener">動画</a>'
+        '<a href="https://example.com/page" target="_blank" rel="noopener">記事</a>'
+    )
+    children = '<a href="./01-01_一.html">一</a><a href="01-02_%E4%BA%8C.html#x">二</a><a href="./01-01_一.html">また一</a>'
+    _write(tmp_path, "01_章.html", "<p>ねらい</p>" + videos + children)
+    _write(tmp_path, "01-01_一.html", "<p>本文</p>")
+    _write(tmp_path, "01-02_二.html", "<p>本文</p>")
+    # One link to a child page is a reference in the text, not a list
+    _write(tmp_path, "02_別.html", '<p>ねらい。<a href="./02-01_三.html">三</a>で詳しく見る。</p>')
+    _write(tmp_path, "02-01_三.html", "<p>本文</p>")
+    out = _run(tmp_path).stdout
+    assert "embeds online videos (https://www.youtube.com/embed/abc, https://cdn.example.com/clip.mp4)" in out
+    assert "links to online videos (https://youtu.be/abc)" in out
+    assert "check: links to 2 of its child pages (01-01_一.html, 01-02_二.html)" in out
+    assert "example.com/page" not in out
+    assert "02_別.html" not in out
 
 
 def test_quiz_sheet_hides_answers_and_answer_key_lists_them(tmp_path: Path) -> None:
@@ -122,12 +148,12 @@ def test_page_face_and_written_numbers_are_reported(tmp_path: Path) -> None:
            "2026-12-23 は日付なので数えない。</p>", title="01-01. 番号つきの題名")
     _write(tmp_path, "01-02_画像だけ.html", '<h1>図</h1><img src="data:image/png;base64,AAAA" alt="">')
     out = _run(tmp_path).stdout
-    assert "rule: no .lesson-summary" in out
     assert "check: no page type; add a kind-* class to .lesson-kicker" in out
     assert "check: the title starts with a page number" in out
     assert "check: numbers written in the text (第2章, 02-01)" in out
     assert "check: mostly pictures and little text" in out
-    assert out.count("no .lesson-summary") == 1
+    # The one-line summary under the title is optional
+    assert "lesson-summary" not in out
 
 
 def test_other_ways_to_divide_a_page_are_reported(tmp_path: Path) -> None:
