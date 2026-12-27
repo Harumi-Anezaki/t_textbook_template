@@ -44,8 +44,12 @@ def test_viewer_study_records_and_settings_are_saved_and_restored(
     assert page.locator('.node-card[data-node-id="node-02"] .node-read-toggle').count() == 0
 
     page.keyboard.press("p")
-    page.locator("#opt-pen-color").fill("#123456")
-    assert page.evaluate("() => window.StudyMap.state.toolOptions.penColor") == "#123456"
+    page.locator("#pen-presets button").nth(1).click()
+    page.locator("#pen-presets button").nth(1).click()
+    page.locator("#tool-panel-popup .color-add input").fill("#123456")
+    read_pen = "() => { const o = window.StudyMap.state.toolOptions; return [o.penPreset, o.penPresets[1], o.customColors]; }"
+    pen = [1, {"color": "#123456", "width": 3}, ["#123456"]]
+    assert page.evaluate(read_pen) == pen
 
     # Quiz results come from the page once the user answers
     quiz = enter_interact_mode(page, "node-02-01-03")
@@ -83,7 +87,7 @@ def test_viewer_study_records_and_settings_are_saved_and_restored(
     assert saved["records"]["readPages"] == ["node-01", "node-02-01-03"]
     assert saved["records"]["studyTime"]["node-02-01-03"] >= 1
     assert saved["settings"]["interactNodeId"] == "node-02-01-03"
-    assert saved["settings"]["toolOptions"]["penColor"] == "#123456"
+    assert saved["settings"]["toolOptions"]["penPresets"][1]["color"] == "#123456"
 
     saved_book = copy_built_textbook(built_sample_book, tmp_path / "saved")
     (saved_book / "study.html").write_text(page.evaluate("() => window.__saved.html"), encoding="utf-8", newline="\n")
@@ -96,7 +100,7 @@ def test_viewer_study_records_and_settings_are_saved_and_restored(
         "() => [window.StudyMap.state.mode, window.StudyMap.state.activeInteractNodeId, window.StudyMap.state.ui.dirty]"
     )
     assert state == ["interact", "node-02-01-03", False]
-    assert reopened.evaluate("() => window.StudyMap.state.toolOptions.penColor") == "#123456"
+    assert reopened.evaluate(read_pen) == pen
     assert reopened.locator("#page-nav-read").is_checked()
     assert reopened.locator('.node-card[data-node-id="node-02-01-03"]').get_attribute("class").count("is-read") == 1
 
@@ -118,7 +122,8 @@ def test_viewer_reset_returns_everything_to_plain(viewer_page: Page) -> None:
     page.mouse.click(460, 600)
     page.keyboard.type("note")
     page.keyboard.press("Escape")
-    page.locator("#opt-sticky-color").fill("#000000")
+    page.locator('#sticky-colors [data-color="#1d1d1d"]').click()
+    assert page.evaluate("() => window.StudyMap.state.toolOptions.stickyColor") == "#1d1d1d"
     page.evaluate("""() => {
         window.StudyMap.records.setRead('node-01', true);
         window.StudyMap.state.pageStates['node-01-01-01'] = { controls: { 'details:0': true } };
@@ -152,7 +157,6 @@ def test_viewer_reset_returns_everything_to_plain(viewer_page: Page) -> None:
         "items": 0, "pageStates": {}, "read": [], "bookmarks": [], "quiz": {}, "undo": 0,
         "sticky": "#fef08a", "mode": "nav", "dirty": True,
     }
-    assert page.locator("#opt-sticky-color").input_value() == "#fef08a"
     assert page.locator(".node-read-toggle:checked").count() == 0
     assert page.evaluate(_MINIMAP_DONE_PIXELS) == 0
     assert "0 / 14" in page.locator("#record-summary").inner_text()

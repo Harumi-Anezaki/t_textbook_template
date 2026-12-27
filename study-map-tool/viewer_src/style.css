@@ -106,10 +106,9 @@ html, body {
   width: 1px;
   height: 1px;
   transform-origin: 0 0;
-  will-change: transform;
+  /* No will-change here: it made zooming slower and left the map blurry after zooming in */
 }
 
-#annotation-frames-layer,
 #tree-nodes-layer,
 #annotation-items-layer,
 #annotation-preview-layer {
@@ -119,6 +118,12 @@ html, body {
   width: 1px;
   height: 1px;
   pointer-events: none;
+}
+
+/* The order of the notes counts only among themselves: the last one is still in front of the pages, and the
+   first one is behind what is being drawn */
+#annotation-items-layer {
+  z-index: 0;
 }
 
 #tree-edges-layer {
@@ -132,9 +137,7 @@ html, body {
 }
 
 /* Mode Pointer-Event Isolation */
-#app[data-mode="nav"] #annotation-frames-layer *,
 #app[data-mode="nav"] #annotation-items-layer *,
-#app[data-mode="interact"] #annotation-frames-layer *,
 #app[data-mode="interact"] #annotation-items-layer * {
   pointer-events: none !important;
 }
@@ -146,14 +149,11 @@ html, body {
   pointer-events: none !important;
 }
 
-#app[data-mode="annotate"] #annotation-frames-layer,
 #app[data-mode="annotate"] #annotation-items-layer,
-#app[data-mode="annotate"] #annotation-frames-layer .ann-item,
 #app[data-mode="annotate"] #annotation-items-layer .ann-item {
   pointer-events: auto;
 }
 
-#app.is-space-panning #annotation-frames-layer *,
 #app.is-space-panning #annotation-items-layer * {
   pointer-events: none !important;
 }
@@ -364,11 +364,19 @@ img.node-thumb {
   font-size: 12px;
 }
 
-/* === Top Toolbar, Tool Rail & Tool Options Bar === */
+/* === Top Toolbar & Tool Rail === */
 #toolbar,
 #tool-rail,
-#tool-options-bar {
+#tool-panel,
+#line-toolbar {
   position: fixed;
+}
+
+#toolbar,
+#tool-rail,
+.tool-panel-bar,
+#line-toolbar,
+.tool-popup {
   background: rgba(255, 255, 255, 0.97);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-md);
@@ -410,7 +418,8 @@ img.node-thumb {
 }
 
 .toolbar-btn,
-.rail-btn {
+.rail-btn,
+.icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -432,7 +441,8 @@ img.node-thumb {
 }
 
 .toolbar-btn svg,
-.rail-btn svg {
+.rail-btn svg,
+.icon-btn svg {
   width: 18px;
   height: 18px;
   flex-shrink: 0;
@@ -443,21 +453,32 @@ img.node-thumb {
   stroke-linejoin: round;
 }
 
+.toolbar-btn svg .icon-fill,
+.rail-btn svg .icon-fill,
+.icon-btn svg .icon-fill {
+  fill: currentColor;
+}
+
 .toolbar-btn:hover,
-.rail-btn:hover {
+.rail-btn:hover,
+.icon-btn:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
 
 .toolbar-btn:focus-visible,
 .rail-btn:focus-visible,
+.icon-btn:focus-visible,
+.look-btn:focus-visible,
+.color-swatch:focus-visible,
 .zoom-controls button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
 .toolbar-btn.is-active,
-.rail-btn.is-active {
+.rail-btn.is-active,
+.icon-btn.is-active {
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;
@@ -495,27 +516,6 @@ img.node-thumb {
   font-size: 11px;
 }
 
-.rail-sep {
-  height: 1px;
-  margin: 3px 6px;
-  background: var(--border-subtle);
-}
-
-#tool-options-bar {
-  top: calc(var(--toolbar-bottom, 56px) + 8px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 48;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px;
-  width: max-content;
-  max-width: calc(100vw - 176px);
-  padding: 6px 12px;
-  border-radius: var(--radius-md);
-}
-
 @media (max-width: 800px) {
   .toolbar-btn span {
     display: none;
@@ -533,37 +533,315 @@ img.node-thumb {
   }
 }
 
-.opt-field {
-  display: inline-flex;
+/* === Tool Panel === */
+/* Holds the bar beside the tool rail and its popup, which opens over the layer list */
+#tool-panel {
+  top: 50%;
+  left: 86px;
+  transform: translateY(-50%);
+  z-index: 56;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.tool-panel-bar,
+.tool-popup {
+  overflow-y: auto;
+  pointer-events: auto;
+}
+
+.tool-panel-bar,
+#tool-panel-popup {
+  max-height: calc(100vh - 2 * var(--toolbar-bottom, 56px) - 16px);
+}
+
+.tool-panel-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+  border-radius: var(--radius-lg);
+}
+
+.tool-panel-group {
+  display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 4px;
+}
+
+.icon-btn {
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+}
+
+.icon-btn-named {
+  flex-direction: column;
+  gap: 1px;
+  width: 46px;
+  font-size: 10px;
+}
+
+#sticky-colors {
+  display: grid;
+  grid-template-columns: repeat(4, 30px);
+  gap: 6px;
+  padding: 4px;
+}
+
+#pen-presets {
+  gap: 8px;
+  padding: 4px;
+}
+
+/* The colours stand in the same two columns as the shapes above them */
+#shape-kinds,
+#shape-looks {
+  display: grid;
+  grid-template-columns: repeat(2, 38px);
+}
+
+#shape-looks .look-btn {
+  width: 38px;
+}
+
+/* A dot in the colour, and for a pen in the width, that is set */
+.look-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 50%;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.look-btn:hover {
+  border-color: var(--border-strong);
+}
+
+.look-btn.is-active {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft);
+}
+
+.look-btn-named {
+  flex-direction: column;
+  gap: 4px;
+  width: 46px;
+  height: 46px;
+  border-color: transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: 11px;
+}
+
+.look-btn-named:hover {
+  border-color: transparent;
+  background: var(--bg-hover);
+}
+
+.look-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.16);
+}
+
+.tool-panel-field {
+  padding: 2px 4px;
   font-size: 11px;
   color: var(--text-secondary);
 }
 
-.opt-field input[type="color"] {
-  width: 24px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid var(--border-subtle);
-  border-radius: 4px;
-  background: transparent;
-  cursor: pointer;
-}
-
-.opt-field input[type="number"],
-.opt-field select {
-  height: 24px;
-  padding: 0 5px;
+.tool-panel-field input {
+  width: 56px;
+  height: 26px;
+  padding: 0 4px;
   border: 1px solid var(--border-subtle);
   border-radius: 4px;
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-size: 11px;
+  font-size: 12px;
+  text-align: center;
 }
 
-.opt-field input[type="number"] {
-  width: 52px;
+@media (max-height: 640px) {
+  #tool-panel {
+    left: 68px;
+  }
+}
+
+/* === Colour Palette & Popups === */
+.tool-popup {
+  width: 206px;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+}
+
+.tool-popup input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.width-field {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: 12px;
+}
+
+.width-field span {
+  grid-column: 1 / -1;
+  color: var(--text-secondary);
+}
+
+.width-field output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.palette-section + .palette-section {
+  margin-top: 12px;
+}
+
+.palette-section summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.palette-section summary::-webkit-details-marker {
+  display: none;
+}
+
+.palette-section summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--text-secondary);
+  border-bottom: 1.5px solid var(--text-secondary);
+  transform: rotate(-45deg);
+}
+
+.palette-section[open] summary::after {
+  transform: translateY(-2px) rotate(45deg);
+}
+
+/* The columns move closer together when a scrollbar takes some of the width */
+.color-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 28px);
+  justify-content: space-between;
+  row-gap: 9px;
+  padding-top: 10px;
+}
+
+.custom-swatches {
+  display: contents;
+}
+
+.color-swatch,
+.color-add {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  border-radius: 50%;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.color-swatch:hover,
+.color-add:hover {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.color-swatch.is-dark {
+  color: #ffffff;
+}
+
+.color-swatch.is-active::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 5px;
+  border-left: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translate(-50%, -80%) rotate(-45deg);
+}
+
+#sticky-colors .color-swatch {
+  width: 30px;
+  height: 30px;
+  border-radius: 4px;
+}
+
+.color-add {
+  background:
+    linear-gradient(var(--text-secondary), var(--text-secondary)) center / 11px 1.5px no-repeat,
+    linear-gradient(var(--text-secondary), var(--text-secondary)) center / 1.5px 11px no-repeat,
+    var(--bg-surface-muted);
+}
+
+/* The browser opens its colour picker beside this input */
+.color-add input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* === Toolbar of a Selected Line === */
+#line-toolbar {
+  z-index: 48;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--radius-lg);
+}
+
+#line-toolbar .tool-popup {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+}
+
+#line-toolbar .tool-popup.is-above {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
+.line-look-row {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10px;
 }
 
 /* === Interact Banner === */
@@ -712,7 +990,7 @@ img.node-thumb {
   }
 }
 
-/* === Floating Panels (Search, Layers, Frames) === */
+/* === Floating Panels (Search, Layers) === */
 .floating-panel {
   position: fixed;
   z-index: 55;
@@ -960,15 +1238,11 @@ img.node-thumb {
 
 .side-panel {
   top: calc(var(--toolbar-bottom, 50px) + 54px);
-  left: 92px;
+  left: max(92px, var(--tool-panel-right, 0px) + 8px);
   width: 268px;
   max-height: calc(100vh - 180px);
   display: flex;
   flex-direction: column;
-}
-
-#frame-panel {
-  left: 372px;
 }
 
 .panel-header {
@@ -985,8 +1259,7 @@ img.node-thumb {
   gap: 4px;
 }
 
-.layer-row,
-.frame-row {
+.layer-row {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -997,14 +1270,12 @@ img.node-thumb {
   cursor: pointer;
 }
 
-.layer-row.is-selected,
-.frame-row.is-selected {
+.layer-row.is-selected {
   border-color: var(--accent);
   background: var(--accent-soft);
 }
 
-.layer-row button,
-.frame-row button {
+.layer-row button {
   padding: 2px 6px;
   border: 1px solid var(--border-subtle);
   border-radius: 4px;
@@ -1013,8 +1284,7 @@ img.node-thumb {
   cursor: pointer;
 }
 
-.layer-row button:hover,
-.frame-row button:hover {
+.layer-row button:hover {
   background: var(--bg-hover);
 }
 
@@ -1352,6 +1622,12 @@ img.node-thumb {
   color: var(--text-primary);
 }
 
+.zoom-controls button.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
 #zoom-label {
   min-width: 42px;
   text-align: center;
@@ -1379,18 +1655,6 @@ img.node-thumb {
   outline-style: dashed;
 }
 
-.ann-lock-badge {
-  position: absolute;
-  top: -10px;
-  right: -10px;
-  padding: 1px 5px;
-  border-radius: 999px;
-  background: #0f172a;
-  color: #ffffff;
-  font-size: 10px;
-  pointer-events: none;
-}
-
 .ann-sticky {
   padding: 12px;
   border-radius: 6px;
@@ -1401,6 +1665,11 @@ img.node-thumb {
   word-break: break-word;
   white-space: pre-wrap;
   line-height: 1.45;
+}
+
+.ann-sticky-body.is-on-dark,
+.ann-shape-text.is-on-dark {
+  color: #f8fafc;
 }
 
 .ann-text {
@@ -1460,6 +1729,50 @@ img.node-thumb {
   overflow: visible;
 }
 
+/* In the middle of the shape. Writing that is too long goes on below it */
+.ann-shape-text {
+  position: absolute;
+  display: flex;
+  align-items: safe center;
+  justify-content: center;
+  font-size: 15px;
+  line-height: 1.4;
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The writing is typed right where it will be read, and the editor grows with it */
+.ann-shape-text .ann-inline-textarea {
+  field-sizing: content;
+  height: auto;
+  min-height: 100%;
+  align-content: center;
+  padding: 0;
+  border: 0;
+  line-height: inherit;
+  text-align: inherit;
+  background: transparent;
+}
+
+/* The note is what gets dragged, not the image */
+.ann-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.ann-image.is-missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--border-strong);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
 .ann-connector {
   pointer-events: none !important;
   overflow: visible;
@@ -1486,7 +1799,7 @@ img.node-thumb {
 }
 
 /* Handles keep the same on-screen size at every zoom level */
-.ann-endpoint-handle {
+.ann-line-handle {
   position: absolute;
   width: 14px;
   height: 14px;
@@ -1498,8 +1811,51 @@ img.node-thumb {
   cursor: grab;
 }
 
-#app:not([data-mode="annotate"]) .ann-endpoint-handle,
-#app:not([data-tool="select"]) .ann-endpoint-handle {
+/* Bends the line where nothing bends it yet */
+.ann-mid-handle {
+  width: 12px;
+  height: 12px;
+  border-color: #ffffff;
+  background: var(--accent);
+}
+
+.ann-mid-handle::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+}
+
+/* Above an image, and turned with it */
+.ann-rotate-handle {
+  position: absolute;
+  left: 50%;
+  top: calc(-26px * var(--inverse-scale, 1));
+  display: flex;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: #ffffff;
+  color: var(--accent);
+  box-shadow: var(--shadow-sm);
+  transform: translate(-50%, -50%) scale(var(--inverse-scale, 1));
+  cursor: grab;
+}
+
+.ann-rotate-handle svg {
+  width: 14px;
+  height: 14px;
+  margin: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#app:not([data-mode="annotate"]) :is(.ann-line-handle, .ann-rotate-handle),
+#app:not([data-tool="select"]) :is(.ann-line-handle, .ann-rotate-handle) {
   display: none;
 }
 
@@ -1517,23 +1873,9 @@ img.node-thumb {
   cursor: text;
 }
 
-.ann-frame {
-  border: 2px dashed #64748b;
-  border-radius: var(--radius-md);
-  background: rgba(100, 116, 139, 0.06);
-}
-
-.ann-frame-header {
-  position: absolute;
-  left: 8px;
-  top: 6px;
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid var(--border-subtle);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-primary);
+/* Makes room for the point on the line that would cover it */
+#app[data-mode="annotate"][data-tool="select"] .ann-connector.is-selected:not(.is-locked) .ann-connector-label {
+  margin-top: calc(12px + 12px * var(--inverse-scale, 1));
 }
 
 .ann-resize-handle {
@@ -1549,113 +1891,7 @@ img.node-thumb {
   z-index: 2;
 }
 
-/* === Comment Popup, Autosave Banner, Toasts === */
-#comment-popup {
-  position: fixed;
-  z-index: 65;
-  width: 280px;
-  padding: 12px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-#comment-popup input[type="text"],
-#comment-popup textarea {
-  width: 100%;
-  padding: 6px 8px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  font-family: inherit;
-  font-size: 12px;
-}
-
-#comment-popup textarea {
-  min-height: 76px;
-  resize: vertical;
-}
-
-#comment-popup input[type="text"]:focus,
-#comment-popup textarea:focus {
-  border-color: var(--accent);
-  outline: 2px solid var(--accent-soft);
-}
-
-.comment-popup-header,
-.comment-popup-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.comment-popup-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.comment-popup-btn svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.comment-popup-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.comment-popup-btn:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-.comment-popup-close {
-  height: 26px;
-  padding: 0 5px;
-}
-
-.comment-popup-resolve:not(.is-resolved) {
-  background: var(--accent);
-  color: var(--accent-contrast);
-  font-weight: 600;
-}
-
-.comment-popup-resolve:not(.is-resolved):hover {
-  filter: brightness(0.92);
-}
-
-.comment-popup-resolve.is-resolved {
-  background: var(--bg-hover);
-}
-
-.comment-popup-delete:hover {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.comment-popup-btn:disabled {
-  opacity: 0.4;
-  pointer-events: none;
-}
-
+/* === Autosave Banner, Toasts === */
 #autosave-banner {
   position: fixed;
   left: 50%;

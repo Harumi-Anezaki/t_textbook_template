@@ -732,6 +732,25 @@
     );
   }
 
+  // An image pasted while the page is being used goes onto the map. Pages that take images themselves keep them.
+  function onPaste(event) {
+    if (event.defaultPrevented || !event.clipboardData) {
+      return;
+    }
+    if (isEditableTarget(event.target) && event.clipboardData.types.indexOf("text/plain") !== -1) {
+      return;
+    }
+    var images = Array.prototype.filter.call(event.clipboardData.files, function (file) {
+      return file.type.indexOf("image/") === 0;
+    });
+    if (!images.length) {
+      return;
+    }
+    event.preventDefault();
+    flushStateCapture();
+    window.parent.postMessage({ type: "paste-images", files: images }, "*");
+  }
+
   function onInteractionTrigger() {
     onContentChange();
     window.setTimeout(scheduleMeasure, 60);
@@ -835,4 +854,5 @@
   document.addEventListener("keydown", onKeyDown, false);
   document.addEventListener("click", onLinkClick, false);
   window.addEventListener("wheel", onWheel, { passive: false });
+  window.addEventListener("paste", onPaste, false);
 })();

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Callable
 
@@ -29,7 +30,7 @@ def test_viewer_self_replicating_save_and_localstorage_autosave(
     page = viewer_page
     tricky_text = "Saved </script><script>alert(1)</script> Note"
 
-    # Create annotations including tricky </script> text and a frame
+    # Create annotations including tricky </script> text and a line between pages
     page.evaluate(
         """(txt) => {
             const a = window.StudyMap.annotations;
@@ -43,13 +44,8 @@ def test_viewer_self_replicating_save_and_localstorage_autosave(
                 data: { text: txt, color: '#fef08a', fontSize: 14 },
             });
             a.createItem({
-                type: 'frame',
-                anchorNodeId: null,
-                dx: 0,
-                dy: 0,
-                width: 400,
-                height: 300,
-                data: { title: 'Saved Frame', nodeIds: ['node-01-01'], padding: 40, color: '#64748b' },
+                type: 'connector',
+                data: { start: { kind: 'node', id: 'node-01' }, end: { kind: 'node', id: 'node-01-01' } },
             });
         }""",
         tricky_text,
@@ -93,7 +89,7 @@ def test_viewer_self_replicating_save_and_localstorage_autosave(
     assert len(restored["items"]) == 2
     assert restored["annDomCount"] == 2
     assert any(i["type"] == "sticky" and i["data"]["text"] == tricky_text for i in restored["items"])
-    assert any(i["type"] == "frame" and i["data"]["nodeIds"] == ["node-01-01"] for i in restored["items"])
+    assert any(i["type"] == "connector" and i["data"]["end"]["id"] == "node-01-01" for i in restored["items"])
     assert saved_page.title() == "Study Map Viewer（自分用）"
     assert "public_" not in saved_page.evaluate("() => window.StudyMap.persistence.getAutosaveKey()")
 
@@ -175,13 +171,12 @@ def test_viewer_saved_file_opens_where_it_was_saved(
     assert reopened.evaluate("() => window.StudyMap.state.ui.dirty") is False
 
 
-@pytest.mark.parametrize("key", ["n", "c"])
-def test_viewer_save_writes_to_chosen_file_even_while_typing(viewer_page: Page, tmp_path: Path, key: str) -> None:
+def test_viewer_save_writes_to_chosen_file_even_while_typing(viewer_page: Page) -> None:
     page = viewer_page
     downloads: list[object] = []
     page.on("download", lambda download: downloads.append(download))
     page.evaluate(STUB_PICKER, "ok")
-    page.keyboard.press(key)
+    page.keyboard.press("n")
     page.mouse.click(460, 600)
     page.wait_for_function("() => document.activeElement.tagName === 'TEXTAREA'")
     page.keyboard.type("typed then saved")
@@ -217,6 +212,60 @@ def test_viewer_unfinished_save_keeps_changes_unsaved(viewer_page: Page, outcome
     # A second attempt is still possible
     page.locator("#btn-save").click()
     page.wait_for_function("() => window.__saved.calls === 2")
+
+
+def test_viewer_updates_removed_notes_from_older_files(
+    viewer_context: BrowserContext,
+    built_sample_book: Path,
+    tmp_path: Path,
+    attach_error_listeners: Callable[[Page], dict[str, list[str]]],
+) -> None:
+    """Frames and comments were removed. A frame is left out, and a comment becomes a sticky note with its writing.
+
+    Lines had no middle points, and the pen had a single colour."""
+    frame = {"id": "f", "type": "frame", "width": 400, "height": 300, "data": {"title": "Old", "nodeIds": ["node-01"]}}
+    comment = {"id": "c", "type": "comment", "anchorNodeId": "node-01", "dx": 30, "dy": 40, "width": 32, "height": 32,
+               "data": {"title": "Question", "text": "Why?", "resolved": True, "color": "#f59e0b"}}
+    sticky = {"id": "s", "type": "sticky", "anchorNodeId": "node-01", "data": {"text": "kept"}}
+    line = {"id": "l", "type": "connector", "data": {
+        "style": "bezier", "color": "#dc2626", "strokeWidth": 4, "arrowEnd": True, "label": "old",
+        "start": {"kind": "point", "x": 0, "y": -500}, "end": {"kind": "point", "x": 400, "y": -400}}}
+    settings = {"toolOptions": {"stickyColor": "#bbf7d0", "penColor": "#ef4444", "connectorStyle": "straight"}}
+    book = copy_built_textbook(built_sample_book, tmp_path / "book")
+    old = {"version": 1, "updatedAt": "2026-01-01T00:00:00Z", "items": [frame, comment, sticky, line], "settings": settings}
+    (book / "study.html").write_text(
+        f'<script id="annotation-data" type="application/json">{json.dumps(old)}</script>', encoding="utf-8"
+    )
+    assert run_build_cli(book, "--allow-missing-parents").returncode == 0
+
+    page = viewer_context.new_page()
+    errors = attach_error_listeners(page)
+    page.goto((book / "study.html").resolve().as_uri())
+    page.wait_for_function("() => Boolean(window.StudyMap && window.StudyMap.persistence)")
+    read_items = "() => window.StudyMap.state.annotations.items"
+    converted, kept, old_line = page.evaluate(read_items)
+    assert (converted["type"], converted["data"]["text"]) == ("sticky", "Question\nWhy?")
+    assert [converted[key] for key in ("anchorNodeId", "dx", "dy", "width", "height")] == ["node-01", 30, 40, 220, 140]
+    assert (kept["type"], kept["data"]["text"]) == ("sticky", "kept")
+    assert page.locator(".ann-sticky").all_inner_texts() == ["Question\nWhy?", "kept"]
+    added = {"dash": "solid", "isBlock": False, "bends": [], "elbow": None}
+    assert {key: old_line["data"][key] for key in [*line["data"], *added] if key not in ("start", "end")} == {
+        **{key: value for key, value in line["data"].items() if key not in ("start", "end")}, **added}
+    options = page.evaluate("() => window.StudyMap.state.toolOptions")
+    assert options["stickyColor"] == "#bbf7d0" and len(options["penPresets"]) == 5
+    assert "penColor" not in options and "connectorStyle" not in options
+    assert page.evaluate("() => window.StudyMap.state.ui.dirty") is False
+
+    # The same for an autosave
+    page.evaluate(
+        """(data) => localStorage.setItem(window.StudyMap.persistence.getAutosaveKey(),
+            JSON.stringify({ updatedAt: new Date().toISOString(), data }))""",
+        {**old, "items": [frame, {**comment, "data": {"text": "Why?"}}]},
+    )
+    page.reload()
+    page.locator("#btn-restore-autosave").click()
+    assert [(item["type"], item["data"]["text"]) for item in page.evaluate(read_items)] == [("sticky", "Why?")]
+    assert errors == {"pageerror": [], "console_error": []}
 
 
 _STATEFUL_PAGE = """<!DOCTYPE html><html><head><title>state</title></head><body>

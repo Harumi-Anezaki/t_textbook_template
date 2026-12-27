@@ -127,12 +127,12 @@ def renumber_pages(target_dir: Path, rules: dict[str, str], allow_missing_parent
     for name in (STUDY_FILE_NAME, PUBLIC_FILE_NAME):
         viewer_path = target_dir / name
         if viewer_path.is_file():
-            viewer_html = viewer_path.read_bytes().decode("utf-8")
+            content = viewer_path.read_bytes()
             data = remap_page_ids(
-                parse_annotation_data(viewer_html),
+                parse_annotation_data(content),
                 lambda node_id: "node-" + renumber(node_id.removeprefix("node-"), rules),
             )
-            new_viewers.append((viewer_path, replace_annotation_data(viewer_html, data).encode("utf-8")))
+            new_viewers.append((viewer_path, replace_annotation_data(content, data)))
 
     undo: list[Callable[[], object]] = []
 

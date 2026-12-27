@@ -184,6 +184,7 @@
     dom.toggle.classList.toggle("is-active", open);
     if (open && state.ui.searchOpen) StudyMap.canvas.closeSearch();
     render();
+    StudyMap.bus.emit("ui:panels", { recordPanelOpen: open });
   }
 
   // === Reset Dialog ===

@@ -27,7 +27,9 @@ def _read_notes(book: Path, name: str = "study.html") -> dict[str, Any]:
 
 def _save_notes(book: Path, items: list[dict[str, Any]], page_states: dict[str, Any]) -> None:
     data = {"version": 1, "updatedAt": "2026-01-01T00:00:00Z", "items": items, "pageStates": page_states}
-    script = f'<script id="annotation-data" type="application/json">{json.dumps(data)}</script>'
+    # Without spaces, as the viewer writes them
+    notes = json.dumps(data, separators=(",", ":"))
+    script = f'<script id="annotation-data" type="application/json">{notes}</script>'
     (book / "study.html").write_text(f"<!DOCTYPE html><body>{script}</body>", encoding="utf-8")
 
 
@@ -47,7 +49,6 @@ def test_renumber_moves_files_links_and_notes(tmp_path: Path) -> None:
         [
             _sticky("node-02-01", "child"),
             _sticky("node-01", "stays"),
-            {"id": "f", "type": "frame", "data": {"title": "F", "nodeIds": ["node-02", "node-03"]}},
             {
                 "id": "c",
                 "type": "connector",
@@ -70,7 +71,6 @@ def test_renumber_moves_files_links_and_notes(tmp_path: Path) -> None:
     by_id = {item["id"]: item for item in notes["items"]}
     assert by_id["child"]["anchorNodeId"] == "node-03-01"
     assert by_id["stays"]["anchorNodeId"] == "node-01"
-    assert by_id["f"]["data"]["nodeIds"] == ["node-03", "node-02"]
     assert by_id["c"]["data"]["start"]["id"] == "node-02"
     # The other end is attached to a note whose id only looks like a page
     assert by_id["c"]["data"]["end"]["id"] == "node-02"
@@ -91,6 +91,28 @@ def test_saved_view_survives_rebuild_and_renumbering(tmp_path: Path) -> None:
     assert _read_notes(book)["view"] == view
     assert run_build_cli(book, "--renumber", "02=03").returncode == 0
     assert _read_notes(book)["view"] == {**view, "nodeId": "node-03-01"}
+
+
+def test_pasted_images_survive_rebuild_and_renumbering(tmp_path: Path) -> None:
+    book = _write_book(tmp_path / "book", ["01_a.html", "02_b.html"])
+    note = {"id": "i", "type": "image", "anchorNodeId": "node-02", "dx": 12, "dy": 34, "data": {"imageId": "img-1"}}
+    # One image as it is saved now, and one from a file saved while the images were kept among the notes
+    new = ('<template class="pasted-image" id="img-1" data-preview="data:image/webp;base64,UklGRg==">'
+           "<!--data:image/png;base64,iVBORw0KGgo=--></template>")
+    old = '<template class="pasted-image" id="img-2" data-preview=""><!--data:image/gif;base64,R0lGODlh--></template>'
+    data = {"version": 1, "updatedAt": "2026-01-01T00:00:00Z", "items": [note], "pageStates": {},
+            "images": {"img-2": "data:image/gif;base64,R0lGODlh"}}
+    (book / "study.html").write_text(
+        f'<script id="annotation-data" type="application/json">{json.dumps(data)}</script>{new}', encoding="utf-8"
+    )
+
+    for arguments in (["--renumber", "02=03"], []):
+        assert run_build_cli(book, *arguments).returncode == 0
+        notes = _read_notes(book)
+        assert (notes["items"], "images" in notes) == ([{**note, "anchorNodeId": "node-03"}], False)
+        assert f"</script>{new}{old}\n" in (book / "study.html").read_text(encoding="utf-8")
+        assert 'class="pasted-image"' not in (book / "index.html").read_text(encoding="utf-8")
+    assert "03_b.html\n  - image at (12, 34)" in run_build_cli(book, "--show-notes").stdout
 
 
 def test_renumber_rejects_bad_requests_without_changes(tmp_path: Path) -> None:
@@ -134,9 +156,10 @@ def test_backups_keep_notes_and_show_notes_reads_them(tmp_path: Path) -> None:
     # Notes are copied once, not on every build
     _save_notes(book, [_sticky("node-01", "\u4ed8\u7b3a \U0001f4dd"), _sticky("node-07", "lost")], {})
     original = (book / "study.html").read_bytes()
-    proc = run_build_cli(book)
-    assert "Carried over 2 notes" in proc.stdout and "node-07" in proc.stderr
-    assert [path.read_bytes() for path in backups.iterdir()] == [original]
+    for _ in range(2):
+        proc = run_build_cli(book)
+        assert "Carried over 2 notes" in proc.stdout and "node-07" in proc.stderr
+        assert [path.read_bytes() for path in backups.iterdir()] == [original]
     shown = run_build_cli(book, "--show-notes").stdout
     assert "01_a.html\n  - sticky at (12, 34): \u4ed8\u7b3a \U0001f4dd" in shown
     assert "node-07 (page not found)" in shown
@@ -242,9 +265,9 @@ def test_notes_saved_in_index_html_move_to_study_html_once(tmp_path: Path) -> No
     assert [path.read_text(encoding="utf-8") for path in annotation_data.list_backups(book, "index.html")] == [legacy]
 
     # Notes saved in index.html by mistake later stay out of study.html, with a copy and a warning
-    public = (book / "index.html").read_text(encoding="utf-8")
+    public = (book / "index.html").read_bytes()
     mistaken = {**notes, "items": [_sticky("node-01", "mistake")]}
-    (book / "index.html").write_text(annotation_data.replace_annotation_data(public, mistaken), encoding="utf-8")
+    (book / "index.html").write_bytes(annotation_data.replace_annotation_data(public, mistaken))
     proc = run_build_cli(book)
     assert proc.returncode == 0 and "index.html held notes" in proc.stderr
     assert [item["id"] for item in _read_notes(book)["items"]] == ["old"]

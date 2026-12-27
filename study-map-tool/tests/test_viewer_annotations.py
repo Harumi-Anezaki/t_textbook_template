@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import io
+
 import pytest
+from PIL import Image, ImageChops
 from playwright.sync_api import Page
 
 
@@ -12,16 +15,16 @@ def _world_to_screen(page: Page, wx: float, wy: float) -> tuple[float, float]:
 def test_viewer_annotations_tools_eraser_lock_layers_and_undo_redo(viewer_page: Page) -> None:
     page = viewer_page
 
-    # Show the area around node-01; node-01-01 is centered on its own children, so it is not level with node-01
+    # Show the area around node-01, clear of the bars at the left edge of the window
     page.evaluate(
         """() => {
             const sm = window.StudyMap;
             const r1 = sm.layout.getNodeRect('node-01');
             const r2 = sm.layout.getNodeRect('node-01-01');
             sm.canvas.focusWorldRect({
-                x: r1.x - 100,
+                x: r1.x - 700,
                 y: r1.y - 120,
-                width: (r2.x + r2.width) - r1.x + 250,
+                width: (r2.x + r2.width) - r1.x + 850,
                 height: r1.height + 260,
             }, 40);
         }"""
@@ -108,14 +111,7 @@ def test_viewer_annotations_tools_eraser_lock_layers_and_undo_redo(viewer_page: 
         "() => window.StudyMap.state.annotations.items.filter(i => i.type === 'freehand').length"
     ) == 2
 
-    # 4. Comment (C)
-    page.keyboard.press("c")
-    cx, cy = _world_to_screen(page, n01["x"] + 220, n01["y"] + 40)
-    page.mouse.click(cx, cy)
-    page.keyboard.press("Escape")
-    assert page.evaluate("() => window.StudyMap.state.annotations.items.some(i => i.type === 'comment')")
-
-    # 5. Shape (S)
+    # 4. Shape (S)
     page.keyboard.press("s")
     sh1x, sh1y = _world_to_screen(page, n01["x"] + 300, n01["y"] + 50)
     sh2x, sh2y = _world_to_screen(page, n01["x"] + 420, n01["y"] + 140)
@@ -129,7 +125,7 @@ def test_viewer_annotations_tools_eraser_lock_layers_and_undo_redo(viewer_page: 
     )
     assert shape_item is not None
 
-    # 6. Connector (L) connecting node-01 to node-01-01 + tracks moved node
+    # 5. Connector (L) connecting node-01 to node-01-01 + tracks moved node
     page.evaluate(
         """() => {
             const sm = window.StudyMap;
@@ -186,26 +182,6 @@ def test_viewer_annotations_tools_eraser_lock_layers_and_undo_redo(viewer_page: 
         conn_item["id"],
     )
     assert conn_pts_after["end"]["y"] != conn_pts_before["end"]["y"]
-
-    # 7. Frame (F) enclosing node-01-01
-    n0101_now = page.evaluate("() => window.StudyMap.layout.getNodeRect('node-01-01')")
-    page.evaluate(
-        "(r) => window.StudyMap.canvas.focusWorldRect({ x: r.x - 100, y: r.y - 100, width: r.width + 200, height: r.height + 200 }, 40)",
-        n0101_now,
-    )
-    page.wait_for_timeout(120)
-    page.keyboard.press("f")
-    f1x, f1y = _world_to_screen(page, n0101_now["x"] - 30, n0101_now["y"] - 30)
-    f2x, f2y = _world_to_screen(page, n0101_now["x"] + n0101_now["width"] + 30, n0101_now["y"] + n0101_now["height"] + 30)
-    page.mouse.move(f1x, f1y)
-    page.mouse.down()
-    page.mouse.move(f2x, f2y, steps=6)
-    page.mouse.up()
-    frame_item = page.evaluate(
-        "() => window.StudyMap.state.annotations.items.find(i => i.type === 'frame')"
-    )
-    assert frame_item is not None
-    assert "node-01-01" in frame_item["data"]["nodeIds"]
 
     # Layer ordering across HTML (sticky) and SVG-backed (shape)
     page.evaluate(
@@ -289,37 +265,6 @@ def test_viewer_annotations_tools_eraser_lock_layers_and_undo_redo(viewer_page: 
     ) is False
 
 
-def test_viewer_tool_options_follow_tool_and_selection(viewer_page: Page) -> None:
-    page = viewer_page
-
-    def visible_options() -> list[str]:
-        return page.evaluate(
-            """() => [...document.querySelectorAll('#tool-options-bar [id^="opt-"]')]
-                .filter(el => el.offsetParent !== null).map(el => el.id)"""
-        )
-
-    assert visible_options() == []
-    assert page.locator("#tool-rail .is-active").count() == 0
-    page.locator('button[data-tool="pen"]').click()
-    assert visible_options() == ["opt-pen-color", "opt-pen-width"]
-    page.locator('button[data-tool="eraser"]').click()
-    assert not page.locator("#tool-options-bar").is_visible()
-
-    page.keyboard.press("v")
-    assert visible_options() == []
-    page.evaluate(
-        """() => window.StudyMap.annotations.createItem(
-            { type: 'shape', data: { shapeType: 'circle', strokeColor: '#ff0000' } })"""
-    )
-    assert visible_options() == ["opt-shape-type", "opt-shape-stroke", "opt-shape-fill"]
-    assert page.locator("#opt-shape-type").input_value() == "circle"
-    assert page.locator("#opt-shape-stroke").input_value() == "#ff0000"
-
-    page.keyboard.press("Escape")
-    assert visible_options() == []
-    assert page.locator(".ann-item.is-selected").count() == 0
-
-
 def test_viewer_connector_can_be_moved_and_reattached(viewer_page: Page) -> None:
     page = viewer_page
 
@@ -344,9 +289,10 @@ def test_viewer_connector_can_be_moved_and_reattached(viewer_page: Page) -> None
         assert box["width"] >= 12  # grabbable even when zoomed out
         return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
 
-    def midpoint() -> tuple[float, float]:
+    def on_line() -> tuple[float, float]:
+        """A place away from the middle, where the line would be bent."""
         (x1, y1), (x2, y2) = handle("start"), handle("end")
-        return (x1 + x2) / 2, (y1 + y2) / 2
+        return x1 + (x2 - x1) * 0.7, y1 + (y2 - y1) * 0.7
 
     # Show node-01, the empty strip after its group and node-02-01 together
     page.evaluate(
@@ -401,11 +347,11 @@ def test_viewer_connector_can_be_moved_and_reattached(viewer_page: Page) -> None
     assert ends() == created
 
     # Drag the line itself after reselecting it: both ends move together
-    line_middle = midpoint()
+    line_place = on_line()
     page.mouse.click(*empty)
     assert page.locator(".ann-endpoint-handle").count() == 0
-    page.mouse.click(*line_middle)
-    x, y = midpoint()
+    page.mouse.click(*line_place)
+    x, y = on_line()
     drag((x, y), (x, y + 60))
     moved = ends()
     assert moved["start"]["id"] == "node-01"
@@ -422,30 +368,118 @@ def test_viewer_connector_can_be_moved_and_reattached(viewer_page: Page) -> None
     assert ends() == moved
 
     # A locked connector stays where it is
-    x, y = midpoint()
+    x, y = on_line()
     page.evaluate("() => window.StudyMap.annotations.toggleLock(window.StudyMap.state.annotations.items[0].id)")
     assert page.locator(".ann-endpoint-handle").count() == 0
     drag((x, y), (x + 100, y + 100))
     assert ends() == moved
 
 
-# Contains every single-letter shortcut
-_TYPED = "hi vn tpc slf 0"
+# A large map as a whole, the usual view and a close view
+_ZOOM_LEVELS = (0.04, 1.0, 2.5)
 
 
-@pytest.mark.parametrize(
-    ("key", "item_type", "field"),
-    [
-        ("n", "sticky", "text"),
-        ("t", "text", "text"),
-        ("s", "shape", "text"),
-        ("c", "comment", "text"),
-        ("f", "frame", "title"),
-    ],
-)
-def test_viewer_typing_after_creation_is_not_a_shortcut(
-    viewer_page: Page, key: str, item_type: str, field: str
+def _show(page: Page, wx: float, wy: float, scale: float) -> tuple[float, float]:
+    """Bring a point of the map to the middle of the screen."""
+    page.evaluate("([x, y, s]) => window.StudyMap.canvas.focusWorldPoint(x, y, s)", [wx, wy, scale])
+    return _world_to_screen(page, wx, wy)
+
+
+def _colored_box(page: Page, x: float, y: float, width: int, height: int, color: str) -> tuple[int, int, int, int]:
+    """Left, top, right and bottom of what has this colour in a part of the screen."""
+    clip = {"x": x, "y": y, "width": width, "height": height}
+    shot = Image.open(io.BytesIO(page.screenshot(clip=clip))).convert("RGB")
+    difference = ImageChops.difference(shot, Image.new("RGB", shot.size, color)).convert("L")
+    box = difference.point(lambda value: 255 if value < 40 else 0).getbbox()
+    assert box is not None, f"no {color} on the screen"
+    return box
+
+
+@pytest.mark.parametrize(("is_block", "head_width", "line_width"), [(False, 14, 3), (True, 29, 14)])
+def test_viewer_lines_look_the_same_at_every_zoom(
+    viewer_page: Page, is_block: bool, head_width: int, line_width: int
 ) -> None:
+    page = viewer_page
+    # Away from the pages, so that nothing else has this colour
+    page.evaluate(
+        """(isBlock) => {
+            const a = window.StudyMap.annotations;
+            a.createItem({ type: 'connector', data: { style: 'straight', isBlock,
+                start: { kind: 'point', x: -6000, y: -9000 }, end: { kind: 'point', x: -6000, y: -3000 } } });
+            a.selectIds([]);
+        }""",
+        is_block,
+    )
+
+    looks = []
+    for scale in _ZOOM_LEVELS:
+        x, y = _show(page, -6000, -3000, scale)
+        arrowhead = _colored_box(page, x - 40, y - 40, 80, 80, "#2563eb")
+        line = _colored_box(page, x - 40, y - 60, 80, 20, "#2563eb")
+        looks.append([*arrowhead, *line])
+    for look in looks:
+        assert all(abs(edge - usual) <= 1 for edge, usual in zip(look, looks[1])), looks
+
+    arrowhead, line = looks[1][:4], looks[1][4:]
+    assert abs(arrowhead[2] - arrowhead[0] - head_width) <= 2 and abs(arrowhead[3] - 40) <= 2  # its point is on the spot
+    assert abs(line[2] - line[0] - line_width) <= 1
+
+
+def test_viewer_arrowhead_follows_the_visible_line(viewer_page: Page) -> None:
+    """In the full view, the bend at the end of a curve is too small to see."""
+    page = viewer_page
+    page.evaluate(
+        """() => window.StudyMap.annotations.createItem({ type: 'connector', data: { style: 'bezier',
+            start: { kind: 'point', x: 0, y: 0 }, end: { kind: 'point', x: 9000, y: 9000 } } })"""
+    )
+    read_angle = """() => Number(document.querySelector('.ann-connector-head').getAttribute('transform')
+        .match(/rotate\\(([-.0-9]+)/)[1])"""
+    _show(page, 9000, 9000, 0.04)
+    assert 35 < page.evaluate(read_angle) < 46  # the whole line goes down at 45 degrees
+    _show(page, 9000, 9000, 3.0)
+    assert 0 < page.evaluate(read_angle) < 20  # close up, its end is almost level
+
+
+def test_viewer_notes_and_lines_are_usable_in_the_full_view(viewer_page: Page) -> None:
+    page = viewer_page
+    _show(page, 0, 0, 0.05)
+    read_items = "() => window.StudyMap.state.annotations.items"
+
+    def drag(origin: tuple[float, float], target: tuple[float, float]) -> None:
+        page.mouse.move(*origin)
+        page.mouse.down()
+        page.mouse.move(*target, steps=4)
+        page.mouse.up()
+
+    # A sticky note away from the pages
+    page.evaluate("() => window.StudyMap.annotations.createItem({ type: 'sticky', worldX: -6800, worldY: 4000 })")
+    x, y = _world_to_screen(page, -6690, 4070)
+    page.keyboard.press("v")
+
+    # A hand that shakes by two pixels, 40 on the map, moves nothing
+    before = page.evaluate(read_items)
+    drag((x, y), (x + 2, y))
+    assert page.evaluate(read_items) == before
+    drag((x, y), (x + 40, y))
+    assert page.evaluate(read_items)[0]["dx"] == pytest.approx(-6000, abs=1)
+
+    # Neither does it draw a stray line
+    page.keyboard.press("l")
+    drag((300, 400), (302, 400))
+    assert len(page.evaluate(read_items)) == 1
+
+    # A line dropped on the note is attached to it
+    drag((300, 400), (x + 40, y))
+    note, line = page.evaluate(read_items)
+    assert (line["data"]["end"]["kind"], line["data"]["end"]["id"]) == ("annotation", note["id"])
+
+
+# Contains every single-letter shortcut
+_TYPED = "hi vn tp sl 0"
+
+
+@pytest.mark.parametrize(("key", "item_type"), [("n", "sticky"), ("t", "text"), ("s", "shape")])
+def test_viewer_typing_after_creation_is_not_a_shortcut(viewer_page: Page, key: str, item_type: str) -> None:
     page = viewer_page
     page.keyboard.press(key)
     page.mouse.click(460, 600)
@@ -455,11 +489,11 @@ def test_viewer_typing_after_creation_is_not_a_shortcut(
 
     page.mouse.click(300, 680)
     items = page.evaluate("() => window.StudyMap.state.annotations.items")
-    assert [(item["type"], item["data"][field]) for item in items] == [(item_type, _TYPED)]
+    assert [(item["type"], item["data"]["text"]) for item in items] == [(item_type, _TYPED)]
     assert page.evaluate("() => window.StudyMap.state.tool") == "select"
 
 
-def test_viewer_open_text_inputs_survive_rerender_and_escape(viewer_page: Page) -> None:
+def test_viewer_open_text_input_survives_rerender(viewer_page: Page) -> None:
     page = viewer_page
     page.keyboard.press("n")
     page.mouse.click(460, 600)
@@ -468,11 +502,3 @@ def test_viewer_open_text_inputs_survive_rerender_and_escape(viewer_page: Page) 
     page.keyboard.type("hint")
     page.mouse.click(300, 680)
     assert page.evaluate("() => window.StudyMap.state.annotations.items[0].data.text") == "before hint"
-
-    page.keyboard.press("c")
-    page.mouse.click(900, 300)
-    page.wait_for_function("() => document.activeElement.matches('.comment-popup-text')")
-    page.keyboard.type("keep this")
-    page.keyboard.press("Escape")
-    assert not page.locator("#comment-popup").is_visible()
-    assert page.evaluate("() => window.StudyMap.state.annotations.items[1].data.text") == "keep this"

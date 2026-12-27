@@ -12,11 +12,9 @@
   const ANIMATED = { animate: true };
   const ANNOTATION_LABELS = {
     sticky: "付箋",
-    text: "テキスト",
+    text: "文字",
     shape: "図形",
-    comment: "コメント",
-    connector: "接続線",
-    frame: "フレーム"
+    connector: "線"
   };
 
   const dom = {};
@@ -66,9 +64,7 @@
 
   function getAnnotationText(item) {
     const data = item.data || {};
-    if (item.type === "comment") return normalizeText((data.title || "") + " " + (data.text || ""));
     if (item.type === "connector") return normalizeText(data.label);
-    if (item.type === "frame") return normalizeText(data.title);
     return normalizeText(data.text);
   }
 
@@ -199,7 +195,7 @@
     dom.next.disabled = results.length === 0;
 
     if (!hasQuery) {
-      renderEmpty("教材のタイトル・本文と、付箋やコメントなどの書き込みを検索します");
+      renderEmpty("教材のタイトル・本文と、付箋などの書き込みを検索します");
       return;
     }
     if (results.length === 0) {

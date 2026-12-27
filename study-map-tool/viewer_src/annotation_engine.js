@@ -4,41 +4,74 @@
   // === Namespace & Constants ===
   var StudyMap = global.StudyMap = global.StudyMap || {};
   var SVG_NS = "http://www.w3.org/2000/svg";
-  var FRAME_HEADER_HEIGHT = 44;
   var VALID_TOOLS = [
     "select", "sticky", "text", "pen", "highlighter",
-    "eraser", "comment", "shape", "connector", "frame"
+    "eraser", "shape", "connector"
   ];
   var VALID_TYPES = [
-    "sticky", "text", "freehand", "comment", "shape", "connector", "frame"
+    "sticky", "text", "freehand", "shape", "connector", "image"
   ];
   var DEFAULT_TOOL_OPTIONS = {
     stickyColor: "#fef08a",
     fontSize: 15,
-    penColor: "#ef4444",
-    penWidth: 3,
-    highlighterColor: "#facc15",
-    highlighterWidth: 18,
+    penPresets: [
+      { color: "#e36e69", width: 3 },
+      { color: "#445ba5", width: 3 },
+      { color: "#3b7234", width: 3 },
+      { color: "#1a1a1a", width: 2 },
+      { color: "#a37f2c", width: 6 }
+    ],
+    penPreset: 0,
+    highlighterPresets: [
+      { color: "#f4dc67", width: 18 },
+      { color: "#6fc369", width: 18 },
+      { color: "#7b9deb", width: 18 },
+      { color: "#e36e69", width: 18 },
+      { color: "#8f81e6", width: 18 }
+    ],
+    highlighterPreset: 0,
     shapeType: "rect",
     shapeStroke: "#2563eb",
     shapeFill: "#eff6ff",
-    connectorStyle: "bezier",
-    frameColor: "#64748b"
+    connectorKind: "arrow",
+    connectorColor: "#2563eb",
+    connectorWidth: 2.5,
+    connectorDash: "solid",
+    customColors: []
   };
+  // A list holds every usable value, a pair the smallest and the largest number
   var TOOL_OPTION_CHOICES = {
-    fontSize: [10, 72],
-    penWidth: [1, 60],
-    highlighterWidth: [1, 60],
-    shapeType: ["rect", "circle", "callout"],
-    connectorStyle: ["bezier", "straight"]
+    fontSize: { min: 10, max: 72 },
+    penPreset: [0, 1, 2, 3, 4],
+    highlighterPreset: [0, 1, 2, 3, 4],
+    shapeType: ["rect", "rounded", "circle", "diamond", "star", "triangle", "callout", "arrow"],
+    connectorKind: ["line", "arrow", "elbow", "block"],
+    connectorWidth: { min: 1, max: 20 },
+    connectorDash: ["solid", "dashed", "dotted"]
   };
+  var LINE_STYLES = ["straight", "elbow", "bezier"];
   var COLOR_RE = /^#[0-9a-f]{6}$/i;
+  // On-screen distances. A click never moves an item, however far the map is zoomed out
+  var DRAG_THRESHOLD = 3;
+  // This near to the line without it, a middle point is put on that line
+  var BEND_SNAP = 6;
+  // This near to a right angle, an image is turned to it. A photo that is only a little askew can still be put right
+  var ROTATE_SNAP = 4;
+  // Shorter legs have no room for the dot that bends them
+  var MIN_BENDABLE_LEG = 44;
+  // The shorter side of an image, in map pixels. No note is smaller than this
+  var MIN_IMAGE_SIDE = 12;
+  // Width of the outline of a block arrow
+  var BLOCK_OUTLINE = 2;
 
   var initialized = false;
   var interaction = null;
   var inlineEditOriginal = null;
   var optionBeforeJson = null;
   var spacePressed = false;
+  // The drawn lines and the dots on them, kept from the last rendering to be fitted to the zoom
+  var lineViews = [];
+  var midHandles = [];
 
   // === State Initialization & Normalization ===
   function ensureState() {
@@ -66,9 +99,7 @@
     state.search = state.search || { query: "", results: [], activeIndex: -1 };
     state.ui = Object.assign({
       layerPanelOpen: false,
-      framePanelOpen: false,
       searchOpen: false,
-      activeCommentId: null,
       dirty: false
     }, state.ui || {});
     return state;
@@ -112,6 +143,35 @@
     };
   }
 
+  function isUsableStep(step) {
+    return Boolean(step) && Number.isFinite(step.t) && Number.isFinite(step.d);
+  }
+
+  function normalizeBends(raw) {
+    return (Array.isArray(raw) ? raw : []).filter(function (bend) {
+      return bend && Number.isFinite(bend.t) && Number.isFinite(bend.dx) && Number.isFinite(bend.dy);
+    }).map(function (bend) {
+      return { t: clamp(bend.t, 0, 1), dx: bend.dx, dy: bend.dy };
+    });
+  }
+
+  function normalizeElbow(raw) {
+    if (!raw || (raw.first !== "x" && raw.first !== "y")) return null;
+    if (!Array.isArray(raw.at) || !raw.at.every(isUsableStep)) return null;
+    return {
+      first: raw.first,
+      at: raw.at.map(function (step) {
+        return { t: clamp(step.t, 0, 1), d: step.d };
+      })
+    };
+  }
+
+  // The colour and the width that the pen or the highlighter draws with
+  function getPenLook(isHighlighter) {
+    var opts = ensureState().toolOptions;
+    return isHighlighter ? opts.highlighterPresets[opts.highlighterPreset] : opts.penPresets[opts.penPreset];
+  }
+
   function normalizeItem(raw, fallbackZ) {
     var state = ensureState();
     var opts = state.toolOptions;
@@ -120,14 +180,10 @@
     var data = src.data && typeof src.data === "object" ? cloneJson(src.data) : {};
     var defaultW = type === "sticky" ? 220 :
       type === "text" ? 200 :
-      type === "comment" ? 32 :
-      type === "shape" ? 180 :
-      type === "frame" ? 360 : 120;
+      type === "shape" ? 180 : 120;
     var defaultH = type === "sticky" ? 140 :
       type === "text" ? 48 :
-      type === "comment" ? 32 :
-      type === "shape" ? 110 :
-      type === "frame" ? 240 : 60;
+      type === "shape" ? 110 : 60;
 
     var normalized = {
       id: (typeof src.id === "string" && src.id) ? src.id : generateId(),
@@ -135,7 +191,7 @@
       zIndex: numOr(src.zIndex, numOr(fallbackZ, 1)),
       locked: Boolean(src.locked),
       visible: src.visible === undefined ? true : Boolean(src.visible),
-      anchorNodeId: (type === "connector" || type === "frame")
+      anchorNodeId: type === "connector"
         ? null
         : (typeof src.anchorNodeId === "string" && src.anchorNodeId ? src.anchorNodeId : null),
       dx: numOr(src.dx, 0),
@@ -166,56 +222,64 @@
         }
       }
       var isHi = Boolean(data.isHighlighter);
+      var penLook = getPenLook(isHi);
       normalized.data = {
         points: pts,
-        color: typeof data.color === "string" ? data.color : (isHi ? opts.highlighterColor : opts.penColor),
-        strokeWidth: clamp(numOr(data.strokeWidth, isHi ? opts.highlighterWidth : opts.penWidth), 1, 60),
+        color: typeof data.color === "string" ? data.color : penLook.color,
+        strokeWidth: clamp(numOr(data.strokeWidth, penLook.width), 1, 60),
         isHighlighter: isHi,
         opacity: clamp(numOr(data.opacity, isHi ? 0.38 : 1), 0.05, 1)
       };
-    } else if (type === "comment") {
-      normalized.width = 32;
-      normalized.height = 32;
-      normalized.data = {
-        title: typeof data.title === "string" ? data.title : "",
-        text: typeof data.text === "string" ? data.text : "",
-        resolved: Boolean(data.resolved),
-        color: typeof data.color === "string" ? data.color : "#f59e0b"
-      };
     } else if (type === "shape") {
-      var st = (data.shapeType === "rect" || data.shapeType === "circle" || data.shapeType === "callout")
-        ? data.shapeType
-        : opts.shapeType;
       normalized.data = {
-        shapeType: st,
+        shapeType: TOOL_OPTION_CHOICES.shapeType.indexOf(data.shapeType) !== -1 ? data.shapeType : opts.shapeType,
         strokeColor: typeof data.strokeColor === "string" ? data.strokeColor : opts.shapeStroke,
         fillColor: typeof data.fillColor === "string" ? data.fillColor : opts.shapeFill,
         strokeWidth: clamp(numOr(data.strokeWidth, 2), 1, 20),
         text: typeof data.text === "string" ? data.text : ""
       };
+    } else if (type === "image") {
+      normalized.data = {
+        imageId: typeof data.imageId === "string" ? data.imageId : "",
+        rotation: StudyMap.rotation.normalize(numOr(data.rotation, 0))
+      };
     } else if (type === "connector") {
       normalized.data = {
-        style: (data.style === "straight" || data.style === "bezier") ? data.style : opts.connectorStyle,
+        style: LINE_STYLES.indexOf(data.style) !== -1 ? data.style : "bezier",
+        dash: TOOL_OPTION_CHOICES.connectorDash.indexOf(data.dash) !== -1 ? data.dash : "solid",
         color: typeof data.color === "string" ? data.color : "#2563eb",
         strokeWidth: clamp(numOr(data.strokeWidth, 2.5), 1, 20),
         arrowEnd: data.arrowEnd === undefined ? true : Boolean(data.arrowEnd),
+        isBlock: Boolean(data.isBlock),
         label: typeof data.label === "string" ? data.label : "",
         start: normalizeEndpoint(data.start),
-        end: normalizeEndpoint(data.end)
-      };
-    } else if (type === "frame") {
-      var nodeIds = Array.isArray(data.nodeIds)
-        ? data.nodeIds.filter(function (id) { return typeof id === "string" && id; })
-        : [];
-      normalized.data = {
-        title: typeof data.title === "string" ? data.title : "Frame",
-        nodeIds: nodeIds,
-        padding: clamp(numOr(data.padding, 40), 8, 200),
-        color: typeof data.color === "string" ? data.color : opts.frameColor
+        end: normalizeEndpoint(data.end),
+        bends: normalizeBends(data.bends),
+        elbow: normalizeElbow(data.elbow)
       };
     }
 
     return normalized;
+  }
+
+  // Frames and comments were removed. A frame kept in an older file is left out here, because
+  // normalizeItem would turn it into an empty sticky note. A comment becomes a sticky note with its writing.
+  function normalizeSavedItems(rawItems) {
+    return rawItems.filter(function (it) {
+      return !it || it.type !== "frame";
+    }).map(function (it, idx) {
+      return normalizeItem(it && it.type === "comment" ? commentToSticky(it) : it, idx + 1);
+    });
+  }
+
+  function commentToSticky(comment) {
+    var data = comment.data || {};
+    return Object.assign({}, comment, {
+      type: "sticky",
+      width: undefined,
+      height: undefined,
+      data: { text: [data.title, data.text].filter(Boolean).join("\n") }
+    });
   }
 
   function loadInitialEmbeddedAnnotations() {
@@ -231,9 +295,7 @@
         state.annotations.updatedAt = typeof parsed.updatedAt === "string"
           ? parsed.updatedAt
           : new Date().toISOString();
-        state.annotations.items = parsed.items.map(function (it, idx) {
-          return normalizeItem(it, idx + 1);
-        });
+        state.annotations.items = normalizeSavedItems(parsed.items);
       }
     } catch (_) {
       // Fall back to empty state if embedded JSON is missing or malformed
@@ -271,9 +333,6 @@
     state.annotations.items.forEach(function (it) { validSet[it.id] = true; });
     state.selection.ids = state.selection.ids.filter(function (id) { return Boolean(validSet[id]); });
     state.selection.editingId = null;
-    if (state.ui.activeCommentId && !validSet[state.ui.activeCommentId]) {
-      closeCommentPopup();
-    }
     state.annotations.updatedAt = new Date().toISOString();
     state.ui.dirty = true;
     renderAnnotations();
@@ -281,6 +340,7 @@
   }
 
   function undo() {
+    finishOptionChange();
     var state = ensureState();
     if (state.history.undoStack.length === 0) return false;
     var currentJson = snapshotItemsJson();
@@ -291,6 +351,7 @@
   }
 
   function redo() {
+    finishOptionChange();
     var state = ensureState();
     if (state.history.redoStack.length === 0) return false;
     var currentJson = snapshotItemsJson();
@@ -301,6 +362,19 @@
   }
 
   // === Geometry, Anchors & Connectors ===
+  function getScale() {
+    return ensureState().viewport.scale || 1;
+  }
+
+  function getScreenDistance(from, to) {
+    return Math.hypot(to.x - from.x, to.y - from.y) * getScale();
+  }
+
+  // A CSS length that looks the same at every zoom level
+  function screenPx(px) {
+    return "calc(" + px + "px * var(--inverse-scale, 1))";
+  }
+
   function getNodeRect(nodeId) {
     if (!nodeId) return null;
     if (StudyMap.layout && typeof StudyMap.layout.getNodeRect === "function") {
@@ -344,9 +418,13 @@
       if (target && target.type !== "connector") {
         visitedIds[normalized.id] = true;
         var ar = getItemWorldRectInternal(target, visitedIds);
-        return {
+        var place = StudyMap.rotation.toMap({
           x: ar.x + normalized.rx * ar.width,
-          y: ar.y + normalized.ry * ar.height,
+          y: ar.y + normalized.ry * ar.height
+        }, ar);
+        return {
+          x: place.x,
+          y: place.y,
           kind: "annotation",
           id: normalized.id
         };
@@ -372,46 +450,14 @@
 
   function getItemWorldRectInternal(item, visitedIds) {
     if (!item) return { x: 0, y: 0, width: 0, height: 0 };
-    if (item.type === "frame") {
-      var nodeIds = (item.data && Array.isArray(item.data.nodeIds)) ? item.data.nodeIds : [];
-      var minX = Infinity;
-      var minY = Infinity;
-      var maxX = -Infinity;
-      var maxY = -Infinity;
-      var found = 0;
-      for (var i = 0; i < nodeIds.length; i++) {
-        var nr = getNodeRect(nodeIds[i]);
-        if (!nr) continue;
-        found++;
-        if (nr.x < minX) minX = nr.x;
-        if (nr.y < minY) minY = nr.y;
-        if (nr.x + nr.width > maxX) maxX = nr.x + nr.width;
-        if (nr.y + nr.height > maxY) maxY = nr.y + nr.height;
-      }
-      if (found > 0) {
-        var pad = (item.data && Number.isFinite(item.data.padding)) ? item.data.padding : 40;
-        return {
-          x: minX - pad,
-          y: minY - pad - FRAME_HEADER_HEIGHT,
-          width: (maxX - minX) + pad * 2,
-          height: (maxY - minY) + pad * 2 + FRAME_HEADER_HEIGHT
-        };
-      }
-      return {
-        x: numOr(item.dx, 0),
-        y: numOr(item.dy, 0),
-        width: Math.max(120, numOr(item.width, 360)),
-        height: Math.max(90, numOr(item.height, 240))
-      };
-    }
-
     if (item.type === "connector") {
       var eps = resolveConnectorEndpoints(item, visitedIds || {});
+      var shape = StudyMap.lineShape.measure(eps.start, eps.end, item.data);
       return {
-        x: Math.min(eps.start.x, eps.end.x),
-        y: Math.min(eps.start.y, eps.end.y),
-        width: Math.max(1, Math.abs(eps.end.x - eps.start.x)),
-        height: Math.max(1, Math.abs(eps.end.y - eps.start.y))
+        x: shape.minX,
+        y: shape.minY,
+        width: Math.max(1, shape.maxX - shape.minX),
+        height: Math.max(1, shape.maxY - shape.minY)
       };
     }
 
@@ -422,12 +468,18 @@
       x: baseX + numOr(item.dx, 0),
       y: baseY + numOr(item.dy, 0),
       width: numOr(item.width, 100),
-      height: numOr(item.height, 60)
+      height: numOr(item.height, 60),
+      rotation: item.type === "image" ? item.data.rotation : 0
     };
   }
 
   function getItemWorldRect(item) {
     return getItemWorldRectInternal(item, {});
+  }
+
+  // A turned image takes another space on the map than its upright rectangle
+  function getItemBounds(item) {
+    return StudyMap.rotation.getBounds(getItemWorldRect(item));
   }
 
   function findAnchorNodeAt(wx, wy) {
@@ -458,15 +510,9 @@
   }
 
   function applyWorldPositionToAnchoredItem(item, worldX, worldY) {
-    if (!item || item.type === "connector" || item.type === "frame") {
-      if (item && item.type === "frame") {
-        item.dx = Math.round(worldX * 100) / 100;
-        item.dy = Math.round(worldY * 100) / 100;
-      }
-      return;
-    }
-    var cx = item.type === "comment" ? worldX + 16 : worldX + numOr(item.width, 0) / 2;
-    var cy = item.type === "comment" ? worldY + 16 : worldY + numOr(item.height, 0) / 2;
+    if (!item || item.type === "connector") return;
+    var cx = worldX + numOr(item.width, 0) / 2;
+    var cy = worldY + numOr(item.height, 0) / 2;
     var anchor = findAnchorNodeAt(cx, cy);
     if (anchor) {
       item.anchorNodeId = anchor.id;
@@ -486,17 +532,18 @@
     var padAnn = 10;
     for (var i = 0; i < items.length; i++) {
       var it = items[i];
-      if (!it.visible || it.id === excludeItemId || it.type === "connector" || it.type === "frame") {
+      if (!it.visible || it.id === excludeItemId || it.type === "connector") {
         continue;
       }
       var ar = getItemWorldRect(it);
-      if (wx >= ar.x - padAnn && wx <= ar.x + ar.width + padAnn &&
-          wy >= ar.y - padAnn && wy <= ar.y + ar.height + padAnn) {
+      var upright = StudyMap.rotation.toUpright({ x: wx, y: wy }, ar);
+      if (upright.x >= ar.x - padAnn && upright.x <= ar.x + ar.width + padAnn &&
+          upright.y >= ar.y - padAnn && upright.y <= ar.y + ar.height + padAnn) {
         return {
           kind: "annotation",
           id: it.id,
-          rx: clamp((wx - ar.x) / Math.max(1, ar.width), 0, 1),
-          ry: clamp((wy - ar.y) / Math.max(1, ar.height), 0, 1),
+          rx: clamp((upright.x - ar.x) / Math.max(1, ar.width), 0, 1),
+          ry: clamp((upright.y - ar.y) / Math.max(1, ar.height), 0, 1),
           x: wx,
           y: wy
         };
@@ -529,62 +576,6 @@
     if (fallbackVirtual) return fallbackVirtual;
 
     return { kind: "point", id: null, rx: 0, ry: 0, x: wx, y: wy };
-  }
-
-  function computeConnectorGeometry(startPt, endPt, style) {
-    var sx = startPt.x;
-    var sy = startPt.y;
-    var ex = endPt.x;
-    var ey = endPt.y;
-    var dx = ex - sx;
-    var dy = ey - sy;
-    if (style === "straight") {
-      return {
-        pathD: function (ox, oy) {
-          return "M " + (sx - ox) + " " + (sy - oy) + " L " + (ex - ox) + " " + (ey - oy);
-        },
-        midX: (sx + ex) / 2,
-        midY: (sy + ey) / 2,
-        minX: Math.min(sx, ex),
-        minY: Math.min(sy, ey),
-        maxX: Math.max(sx, ex),
-        maxY: Math.max(sy, ey)
-      };
-    }
-
-    var dist = Math.hypot(dx, dy);
-    var offset = Math.max(40, Math.min(180, dist * 0.42));
-    var c1x, c1y, c2x, c2y;
-    if (Math.abs(dx) >= Math.abs(dy)) {
-      var dirX = dx >= 0 ? 1 : -1;
-      c1x = sx + dirX * offset;
-      c1y = sy;
-      c2x = ex - dirX * offset;
-      c2y = ey;
-    } else {
-      var dirY = dy >= 0 ? 1 : -1;
-      c1x = sx;
-      c1y = sy + dirY * offset;
-      c2x = ex;
-      c2y = ey - dirY * offset;
-    }
-
-    var midX = 0.125 * sx + 0.375 * c1x + 0.375 * c2x + 0.125 * ex;
-    var midY = 0.125 * sy + 0.375 * c1y + 0.375 * c2y + 0.125 * ey;
-    return {
-      pathD: function (ox, oy) {
-        return "M " + (sx - ox) + " " + (sy - oy) +
-          " C " + (c1x - ox) + " " + (c1y - oy) + ", " +
-          (c2x - ox) + " " + (c2y - oy) + ", " +
-          (ex - ox) + " " + (ey - oy);
-      },
-      midX: midX,
-      midY: midY,
-      minX: Math.min(sx, ex, c1x, c2x),
-      minY: Math.min(sy, ey, c1y, c2y),
-      maxX: Math.max(sx, ex, c1x, c2x),
-      maxY: Math.max(sy, ey, c1y, c2y)
-    };
   }
 
   function pointsToSvgPath(points, offsetX, offsetY) {
@@ -686,7 +677,7 @@
     var nextZ = Number.isFinite(src.zIndex) ? src.zIndex : getNextZIndex();
     var item = normalizeItem(src, nextZ);
 
-    if (item.type !== "connector" && item.type !== "frame") {
+    if (item.type !== "connector") {
       if (src.worldX !== undefined && src.worldY !== undefined &&
           src.anchorNodeId === undefined && src.dx === undefined && src.dy === undefined) {
         applyWorldPositionToAnchoredItem(item, numOr(src.worldX, 0), numOr(src.worldY, 0));
@@ -694,10 +685,6 @@
         var centerWorld = getViewportCenterWorld();
         applyWorldPositionToAnchoredItem(item, centerWorld.x - item.width / 2, centerWorld.y - item.height / 2);
       }
-    } else if (item.type === "frame" && src.worldX !== undefined && src.worldY !== undefined &&
-               src.dx === undefined && src.dy === undefined) {
-      item.dx = numOr(src.worldX, 0);
-      item.dy = numOr(src.worldY, 0);
     }
 
     state.annotations.items.push(item);
@@ -753,6 +740,7 @@
   }
 
   function deleteSelected() {
+    finishOptionChange();
     var state = ensureState();
     if (!state.selection.ids || state.selection.ids.length === 0) return 0;
     var selectedMap = {};
@@ -787,9 +775,6 @@
     });
     state.selection.ids = state.selection.ids.filter(function (id) { return !delMap[id]; });
     if (delMap[state.selection.editingId]) state.selection.editingId = null;
-    if (state.ui.activeCommentId && delMap[state.ui.activeCommentId]) {
-      closeCommentPopup();
-    }
 
     commitHistory(beforeJson);
     renderAnnotations();
@@ -814,9 +799,6 @@
     if (!item) return false;
     var beforeJson = snapshotItemsJson();
     item.visible = !item.visible;
-    if (!item.visible && ensureState().ui.activeCommentId === item.id) {
-      closeCommentPopup();
-    }
     commitHistory(beforeJson);
     renderAnnotations();
     return item.visible;
@@ -868,61 +850,12 @@
     if (app) {
       app.setAttribute("data-tool", nextTool);
     }
-    syncToolOptionInputs();
     emitBus("tool:change", { tool: nextTool });
   }
 
-  // Each option appears only for the tools that use it or for selected items that have it
-  var OPTION_FIELDS = [
-    { id: "opt-sticky-color", tools: ["sticky"], types: ["sticky"], key: "color", option: "stickyColor" },
-    { id: "opt-font-size", tools: ["sticky", "text"], types: ["sticky", "text"], key: "fontSize", option: "fontSize" },
-    {
-      id: "opt-pen-color", tools: ["pen", "highlighter"], types: ["freehand", "text"], key: "color",
-      option: "penColor", highlighterOption: "highlighterColor"
-    },
-    {
-      id: "opt-pen-width", tools: ["pen", "highlighter"], types: ["freehand"], key: "strokeWidth",
-      option: "penWidth", highlighterOption: "highlighterWidth"
-    },
-    { id: "opt-shape-type", tools: ["shape"], types: ["shape"], key: "shapeType", option: "shapeType" },
-    { id: "opt-shape-stroke", tools: ["shape"], types: ["shape"], key: "strokeColor", option: "shapeStroke" },
-    { id: "opt-shape-fill", tools: ["shape"], types: ["shape"], key: "fillColor", option: "shapeFill" },
-    { id: "opt-connector-style", tools: ["connector"], types: ["connector"], key: "style", option: "connectorStyle" },
-    { id: "opt-frame-color", tools: ["frame"], types: ["frame"], key: "color", option: "frameColor" }
-  ];
-
-  function syncToolOptionInputs() {
+  // Shown at once, but only finishOptionChange makes it a step to undo: a slider is moved in many steps
+  function applyOptionToSelected(typeFilter, dataKey, value) {
     var state = ensureState();
-    var isSelectTool = state.tool === "select";
-    var selected = isSelectTool
-      ? state.selection.ids.map(findItemById).filter(function (item) { return item && !item.locked; })
-      : [];
-    var anyVisible = false;
-
-    OPTION_FIELDS.forEach(function (field) {
-      var el = document.getElementById(field.id);
-      if (!el) return;
-      var match = selected.filter(function (item) { return field.types.indexOf(item.type) !== -1; })[0];
-      var isVisible = state.mode === "annotate" &&
-        (isSelectTool ? Boolean(match) : field.tools.indexOf(state.tool) !== -1);
-      var option = state.tool === "highlighter" && field.highlighterOption ? field.highlighterOption : field.option;
-      if (document.activeElement !== el) {
-        el.value = String(match ? match.data[field.key] : state.toolOptions[option]);
-      }
-      el.closest(".opt-field").classList.toggle("is-hidden", !isVisible);
-      anyVisible = anyVisible || isVisible;
-    });
-
-    var bar = document.getElementById("tool-options-bar");
-    if (bar) bar.classList.toggle("is-hidden", !anyVisible);
-  }
-
-  function applyOptionToSelected(typeFilter, dataKey, value, commit) {
-    var state = ensureState();
-    if (!state.selection.ids.length) {
-      if (commit) optionBeforeJson = null;
-      return;
-    }
     if (!optionBeforeJson) {
       optionBeforeJson = snapshotItemsJson();
     }
@@ -939,14 +872,18 @@
     if (changed) {
       renderAnnotations();
     }
-    if (commit) {
-      var snap = optionBeforeJson;
-      optionBeforeJson = null;
-      commitHistory(snap);
-    }
   }
 
-  // === Rendering: Frames, Foreground Items & Preview ===
+  // Runs when a setting is let go and before every press. The browser reports a typed number or a chosen
+  // colour only after a press on the map, which may have selected another note by then.
+  function finishOptionChange() {
+    if (!optionBeforeJson) return;
+    var beforeJson = optionBeforeJson;
+    optionBeforeJson = null;
+    commitHistory(beforeJson);
+  }
+
+  // === Rendering: Items & Preview ===
   function createSvgEl(tag, attrs) {
     var el = document.createElementNS(SVG_NS, tag);
     if (attrs) {
@@ -987,7 +924,7 @@
     var item = findItemById(itemId);
     if (!item || item.locked) return;
     if (item.type !== "sticky" && item.type !== "text" &&
-        item.type !== "shape" && item.type !== "connector" && item.type !== "frame") {
+        item.type !== "shape" && item.type !== "connector") {
       return;
     }
     var state = ensureState();
@@ -995,9 +932,7 @@
     state.selection.editingId = item.id;
     inlineEditOriginal = item.type === "connector"
       ? (item.data.label || "")
-      : item.type === "frame"
-        ? (item.data.title || "")
-        : (item.data.text || "");
+      : (item.data.text || "");
     renderAnnotations();
     var editor = findInlineEditor(item.id);
     if (editor) {
@@ -1012,7 +947,7 @@
     var item = findItemById(itemId);
     state.selection.editingId = null;
     if (item && !item.locked && !cancel) {
-      var field = item.type === "connector" ? "label" : item.type === "frame" ? "title" : "text";
+      var field = item.type === "connector" ? "label" : "text";
       var val = String(nextValue || "");
       if (item.data[field] !== val) {
         var beforeJson = snapshotItemsJson();
@@ -1062,56 +997,19 @@
     handle.style.bottom = "-5px";
     handle.style.width = "12px";
     handle.style.height = "12px";
-    handle.style.cursor = "nwse-resize";
+    handle.style.cursor = StudyMap.rotation.getResizeCursor(item.data.rotation || 0);
     container.appendChild(handle);
   }
 
-  function renderFrameElement(item, isSelected, isEditing) {
-    var rect = getItemWorldRect(item);
-    var el = document.createElement("div");
-    el.className = "ann-item ann-frame" +
-      (isSelected ? " is-selected" : "") +
-      (item.locked ? " is-locked" : "") +
-      (isEditing ? " is-editing" : "");
-    el.setAttribute("data-ann-id", item.id);
-    el.setAttribute("data-ann-type", "frame");
-    el.style.position = "absolute";
-    el.style.boxSizing = "border-box";
-    el.style.left = rect.x + "px";
-    el.style.top = rect.y + "px";
-    el.style.width = rect.width + "px";
-    el.style.height = rect.height + "px";
-    el.style.zIndex = String(item.zIndex);
-    el.style.borderColor = item.data.color;
-
-    var header = document.createElement("div");
-    header.className = "ann-frame-header";
-    header.style.borderBottomColor = item.data.color;
-    if (isEditing) {
-      var input = document.createElement("input");
-      input.type = "text";
-      input.className = "ann-inline-input";
-      input.value = item.data.title || "";
-      attachInlineEditorHandlers(input, item);
-      header.appendChild(input);
-    } else {
-      var titleSpan = document.createElement("span");
-      titleSpan.className = "ann-frame-title";
-      titleSpan.textContent = item.data.title || "Frame";
-      header.appendChild(titleSpan);
-    }
-    if (item.locked) {
-      var lockBadge = document.createElement("span");
-      lockBadge.className = "ann-lock-badge";
-      lockBadge.textContent = "🔒";
-      header.appendChild(lockBadge);
-    }
-    el.appendChild(header);
-
-    if (isSelected && !item.locked && (!item.data.nodeIds || item.data.nodeIds.length === 0)) {
-      appendResizeHandle(el, item);
-    }
-    return el;
+  function appendRotateHandle(container, item) {
+    var handle = document.createElement("div");
+    handle.className = "ann-rotate-handle";
+    handle.setAttribute("data-rotate-id", item.id);
+    handle.title = "ドラッグで回転（Shift で 15° ずつ）";
+    var icon = createSvgEl("svg", { viewBox: "0 0 16 16" });
+    icon.appendChild(createSvgEl("path", { d: "M13.5 8a5.5 5.5 0 1 1-1.8-4.1M12.2 1v3.2H9" }));
+    handle.appendChild(icon);
+    container.appendChild(handle);
   }
 
   function renderStickyElement(item, isSelected, isEditing) {
@@ -1141,7 +1039,7 @@
       el.appendChild(ta);
     } else {
       var body = document.createElement("div");
-      body.className = "ann-sticky-body";
+      body.className = "ann-sticky-body" + (StudyMap.palette.isDark(item.data.color) ? " is-on-dark" : "");
       body.style.fontSize = item.data.fontSize + "px";
       body.textContent = item.data.text || "";
       el.appendChild(body);
@@ -1232,48 +1130,6 @@
     return el;
   }
 
-  function renderCommentElement(item, isSelected) {
-    var rect = getItemWorldRect(item);
-    var el = document.createElement("div");
-    el.className = "ann-item ann-comment" +
-      (isSelected ? " is-selected" : "") +
-      (item.locked ? " is-locked" : "") +
-      (item.data.resolved ? " is-resolved" : "");
-    el.setAttribute("data-ann-id", item.id);
-    el.setAttribute("data-ann-type", "comment");
-    el.style.position = "absolute";
-    el.style.boxSizing = "border-box";
-    el.style.left = rect.x + "px";
-    el.style.top = rect.y + "px";
-    el.style.width = "32px";
-    el.style.height = "32px";
-    el.style.zIndex = String(item.zIndex);
-    el.title = item.data.title || item.data.text || "Comment";
-
-    var svg = createSvgEl("svg", {
-      viewBox: "0 0 24 24",
-      width: "28",
-      height: "28",
-      "aria-hidden": "true"
-    });
-    var bgPath = createSvgEl("path", {
-      d: "M12 2C7.58 2 4 5.36 4 9.5c0 4.98 6.72 11.44 7.48 12.15a.75.75 0 0 0 1.04 0C13.28 20.94 20 14.48 20 9.5 20 5.36 16.42 2 12 2z",
-      fill: item.data.resolved ? "#10b981" : (item.data.color || "#f59e0b"),
-      stroke: "#ffffff",
-      "stroke-width": "1.6"
-    });
-    var dot = createSvgEl("circle", {
-      cx: "12",
-      cy: "9.5",
-      r: "3",
-      fill: "#ffffff"
-    });
-    svg.appendChild(bgPath);
-    svg.appendChild(dot);
-    el.appendChild(svg);
-    return el;
-  }
-
   function renderShapeElement(item, isSelected, isEditing) {
     var rect = getItemWorldRect(item);
     var w = Math.max(24, rect.width);
@@ -1308,84 +1164,99 @@
     svg.style.height = "100%";
     svg.style.pointerEvents = "none";
 
-    var half = sw / 2;
-    var shapeNode;
-    if (item.data.shapeType === "circle") {
-      shapeNode = createSvgEl("ellipse", {
-        cx: w / 2,
-        cy: h / 2,
-        rx: Math.max(2, (w - sw) / 2),
-        ry: Math.max(2, (h - sw) / 2),
-        fill: item.data.fillColor,
-        stroke: item.data.strokeColor,
-        "stroke-width": sw
-      });
-    } else if (item.data.shapeType === "callout") {
-      var tailH = Math.min(18, h * 0.22);
-      var boxH = Math.max(16, h - tailH - half);
-      var r = Math.min(10, w / 4, boxH / 4);
-      var d = [
-        "M", half + r, half,
-        "L", w - half - r, half,
-        "Q", w - half, half, w - half, half + r,
-        "L", w - half, boxH - r,
-        "Q", w - half, boxH, w - half - r, boxH,
-        "L", Math.min(w - half - r, Math.max(half + 36, w * 0.35)), boxH,
-        "L", Math.max(half + 14, w * 0.2), h - half,
-        "L", Math.max(half + 16, w * 0.22), boxH,
-        "L", half + r, boxH,
-        "Q", half, boxH, half, boxH - r,
-        "L", half, half + r,
-        "Q", half, half, half + r, half,
-        "Z"
-      ].join(" ");
-      shapeNode = createSvgEl("path", {
-        d: d,
-        fill: item.data.fillColor,
-        stroke: item.data.strokeColor,
-        "stroke-width": sw,
-        "stroke-linejoin": "round"
-      });
-    } else {
-      shapeNode = createSvgEl("rect", {
-        x: half,
-        y: half,
-        width: Math.max(4, w - sw),
-        height: Math.max(4, h - sw),
-        rx: 8,
-        ry: 8,
-        fill: item.data.fillColor,
-        stroke: item.data.strokeColor,
-        "stroke-width": sw
-      });
-    }
-    svg.appendChild(shapeNode);
+    var outline = StudyMap.shapeOutline.measure(item.data.shapeType, w, h, sw);
+    svg.appendChild(createSvgEl("path", {
+      d: outline.path,
+      fill: item.data.fillColor,
+      stroke: item.data.strokeColor,
+      "stroke-width": sw,
+      "stroke-linejoin": "round"
+    }));
     el.appendChild(svg);
 
+    var body = document.createElement("div");
+    body.className = "ann-shape-text" + (StudyMap.palette.isDark(item.data.fillColor) ? " is-on-dark" : "");
+    body.style.left = outline.text.x + "px";
+    body.style.top = outline.text.y + "px";
+    body.style.width = outline.text.width + "px";
+    body.style.height = outline.text.height + "px";
     if (isEditing) {
       var ta = document.createElement("textarea");
       ta.className = "ann-inline-textarea";
       ta.value = item.data.text || "";
       attachInlineEditorHandlers(ta, item);
-      el.appendChild(ta);
+      body.appendChild(ta);
     } else {
-      var labelDiv = document.createElement("div");
-      labelDiv.className = "ann-shape-text";
-      labelDiv.textContent = item.data.text || "";
-      el.appendChild(labelDiv);
+      body.textContent = item.data.text || "";
     }
+    el.appendChild(body);
     if (isSelected && !item.locked) appendResizeHandle(el, item);
     return el;
   }
 
-  function renderConnectorElement(item, isSelected, isEditing) {
+  function renderImageElement(item, isSelected) {
+    var rect = getItemWorldRect(item);
+    var picture = StudyMap.imageView.getElement(item);
+    var el = document.createElement("div");
+    el.className = "ann-item ann-image" +
+      (isSelected ? " is-selected" : "") +
+      (item.locked ? " is-locked" : "") +
+      (picture ? "" : " is-missing");
+    el.setAttribute("data-ann-id", item.id);
+    el.setAttribute("data-ann-type", "image");
+    el.style.left = rect.x + "px";
+    el.style.top = rect.y + "px";
+    el.style.width = rect.width + "px";
+    el.style.height = rect.height + "px";
+    el.style.zIndex = String(item.zIndex);
+    el.style.transform = "rotate(" + rect.rotation + "deg)";
+    if (picture) el.appendChild(picture);
+    else el.textContent = "画像がありません";
+    if (isSelected && !item.locked) {
+      appendResizeHandle(el, item);
+      appendRotateHandle(el, item);
+    }
+    return el;
+  }
+
+  // === Rendering: Lines ===
+  // On-screen sizes of a line, for its body and its arrowhead
+  function getLineSizes(data) {
+    if (data.isBlock) {
+      var body = data.strokeWidth * 3 + 6;
+      return { body: body, headLength: body * 1.3, headHalf: body };
+    }
+    return {
+      body: data.strokeWidth,
+      headLength: data.arrowEnd ? data.strokeWidth * 1.8 + 11.25 : 0,
+      headHalf: data.strokeWidth * 0.8 + 5
+    };
+  }
+
+  // On-screen distance from the middle of a line to the outermost edge of its body or its head
+  function getLineReach(item) {
+    var sizes = getLineSizes(item.data);
+    return sizes.headLength ? sizes.headHalf : sizes.body / 2;
+  }
+
+  // The round ends of the stroke make every dash longer by its width
+  function getDashes(data) {
+    if (data.isBlock || data.dash === "solid") return "";
+    var width = data.strokeWidth;
+    return data.dash === "dotted"
+      ? screenPx(0) + " " + screenPx(width * 2 + 1)
+      : screenPx(width * 2.5) + " " + screenPx(width * 3);
+  }
+
+  function createLineView(item, isSelected, isEditing) {
+    var data = item.data;
     var eps = resolveConnectorEndpoints(item);
-    var geom = computeConnectorGeometry(eps.start, eps.end, item.data.style);
+    var shape = StudyMap.lineShape.measure(eps.start, eps.end, data);
     var pad = 40;
-    var ox = geom.minX - pad;
-    var oy = geom.minY - pad;
-    var w = Math.max(20, (geom.maxX - geom.minX) + pad * 2);
-    var h = Math.max(20, (geom.maxY - geom.minY) + pad * 2);
+    var ox = shape.minX - pad;
+    var oy = shape.minY - pad;
+    var w = Math.max(20, (shape.maxX - shape.minX) + pad * 2);
+    var h = Math.max(20, (shape.maxY - shape.minY) + pad * 2);
 
     var el = document.createElement("div");
     el.className = "ann-item ann-connector" +
@@ -1413,49 +1284,28 @@
     svg.style.overflow = "visible";
     svg.style.pointerEvents = "none";
 
-    var markerId = "ann-arrow-" + item.id;
-    if (item.data.arrowEnd !== false) {
-      var defs = createSvgEl("defs");
-      var marker = createSvgEl("marker", {
-        id: markerId,
-        viewBox: "0 0 10 10",
-        refX: "8.5",
-        refY: "5",
-        markerWidth: "7",
-        markerHeight: "7",
-        orient: "auto-start-reverse"
-      });
-      var arrowPath = createSvgEl("path", {
-        d: "M 0 1 L 9 5 L 0 9 z",
-        fill: item.data.color
-      });
-      marker.appendChild(arrowPath);
-      defs.appendChild(marker);
-      svg.appendChild(defs);
-    }
-
-    var dStr = geom.pathD(ox, oy);
+    var sizes = getLineSizes(data);
     var lineCursor = item.locked ? "pointer" : "move";
     var hitPath = createSvgEl("path", {
       class: "ann-connector-hit",
-      d: dStr,
+      d: StudyMap.lineShape.toPath(shape.legs, ox, oy),
       fill: "none",
-      stroke: "transparent"
+      stroke: "transparent",
+      "stroke-linejoin": "round"
     });
-    hitPath.style.strokeWidth = "calc(16px * var(--inverse-scale, 1))";
+    hitPath.style.strokeWidth = screenPx(Math.max(16, sizes.body + 8));
     hitPath.style.pointerEvents = "stroke";
     hitPath.style.cursor = lineCursor;
 
     var visPath = createSvgEl("path", {
-      d: dStr,
+      class: "ann-connector-line",
       fill: "none",
-      stroke: item.data.color,
-      "stroke-width": numOr(item.data.strokeWidth, 2.5),
-      "stroke-linecap": "round"
+      stroke: data.color,
+      "stroke-linecap": data.isBlock ? "butt" : "round",
+      "stroke-linejoin": "round"
     });
-    if (item.data.arrowEnd !== false) {
-      visPath.setAttribute("marker-end", "url(#" + markerId + ")");
-    }
+    visPath.style.strokeWidth = screenPx(sizes.body);
+    visPath.style.strokeDasharray = getDashes(data);
     visPath.style.pointerEvents = "stroke";
     visPath.style.cursor = lineCursor;
 
@@ -1463,48 +1313,126 @@
     svg.appendChild(visPath);
     el.appendChild(svg);
 
+    var view = { el: el, data: data, shape: shape, ox: ox, oy: oy, line: visPath, head: null, inside: null };
+    if (sizes.headLength) {
+      // Its tip is at 0, 0 and it is as large as on the screen
+      view.head = createSvgEl("path", {
+        class: "ann-connector-head",
+        d: "M 0 0 L " + -sizes.headLength + " " + -sizes.headHalf + " L " + -sizes.headLength + " " + sizes.headHalf + " Z",
+        fill: data.isBlock ? "#ffffff" : data.color
+      });
+      view.head.style.pointerEvents = "none";
+      svg.appendChild(view.head);
+    }
+    if (data.isBlock) {
+      view.head.setAttribute("stroke", data.color);
+      view.head.setAttribute("stroke-width", BLOCK_OUTLINE);
+      view.head.setAttribute("stroke-linejoin", "round");
+      view.inside = createSvgEl("path", { fill: "none", stroke: "#ffffff", "stroke-linejoin": "round" });
+      view.inside.style.strokeWidth = screenPx(sizes.body - BLOCK_OUTLINE * 2);
+      view.inside.style.pointerEvents = "none";
+      svg.appendChild(view.inside);
+    }
+
     if (isEditing) {
       var input = document.createElement("input");
       input.type = "text";
       input.className = "ann-inline-input ann-connector-input";
-      input.value = item.data.label || "";
+      input.value = data.label || "";
       input.style.position = "absolute";
-      input.style.left = (geom.midX - ox) + "px";
-      input.style.top = (geom.midY - oy) + "px";
+      input.style.left = (shape.middle.x - ox) + "px";
+      input.style.top = (shape.middle.y - oy) + "px";
       input.style.transform = "translate(-50%, -50%)";
       input.style.pointerEvents = "auto";
       attachInlineEditorHandlers(input, item);
       el.appendChild(input);
-    } else if (item.data.label) {
+    } else if (data.label) {
       var lbl = document.createElement("div");
       lbl.className = "ann-connector-label";
-      lbl.textContent = item.data.label;
+      lbl.textContent = data.label;
       lbl.style.position = "absolute";
-      lbl.style.left = (geom.midX - ox) + "px";
-      lbl.style.top = (geom.midY - oy) + "px";
+      lbl.style.left = (shape.middle.x - ox) + "px";
+      lbl.style.top = (shape.middle.y - oy) + "px";
       lbl.style.transform = "translate(-50%, -50%)";
       lbl.style.pointerEvents = "auto";
       el.appendChild(lbl);
     }
-    return el;
+    return view;
   }
 
-  // Drawn above every item so a connected note never covers the handle
-  function appendEndpointHandles(parent, item) {
+  // An arrowhead keeps its on-screen size, so how much of the line it covers depends on the zoom. The line
+  // stops where the head begins, and the head points from there to the end of the line: zoomed out, the bend
+  // at the end of a curve is shorter than the head and must not turn it away from the visible line.
+  function fitLineToZoom(view) {
+    var lineShape = StudyMap.lineShape;
+    var legs = view.shape.legs;
+    var pixel = 1 / getScale();
+    if (view.head) {
+      var headLength = getLineSizes(view.data).headLength;
+      var tip = legs[legs.length - 1].to;
+      var body = lineShape.cutEnd(legs, headLength * pixel);
+      var base = body.length ? body[body.length - 1].to : legs[0].from;
+      var angle = Math.atan2(tip.y - base.y, tip.x - base.x) * 180 / Math.PI;
+      view.head.setAttribute("transform", "translate(" + (tip.x - view.ox) + " " + (tip.y - view.oy) +
+        ") rotate(" + angle + ") scale(" + pixel + ")");
+      if (view.inside) {
+        // Runs on into the head, to take away the line between the head and the body
+        var opened = lineShape.cutEnd(legs, (headLength - BLOCK_OUTLINE) * pixel);
+        view.inside.setAttribute("d", lineShape.toPath(
+          lineShape.cutStart(opened, BLOCK_OUTLINE * pixel), view.ox, view.oy));
+      }
+      legs = body;
+    }
+    view.line.setAttribute("d", lineShape.toPath(legs, view.ox, view.oy));
+  }
+
+  function fitLinesToZoom() {
+    var scale = getScale();
+    lineViews.forEach(fitLineToZoom);
+    midHandles.forEach(function (mid) {
+      mid.el.classList.toggle("is-hidden", mid.legLength * scale < MIN_BENDABLE_LEG);
+    });
+  }
+
+  function createLineHandle(item, point, className, title) {
+    var handle = document.createElement("div");
+    handle.className = "ann-line-handle " + className;
+    handle.setAttribute("data-connector-id", item.id);
+    handle.title = title;
+    handle.style.left = point.x + "px";
+    handle.style.top = point.y + "px";
+    handle.style.zIndex = "2147483000";
+    return handle;
+  }
+
+  // Drawn above every item so a connected note never covers them
+  function appendLineHandles(parent, item) {
+    var lineShape = StudyMap.lineShape;
     var eps = resolveConnectorEndpoints(item);
+    var isElbow = item.data.style === "elbow";
+    lineShape.getLegs(eps.start, eps.end, item.data).forEach(function (leg, index) {
+      var dot = createLineHandle(item, lineShape.pointOnLeg(leg, 0.5), "ann-mid-handle",
+        isElbow ? "ドラッグして線を動かす" : "ドラッグして線を曲げる");
+      dot.setAttribute("data-leg", String(index));
+      if (isElbow) dot.style.cursor = leg.from.y === leg.to.y ? "ns-resize" : "ew-resize";
+      midHandles.push({ el: dot, legLength: Math.hypot(leg.to.x - leg.from.x, leg.to.y - leg.from.y) });
+      parent.appendChild(dot);
+    });
+    if (!isElbow) {
+      lineShape.getBendPoints(eps.start, eps.end, item.data.bends).forEach(function (point, index) {
+        var bend = createLineHandle(item, point, "ann-bend-handle", "ドラッグして動かす（線の上に戻すと消える）");
+        bend.setAttribute("data-bend", String(index));
+        parent.appendChild(bend);
+      });
+    }
     ["start", "end"].forEach(function (endKey) {
-      var handle = document.createElement("div");
-      handle.className = "ann-endpoint-handle";
-      handle.setAttribute("data-connector-id", item.id);
+      var handle = createLineHandle(item, eps[endKey], "ann-endpoint-handle", "ドラッグしてつなぎ先を変更");
       handle.setAttribute("data-endpoint", endKey);
-      handle.title = "ドラッグしてつなぎ先を変更";
-      handle.style.left = eps[endKey].x + "px";
-      handle.style.top = eps[endKey].y + "px";
-      handle.style.zIndex = "2147483000";
       parent.appendChild(handle);
     });
   }
 
+  // === Rendering: Everything ===
   function captureOpenEditor(editingId) {
     var active = document.activeElement;
     if (!editingId || !active || !active.matches(".ann-inline-textarea, .ann-inline-input")) return null;
@@ -1524,7 +1452,6 @@
     var state = ensureState();
     var openEditor = captureOpenEditor(state.selection.editingId);
     isRerendering = true;
-    var framesLayer = document.getElementById("annotation-frames-layer");
     var itemsLayer = document.getElementById("annotation-items-layer");
     var selSet = {};
     state.selection.ids.forEach(function (id) { selSet[id] = true; });
@@ -1534,43 +1461,38 @@
       return a.zIndex - b.zIndex;
     });
 
-    if (framesLayer) {
-      var frameFrag = document.createDocumentFragment();
-      for (var i = 0; i < sorted.length; i++) {
-        var fItem = sorted[i];
-        if (fItem.type !== "frame" || !fItem.visible) continue;
-        frameFrag.appendChild(renderFrameElement(fItem, Boolean(selSet[fItem.id]), editingId === fItem.id));
-      }
-      framesLayer.replaceChildren(frameFrag);
-    }
-
     if (itemsLayer) {
+      lineViews = [];
+      midHandles = [];
       var itemFrag = document.createDocumentFragment();
-      for (var j = 0; j < sorted.length; j++) {
-        var it = sorted[j];
-        if (it.type === "frame" || !it.visible) continue;
+      for (var i = 0; i < sorted.length; i++) {
+        var it = sorted[i];
+        if (!it.visible) continue;
         var isSel = Boolean(selSet[it.id]);
         var isEdit = editingId === it.id;
         var dom = null;
         if (it.type === "sticky") dom = renderStickyElement(it, isSel, isEdit);
         else if (it.type === "text") dom = renderTextElement(it, isSel, isEdit);
         else if (it.type === "freehand") dom = renderFreehandElement(it, isSel);
-        else if (it.type === "comment") dom = renderCommentElement(it, isSel);
         else if (it.type === "shape") dom = renderShapeElement(it, isSel, isEdit);
-        else if (it.type === "connector") dom = renderConnectorElement(it, isSel, isEdit);
+        else if (it.type === "image") dom = renderImageElement(it, isSel);
+        else if (it.type === "connector") {
+          var lineView = createLineView(it, isSel, isEdit);
+          lineViews.push(lineView);
+          dom = lineView.el;
+        }
         if (dom) itemFrag.appendChild(dom);
-        if (it.type === "connector" && isSel && !isEdit && !it.locked) appendEndpointHandles(itemFrag, it);
+        if (it.type === "connector" && isSel && !isEdit && !it.locked) appendLineHandles(itemFrag, it);
       }
       itemsLayer.replaceChildren(itemFrag);
+      fitLinesToZoom();
     }
 
     restoreOpenEditor(editingId, openEditor);
     isRerendering = false;
     renderLayerPanel();
-    renderFramePanel();
     updateHistoryButtons();
-    syncToolOptionInputs();
-    positionCommentPopupIfOpen();
+    emitBus("annotations:rendered");
   }
 
   function clearPreview() {
@@ -1578,7 +1500,7 @@
     if (layer) layer.replaceChildren();
   }
 
-  function renderPreviewShape(x, y, w, h, borderColor, fillColor, isDashed) {
+  function renderPreviewBox(x, y, w, h, borderColor, fillColor, isDashed, rotation) {
     var layer = document.getElementById("annotation-preview-layer");
     if (!layer) return;
     var box = document.createElement("div");
@@ -1588,10 +1510,20 @@
     box.style.top = y + "px";
     box.style.width = Math.max(2, w) + "px";
     box.style.height = Math.max(2, h) + "px";
-    box.style.border = "2px " + (isDashed ? "dashed " : "solid ") + borderColor;
+    box.style.border = screenPx(2) + (isDashed ? " dashed " : " solid ") + borderColor;
     box.style.backgroundColor = fillColor || "transparent";
+    box.style.transform = "rotate(" + (rotation || 0) + "deg)";
     box.style.pointerEvents = "none";
     layer.replaceChildren(box);
+  }
+
+  // The shape itself, as large as it has been drawn so far
+  function renderPreviewShape(x, y, w, h) {
+    var layer = document.getElementById("annotation-preview-layer");
+    if (!layer) return;
+    layer.replaceChildren(renderShapeElement(normalizeItem({
+      type: "shape", dx: x, dy: y, width: w, height: h, data: getNewShapeData()
+    }), false, false));
   }
 
   function renderPreviewFreehand(points, color, width, isHighlighter) {
@@ -1633,39 +1565,25 @@
     layer.replaceChildren(svg);
   }
 
-  function renderPreviewConnector(startPt, endPt, style, color) {
+  // The line as it will be once the pointer is let go
+  function renderPreviewConnector(startPt, endPt) {
     var layer = document.getElementById("annotation-preview-layer");
     if (!layer) return;
-    var geom = computeConnectorGeometry(startPt, endPt, style);
-    var pad = 32;
-    var ox = geom.minX - pad;
-    var oy = geom.minY - pad;
-    var w = Math.max(16, (geom.maxX - geom.minX) + pad * 2);
-    var h = Math.max(16, (geom.maxY - geom.minY) + pad * 2);
-    var svg = createSvgEl("svg", {
-      width: w,
-      height: h,
-      viewBox: "0 0 " + w + " " + h
+    var view = createLineView(normalizeItem({
+      type: "connector",
+      data: getNewLineData(
+        { kind: "point", x: startPt.x, y: startPt.y },
+        { kind: "point", x: endPt.x, y: endPt.y }
+      )
+    }), false, false);
+    fitLineToZoom(view);
+    view.el.querySelectorAll("path").forEach(function (path) {
+      path.style.pointerEvents = "none";
     });
-    svg.style.position = "absolute";
-    svg.style.left = ox + "px";
-    svg.style.top = oy + "px";
-    svg.style.pointerEvents = "none";
-    svg.style.overflow = "visible";
-
-    var path = createSvgEl("path", {
-      d: geom.pathD(ox, oy),
-      fill: "none",
-      stroke: color,
-      "stroke-width": 2.5,
-      "stroke-dasharray": "6 4",
-      "stroke-linecap": "round"
-    });
-    svg.appendChild(path);
-    layer.replaceChildren(svg);
+    layer.replaceChildren(view.el);
   }
 
-  // === Panels: Layers, Frames, Comment Popup & Toast ===
+  // === Panels: Layers & Toast ===
   function updateHistoryButtons() {
     var state = ensureState();
     var undoBtn = document.getElementById("btn-undo");
@@ -1678,14 +1596,12 @@
     var text = "";
     if (item.type === "sticky" || item.type === "text" || item.type === "shape") {
       text = (item.data.text || "").trim();
-    } else if (item.type === "comment") {
-      text = (item.data.title || item.data.text || "").trim();
     } else if (item.type === "connector") {
       text = (item.data.label || "").trim();
-    } else if (item.type === "frame") {
-      text = (item.data.title || "").trim();
     } else if (item.type === "freehand") {
       text = item.data.isHighlighter ? "蛍光ペン" : "ペン描画";
+    } else if (item.type === "image") {
+      text = "貼り付けた画像";
     }
     if (!text) text = "(" + item.type + ")";
     if (text.length > 28) text = text.slice(0, 28) + "…";
@@ -1715,7 +1631,7 @@
       labelBtn.addEventListener("click", function () {
         selectIds([item.id]);
         if (StudyMap.canvas && typeof StudyMap.canvas.focusWorldRect === "function") {
-          StudyMap.canvas.focusWorldRect(getItemWorldRect(item), 80);
+          StudyMap.canvas.focusWorldRect(getItemBounds(item), 80);
         }
       });
 
@@ -1773,206 +1689,26 @@
     list.replaceChildren(frag);
   }
 
-  function renderFramePanel() {
-    var list = document.getElementById("frame-list");
-    if (!list) return;
-    var state = ensureState();
-    var frames = state.annotations.items.filter(function (it) { return it.type === "frame"; });
-    var frag = document.createDocumentFragment();
-    if (frames.length === 0) {
-      var empty = document.createElement("div");
-      empty.className = "panel-empty";
-      empty.textContent = "フレームはまだありません (Fキーで作成)";
-      frag.appendChild(empty);
-    } else {
-      frames.forEach(function (frame) {
-        var btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "frame-row";
-        btn.setAttribute("data-ann-id", frame.id);
-        var count = (frame.data.nodeIds || []).length;
-        btn.textContent = (frame.data.title || "Frame") + (count ? " (" + count + ")" : "");
-        btn.addEventListener("click", function () {
-          selectIds([frame.id]);
-          if (StudyMap.canvas && typeof StudyMap.canvas.focusWorldRect === "function") {
-            StudyMap.canvas.focusWorldRect(getItemWorldRect(frame), 60);
-          }
-        });
-        frag.appendChild(btn);
-      });
-    }
-    list.replaceChildren(frag);
-  }
-
-  function positionCommentPopupIfOpen() {
-    var popup = document.getElementById("comment-popup");
-    var state = ensureState();
-    if (!popup || !state.ui.activeCommentId) return;
-    var item = findItemById(state.ui.activeCommentId);
-    if (!item || item.type !== "comment") {
-      closeCommentPopup();
-      return;
-    }
-    var rect = getItemWorldRect(item);
-    var left = 120;
-    var top = 120;
-    if (StudyMap.canvas && typeof StudyMap.canvas.worldToScreen === "function") {
-      var sp = StudyMap.canvas.worldToScreen(rect.x + rect.width + 8, rect.y);
-      left = clamp(sp.x, 16, Math.max(16, global.innerWidth - 300));
-      top = clamp(sp.y, 72, Math.max(72, global.innerHeight - 260));
-    }
-    popup.style.position = "fixed";
-    popup.style.left = left + "px";
-    popup.style.top = top + "px";
-  }
-
-  var commitOpenComment = null;
-
-  var POPUP_ICONS = {
-    close: "M5 5l10 10M15 5L5 15",
-    check: "M4 10.5l4 4 8-9",
-    undo: "M7 4L3.5 7.5 7 11M4 7.5h7.5a4.5 4.5 0 0 1 0 9H7",
-    trash: "M3.5 5.5h13M8 5.5V3.5h4v2M5 5.5l.8 11h8.4l.8-11M8.5 8.5v5M11.5 8.5v5"
-  };
-
-  function setPopupButtonContent(button, iconName, label) {
-    var icon = createSvgEl("svg", { viewBox: "0 0 20 20", "aria-hidden": "true" });
-    icon.appendChild(createSvgEl("path", { d: POPUP_ICONS[iconName] }));
-    button.replaceChildren(icon);
-    if (label) {
-      var text = document.createElement("span");
-      text.textContent = label;
-      button.appendChild(text);
-    }
-  }
-
-  function updateResolveButton(button, isResolved) {
-    setPopupButtonContent(button, isResolved ? "undo" : "check", isResolved ? "未解決に戻す" : "解決済みにする");
-    button.classList.toggle("is-resolved", isResolved);
-  }
-
-  function openCommentPopup(id) {
-    var popup = document.getElementById("comment-popup");
-    var item = findItemById(id);
-    if (!popup || !item || item.type !== "comment") return;
-    var state = ensureState();
-    if (state.ui.activeCommentId === item.id) return;
-    closeCommentPopup();
-    state.ui.activeCommentId = item.id;
-    state.selection.ids = [item.id];
-
-    var header = document.createElement("div");
-    header.className = "comment-popup-header";
-    var heading = document.createElement("strong");
-    heading.textContent = "コメント";
-    var closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.className = "comment-popup-btn comment-popup-close";
-    closeBtn.title = "閉じる";
-    closeBtn.setAttribute("aria-label", "閉じる");
-    setPopupButtonContent(closeBtn, "close");
-    closeBtn.addEventListener("click", closeCommentPopup);
-    header.appendChild(heading);
-    header.appendChild(closeBtn);
-
-    var titleInput = document.createElement("input");
-    titleInput.type = "text";
-    titleInput.className = "comment-popup-title";
-    titleInput.placeholder = "タイトル";
-    titleInput.value = item.data.title || "";
-    titleInput.disabled = item.locked;
-
-    var textArea = document.createElement("textarea");
-    textArea.className = "comment-popup-text";
-    textArea.placeholder = "コメント本文...";
-    textArea.rows = 3;
-    textArea.value = item.data.text || "";
-    textArea.disabled = item.locked;
-
-    var commitFields = function () {
-      var target = findItemById(item.id);
-      if (!target || target.locked) return;
-      if (target.data.title !== titleInput.value || target.data.text !== textArea.value) {
-        var beforeJson = snapshotItemsJson();
-        target.data.title = titleInput.value;
-        target.data.text = textArea.value;
-        commitHistory(beforeJson);
-        renderAnnotations();
-      }
-    };
-    titleInput.addEventListener("change", commitFields);
-    textArea.addEventListener("change", commitFields);
-    [titleInput, textArea].forEach(function (field) {
-      field.addEventListener("keydown", function (e) {
-        if (isSaveKey(e)) commitFields();
-        else e.stopPropagation();
-      });
-    });
-
-    var footer = document.createElement("div");
-    footer.className = "comment-popup-footer";
-
-    var resolveBtn = document.createElement("button");
-    resolveBtn.type = "button";
-    resolveBtn.className = "comment-popup-btn comment-popup-resolve";
-    updateResolveButton(resolveBtn, item.data.resolved);
-    resolveBtn.disabled = item.locked;
-    resolveBtn.addEventListener("click", function () {
-      var target = findItemById(item.id);
-      if (!target || target.locked) return;
-      var beforeJson = snapshotItemsJson();
-      target.data.resolved = !target.data.resolved;
-      commitHistory(beforeJson);
-      updateResolveButton(resolveBtn, target.data.resolved);
-      renderAnnotations();
-    });
-
-    var delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "comment-popup-btn comment-popup-delete";
-    setPopupButtonContent(delBtn, "trash", "削除");
-    delBtn.disabled = item.locked;
-    delBtn.addEventListener("click", function () {
-      commitFields();
-      state.selection.ids = [item.id];
-      deleteSelected();
-      closeCommentPopup();
-    });
-
-    footer.appendChild(resolveBtn);
-    footer.appendChild(delBtn);
-    popup.replaceChildren(header, titleInput, textArea, footer);
-    popup.classList.remove("is-hidden");
-    commitOpenComment = commitFields;
-    positionCommentPopupIfOpen();
-    // The pointer press that opened the popup moves focus afterwards, so focus on the next task
-    setTimeout(function () {
-      if (textArea.isConnected) textArea.focus();
-    }, 0);
-  }
-
-  function closeCommentPopup() {
-    var popup = document.getElementById("comment-popup");
-    var state = ensureState();
-    var commit = commitOpenComment;
-    commitOpenComment = null;
-    state.ui.activeCommentId = null;
-    if (commit) commit();
-    if (popup) {
-      popup.classList.add("is-hidden");
-      popup.replaceChildren();
-    }
-  }
-
   // === Saved Tool Settings & Reset ===
+  function isColor(value) {
+    return typeof value === "string" && COLOR_RE.test(value);
+  }
+
+  function isPreset(value) {
+    return Boolean(value) && isColor(value.color) && Number.isFinite(value.width) &&
+      value.width >= 1 && value.width <= 60;
+  }
+
   // Only known settings with a usable value are taken from a saved file
   function isValidToolOption(key, value) {
     var choices = TOOL_OPTION_CHOICES[key];
-    if (typeof DEFAULT_TOOL_OPTIONS[key] === "number") {
-      return typeof value === "number" && Number.isFinite(value) && value >= choices[0] && value <= choices[1];
+    if (Array.isArray(choices)) return choices.indexOf(value) !== -1;
+    if (choices) return Number.isFinite(value) && value >= choices.min && value <= choices.max;
+    if (key === "customColors") return Array.isArray(value) && value.every(isColor);
+    if (Array.isArray(DEFAULT_TOOL_OPTIONS[key])) {
+      return Array.isArray(value) && value.length === DEFAULT_TOOL_OPTIONS[key].length && value.every(isPreset);
     }
-    if (choices) return choices.indexOf(value) !== -1;
-    return typeof value === "string" && COLOR_RE.test(value);
+    return isColor(value);
   }
 
   function applyToolOptions(raw) {
@@ -1982,27 +1718,26 @@
         if (isValidToolOption(key, raw[key])) state.toolOptions[key] = raw[key];
       });
     }
-    syncToolOptionInputs();
+    emitBus("tool:options");
   }
 
-  // Removes every note and its history, and puts the tool settings back to their defaults
+  // Removes every note and image and their history, and puts the tool settings back to their defaults
   function clearAll() {
     var state = ensureState();
     if (state.selection.editingId) {
       finishInlineEdit(state.selection.editingId, inlineEditOriginal, true);
     }
-    closeCommentPopup();
     interaction = null;
     clearPreview();
     state.annotations.items = [];
     state.annotations.updatedAt = new Date().toISOString();
+    StudyMap.imageStore.reset();
     state.selection.ids = [];
     state.selection.editingId = null;
     state.history.undoStack = [];
     state.history.redoStack = [];
     state.toolOptions = Object.assign({}, DEFAULT_TOOL_OPTIONS);
     state.ui.dirty = true;
-    syncToolOptionInputs();
     renderAnnotations();
     emitBus("annotations:changed", { items: state.annotations.items });
   }
@@ -2031,8 +1766,8 @@
   function isUiOverlayTarget(target) {
     if (!target || typeof target.closest !== "function") return false;
     return Boolean(target.closest(
-      "#toolbar, #tool-rail, #tool-options-bar, #layer-panel, #frame-panel, #search-bar, " +
-      "#minimap, #comment-popup, #autosave-banner, #interact-banner, #page-nav, " +
+      "#toolbar, #tool-rail, #tool-panel, #line-toolbar, #layer-panel, #search-bar, " +
+      "#minimap, #autosave-banner, #interact-banner, #page-nav, " +
       "#record-panel, #reset-dialog"
     ));
   }
@@ -2062,7 +1797,33 @@
     return removed;
   }
 
+  function getNewShapeData() {
+    var opts = ensureState().toolOptions;
+    return {
+      shapeType: opts.shapeType,
+      strokeColor: opts.shapeStroke,
+      fillColor: opts.shapeFill,
+      strokeWidth: 2,
+      text: ""
+    };
+  }
+
   // === Connector Editing ===
+  function getNewLineData(start, end) {
+    var opts = ensureState().toolOptions;
+    return {
+      style: opts.connectorKind === "elbow" ? "elbow" : "straight",
+      dash: opts.connectorDash,
+      color: opts.connectorColor,
+      strokeWidth: opts.connectorWidth,
+      arrowEnd: opts.connectorKind !== "line",
+      isBlock: opts.connectorKind === "block",
+      label: "",
+      start: start,
+      end: end
+    };
+  }
+
   function beginConnectorDrag(item, endKeys, world) {
     interaction = {
       kind: "connector-drag",
@@ -2070,9 +1831,17 @@
       endKeys: endKeys,
       startWorld: world,
       origin: resolveConnectorEndpoints(item),
+      bends: item.data.bends,
+      elbow: item.data.elbow,
       moved: false,
       beforeJson: snapshotItemsJson()
     };
+  }
+
+  // When a single end moves, the middle points stay where they are on the map
+  function keepBendsInPlace(act, item) {
+    if (act.endKeys.length !== 1) return;
+    Object.assign(item.data, StudyMap.lineShape.keepInPlace(act, act.origin, resolveConnectorEndpoints(item)));
   }
 
   function draggedEndpointPosition(act, endKey, world) {
@@ -2090,14 +1859,13 @@
   function updateConnectorDrag(act, world) {
     var item = findItemById(act.itemId);
     if (!item) return;
-    var scale = ensureState().viewport.scale || 1;
-    var distance = Math.hypot(world.x - act.startWorld.x, world.y - act.startWorld.y) * scale;
-    if (!act.moved && distance < 3) return;
+    if (!act.moved && getScreenDistance(act.startWorld, world) < DRAG_THRESHOLD) return;
     act.moved = true;
     act.endKeys.forEach(function (endKey) {
       var pos = draggedEndpointPosition(act, endKey, world);
       item.data[endKey] = normalizeEndpoint({ kind: "point", rx: 0, ry: 0, x: pos.x, y: pos.y });
     });
+    keepBendsInPlace(act, item);
     renderAnnotations();
 
     // Outline what a single dragged end would attach to
@@ -2105,7 +1873,7 @@
     if (act.endKeys.length === 1) {
       var drop = draggedEndpointPosition(act, act.endKeys[0], world);
       var rect = getSnapTargetRect(findSnapTarget(drop.x, drop.y, item.id));
-      if (rect) renderPreviewShape(rect.x, rect.y, rect.width, rect.height, "#2563eb", "transparent", true);
+      if (rect) renderPreviewBox(rect.x, rect.y, rect.width, rect.height, "#2563eb", "transparent", true, rect.rotation);
     }
   }
 
@@ -2116,7 +1884,141 @@
       var pos = draggedEndpointPosition(act, endKey, world);
       item.data[endKey] = normalizeEndpoint(findSnapTarget(pos.x, pos.y, item.id));
     });
+    keepBendsInPlace(act, item);
     commitHistory(act.beforeJson);
+    renderAnnotations();
+  }
+
+  // A dot halfway a leg makes a new middle point, which splits the leg into two with dots of their own.
+  // On an elbow line, whose legs stay level and upright, the dot moves its leg sideways instead.
+  function beginBendDrag(item, handle, world) {
+    var lineShape = StudyMap.lineShape;
+    var ends = resolveConnectorEndpoints(item);
+    var legIndex = handle.getAttribute("data-leg");
+    var act = {
+      kind: "bend-drag",
+      itemId: item.id,
+      startWorld: world,
+      ends: ends,
+      moved: false,
+      beforeJson: snapshotItemsJson()
+    };
+    if (item.data.style === "elbow") {
+      act.corners = lineShape.getElbowCorners(ends.start, ends.end, item.data.elbow);
+      act.index = Number(legIndex);
+    } else if (legIndex !== null) {
+      act.index = Number(legIndex);
+      act.otherBends = item.data.bends;
+      act.origin = lineShape.pointOnLeg(lineShape.getLegs(ends.start, ends.end, item.data)[act.index], 0.5);
+    } else {
+      act.index = Number(handle.getAttribute("data-bend"));
+      act.otherBends = item.data.bends.filter(function (_, index) { return index !== act.index; });
+      act.origin = lineShape.getBendPoints(ends.start, ends.end, item.data.bends)[act.index];
+    }
+    interaction = act;
+  }
+
+  function updateBendDrag(act, world) {
+    var lineShape = StudyMap.lineShape;
+    var item = findItemById(act.itemId);
+    if (!item) return;
+    if (!act.moved && getScreenDistance(act.startWorld, world) < DRAG_THRESHOLD) return;
+    act.moved = true;
+    var start = act.ends.start;
+    var end = act.ends.end;
+    var offset = { x: world.x - act.startWorld.x, y: world.y - act.startWorld.y };
+    if (act.corners) {
+      var corners = lineShape.moveElbowLeg(act.corners, act.index, offset, BEND_SNAP / getScale());
+      item.data.elbow = lineShape.toElbow(corners, start, end);
+    } else {
+      var point = { x: act.origin.x + offset.x, y: act.origin.y + offset.y };
+      var unbent = lineShape.getLegs(start, end, { style: item.data.style, bends: act.otherBends });
+      var onLine = lineShape.getNearestPoint(unbent, point);
+      act.isOnLine = getScreenDistance(point, onLine) <= BEND_SNAP;
+      item.data.bends = act.otherBends.slice();
+      item.data.bends.splice(act.index, 0, lineShape.toBend(act.isOnLine ? onLine : point, start, end));
+    }
+    renderAnnotations();
+  }
+
+  // A middle point put back on the line no longer bends it, so it is taken away
+  function finishBendDrag(act) {
+    var item = findItemById(act.itemId);
+    if (!item || !act.moved) return;
+    if (act.isOnLine) item.data.bends = act.otherBends;
+    commitHistory(act.beforeJson);
+    renderAnnotations();
+  }
+
+  // Copies lie beside their line, a little way off on the screen, and are joined to nothing
+  function duplicateSelectedLines() {
+    var state = ensureState();
+    var beforeJson = snapshotItemsJson();
+    var topZ = getNextZIndex();
+    var copies = state.annotations.items.filter(function (item) {
+      return item.type === "connector" && !item.locked && state.selection.ids.indexOf(item.id) !== -1;
+    }).map(function (item, index) {
+      var ends = resolveConnectorEndpoints(item);
+      var gap = getCopyGap(ends);
+      function shift(point) {
+        return { kind: "point", x: point.x + gap.x, y: point.y + gap.y };
+      }
+      var data = Object.assign({}, item.data, { start: shift(ends.start), end: shift(ends.end) });
+      return normalizeItem(Object.assign({}, item, { id: null, zIndex: topZ + index, data: data }));
+    });
+    if (!copies.length) return;
+    state.annotations.items = state.annotations.items.concat(copies);
+    state.selection.ids = copies.map(function (copy) { return copy.id; });
+    commitHistory(beforeJson);
+    renderAnnotations();
+  }
+
+  // Across the line, downwards or to the right. Along it, the copy would only look like a longer line
+  function getCopyGap(ends) {
+    var dx = ends.end.x - ends.start.x;
+    var dy = ends.end.y - ends.start.y;
+    var length = Math.hypot(dx, dy) || 1;
+    var turn = dx > 0 || (dx === 0 && dy < 0) ? 1 : -1;
+    var gap = 24 / getScale();
+    return { x: -dy / length * turn * gap, y: dx / length * turn * gap };
+  }
+
+  // === Resizing & Turning ===
+  // In the directions of the item itself. An image keeps its proportions
+  function updateResize(act, world) {
+    var item = findItemById(act.itemId);
+    if (!item) return;
+    var orig = act.origRect;
+    var from = StudyMap.rotation.toUpright(act.startWorld, orig);
+    var to = StudyMap.rotation.toUpright(world, orig);
+    var newWidth = orig.width + to.x - from.x;
+    var newHeight = orig.height + to.y - from.y;
+    if (item.type === "image") {
+      var share = Math.max(
+        newWidth / orig.width,
+        newHeight / orig.height,
+        MIN_IMAGE_SIDE / Math.min(orig.width, orig.height)
+      );
+      var resized = StudyMap.rotation.resize(
+        orig,
+        Math.round(orig.width * share * 100) / 100,
+        Math.round(orig.height * share * 100) / 100
+      );
+      item.width = resized.width;
+      item.height = resized.height;
+      item.dx = Math.round((act.origDx + resized.x - orig.x) * 100) / 100;
+      item.dy = Math.round((act.origDy + resized.y - orig.y) * 100) / 100;
+    } else {
+      item.width = Math.max(60, Math.round(newWidth));
+      item.height = Math.max(36, Math.round(newHeight));
+    }
+    renderAnnotations();
+  }
+
+  function updateRotation(act, world, isStepped) {
+    var item = findItemById(act.itemId);
+    if (!item) return;
+    item.data.rotation = StudyMap.rotation.drag(act.origRect, act.startWorld, world, isStepped, ROTATE_SNAP / getScale());
     renderAnnotations();
   }
 
@@ -2147,18 +2049,29 @@
         }
       }
 
-      var resizeEl = e.target && e.target.closest ? e.target.closest(".ann-resize-handle[data-resize-id]") : null;
-      if (resizeEl) {
-        var rId = resizeEl.getAttribute("data-resize-id");
-        var rItem = findItemById(rId);
+      var bendEl = e.target && e.target.closest ? e.target.closest(".ann-bend-handle, .ann-mid-handle") : null;
+      if (bendEl) {
+        var bentLine = findItemById(bendEl.getAttribute("data-connector-id"));
+        if (bentLine && !bentLine.locked) {
+          e.stopPropagation();
+          beginBendDrag(bentLine, bendEl, world);
+          return;
+        }
+      }
+
+      var sizeEl = e.target && e.target.closest ? e.target.closest(".ann-resize-handle, .ann-rotate-handle") : null;
+      if (sizeEl) {
+        var isRotation = sizeEl.hasAttribute("data-rotate-id");
+        var rItem = findItemById(sizeEl.getAttribute(isRotation ? "data-rotate-id" : "data-resize-id"));
         if (rItem && !rItem.locked) {
           e.stopPropagation();
-          var rRect = getItemWorldRect(rItem);
           interaction = {
-            kind: "resize",
+            kind: isRotation ? "rotate" : "resize",
             itemId: rItem.id,
             startWorld: world,
-            origRect: rRect,
+            origRect: getItemWorldRect(rItem),
+            origDx: rItem.dx,
+            origDy: rItem.dy,
             beforeJson: snapshotItemsJson()
           };
           selectIds([rItem.id]);
@@ -2182,16 +2095,9 @@
             selectIds([id]);
           }
 
-          if (item.type === "comment" && !e.shiftKey) {
-            openCommentPopup(item.id);
-          } else {
-            closeCommentPopup();
-          }
-
           if (!item.locked && item.type === "connector") {
             beginConnectorDrag(item, ["start", "end"], world);
-          } else if (!item.locked &&
-              !(item.type === "frame" && item.data.nodeIds && item.data.nodeIds.length > 0)) {
+          } else if (!item.locked) {
             var iRect = getItemWorldRect(item);
             interaction = {
               kind: "move",
@@ -2207,22 +2113,20 @@
         }
       }
 
-      closeCommentPopup();
       if (!e.shiftKey && state.selection.ids.length > 0) {
         selectIds([]);
       }
       return;
     }
 
-    closeCommentPopup();
-
     if (tool === "pen" || tool === "highlighter") {
       var isHi = tool === "highlighter";
+      var penLook = getPenLook(isHi);
       interaction = {
         kind: "freehand",
         isHighlighter: isHi,
-        color: isHi ? state.toolOptions.highlighterColor : state.toolOptions.penColor,
-        strokeWidth: isHi ? state.toolOptions.highlighterWidth : state.toolOptions.penWidth,
+        color: penLook.color,
+        strokeWidth: penLook.width,
         points: [[world.x, world.y]]
       };
       renderPreviewFreehand(interaction.points, interaction.color, interaction.strokeWidth, isHi);
@@ -2240,23 +2144,6 @@
       return;
     }
 
-    if (tool === "comment") {
-      var existingPin = e.target && e.target.closest ? e.target.closest(".ann-comment[data-ann-id]") : null;
-      if (existingPin) {
-        openCommentPopup(existingPin.getAttribute("data-ann-id"));
-        return;
-      }
-      var pin = createItem({
-        type: "comment",
-        worldX: world.x - 16,
-        worldY: world.y - 16,
-        data: { title: "", text: "", resolved: false, color: "#f59e0b" }
-      });
-      finishCreation(pin, false);
-      openCommentPopup(pin.id);
-      return;
-    }
-
     if (tool === "connector") {
       var startEp = findSnapTarget(world.x, world.y, null);
       interaction = {
@@ -2265,11 +2152,10 @@
         startEp: startEp,
         endEp: { kind: "point", id: null, rx: 0, ry: 0, x: world.x, y: world.y }
       };
-      renderPreviewConnector(world, world, state.toolOptions.connectorStyle, "#2563eb");
       return;
     }
 
-    if (tool === "sticky" || tool === "text" || tool === "shape" || tool === "frame") {
+    if (tool === "sticky" || tool === "text" || tool === "shape") {
       interaction = {
         kind: "box-create",
         tool: tool,
@@ -2287,7 +2173,7 @@
     if (interaction.kind === "move") {
       var dx = world.x - interaction.startWorld.x;
       var dy = world.y - interaction.startWorld.y;
-      if (!interaction.moved && Math.hypot(dx, dy) < 2) return;
+      if (!interaction.moved && getScreenDistance(interaction.startWorld, world) < DRAG_THRESHOLD) return;
       interaction.moved = true;
       var item = findItemById(interaction.itemId);
       if (!item) return;
@@ -2305,14 +2191,18 @@
       return;
     }
 
+    if (interaction.kind === "bend-drag") {
+      updateBendDrag(interaction, world);
+      return;
+    }
+
     if (interaction.kind === "resize") {
-      var rItem = findItemById(interaction.itemId);
-      if (!rItem) return;
-      var rdx = world.x - interaction.startWorld.x;
-      var rdy = world.y - interaction.startWorld.y;
-      rItem.width = Math.max(rItem.type === "frame" ? 140 : 60, Math.round(interaction.origRect.width + rdx));
-      rItem.height = Math.max(rItem.type === "frame" ? 100 : 36, Math.round(interaction.origRect.height + rdy));
-      renderAnnotations();
+      updateResize(interaction, world);
+      return;
+    }
+
+    if (interaction.kind === "rotate") {
+      updateRotation(interaction, world, e.shiftKey);
       return;
     }
 
@@ -2336,7 +2226,7 @@
     if (interaction.kind === "connector") {
       var endEp = findSnapTarget(world.x, world.y, null);
       interaction.endEp = endEp;
-      renderPreviewConnector(interaction.startWorld, world, state.toolOptions.connectorStyle, "#2563eb");
+      renderPreviewConnector(interaction.startWorld, world);
       return;
     }
 
@@ -2347,14 +2237,12 @@
       var bw = Math.abs(world.x - interaction.startWorld.x);
       var bh = Math.abs(world.y - interaction.startWorld.y);
       var opts = state.toolOptions;
-      if (interaction.tool === "frame") {
-        renderPreviewShape(bx, by, bw, bh, opts.frameColor, "rgba(100,116,139,0.08)", true);
-      } else if (interaction.tool === "sticky") {
-        renderPreviewShape(bx, by, bw, bh, "#ca8a04", opts.stickyColor, false);
+      if (interaction.tool === "sticky") {
+        renderPreviewBox(bx, by, bw, bh, "#ca8a04", opts.stickyColor, false);
       } else if (interaction.tool === "shape") {
-        renderPreviewShape(bx, by, bw, bh, opts.shapeStroke, opts.shapeFill, false);
+        renderPreviewShape(bx, by, bw, bh);
       } else {
-        renderPreviewShape(bx, by, bw, bh, "#2563eb", "transparent", true);
+        renderPreviewBox(bx, by, bw, bh, "#2563eb", "transparent", true);
       }
     }
   }
@@ -2384,7 +2272,12 @@
       return;
     }
 
-    if (act.kind === "resize") {
+    if (act.kind === "bend-drag") {
+      finishBendDrag(act);
+      return;
+    }
+
+    if (act.kind === "resize" || act.kind === "rotate") {
       commitHistory(act.beforeJson);
       renderAnnotations();
       return;
@@ -2431,22 +2324,11 @@
     }
 
     if (act.kind === "connector") {
-      if (Math.hypot(world.x - act.startWorld.x, world.y - act.startWorld.y) < 6) {
+      if (getScreenDistance(act.startWorld, world) < 6) {
         return;
       }
       var endEp = findSnapTarget(world.x, world.y, null);
-      var connector = createItem({
-        type: "connector",
-        data: {
-          style: state.toolOptions.connectorStyle,
-          color: "#2563eb",
-          strokeWidth: 2.5,
-          arrowEnd: true,
-          label: "",
-          start: act.startEp,
-          end: endEp
-        }
-      });
+      var connector = createItem({ type: "connector", data: getNewLineData(act.startEp, endEp) });
       finishCreation(connector, false);
       return;
     }
@@ -2478,52 +2360,14 @@
           data: { text: "", color: "#0f172a", fontSize: state.toolOptions.fontSize }
         });
       } else if (act.tool === "shape") {
+        var usual = StudyMap.shapeOutline.getUsualSize(state.toolOptions.shapeType);
         created = createItem({
           type: "shape",
           worldX: x,
           worldY: y,
-          width: isClick ? 180 : Math.max(60, Math.round(dragW)),
-          height: isClick ? 110 : Math.max(48, Math.round(dragH)),
-          data: {
-            shapeType: state.toolOptions.shapeType,
-            strokeColor: state.toolOptions.shapeStroke,
-            fillColor: state.toolOptions.shapeFill,
-            strokeWidth: 2,
-            text: ""
-          }
-        });
-      } else if (act.tool === "frame") {
-        var fw = isClick ? 360 : Math.max(140, Math.round(dragW));
-        var fh = isClick ? 240 : Math.max(100, Math.round(dragH));
-        var capturedIds = [];
-        if (!isClick) {
-          var nodes = state.tree.nodes || {};
-          Object.keys(nodes).forEach(function (nid) {
-            var nr = getNodeRect(nid);
-            if (!nr) return;
-            var ncx = nr.x + nr.width / 2;
-            var ncy = nr.y + nr.height / 2;
-            var centerInside = ncx >= x && ncx <= x + fw && ncy >= y && ncy <= y + fh;
-            var fullyInside = nr.x >= x && nr.x + nr.width <= x + fw &&
-              nr.y >= y && nr.y + nr.height <= y + fh;
-            if (centerInside || fullyInside) {
-              capturedIds.push(nid);
-            }
-          });
-          capturedIds.sort();
-        }
-        created = createItem({
-          type: "frame",
-          worldX: x,
-          worldY: y,
-          width: fw,
-          height: fh,
-          data: {
-            title: "Frame",
-            nodeIds: capturedIds,
-            padding: 40,
-            color: state.toolOptions.frameColor
-          }
+          width: isClick ? usual.width : Math.max(60, Math.round(dragW)),
+          height: isClick ? usual.height : Math.max(48, Math.round(dragH)),
+          data: getNewShapeData()
         });
       }
       if (created) finishCreation(created, true);
@@ -2531,20 +2375,18 @@
   }
 
   function handleDoubleClick(e) {
-    var itemEl = e.target && e.target.closest ? e.target.closest(".ann-item[data-ann-id]") : null;
+    var itemEl = e.target && e.target.closest
+      ? e.target.closest(".ann-item[data-ann-id], .ann-bend-handle, .ann-mid-handle")
+      : null;
     if (!itemEl) return;
     var state = ensureState();
     if (state.mode !== "annotate") return;
     e.stopPropagation();
     e.preventDefault();
-    var id = itemEl.getAttribute("data-ann-id");
+    var id = itemEl.getAttribute("data-ann-id") || itemEl.getAttribute("data-connector-id");
     var item = findItemById(id);
     if (!item || item.locked) return;
-    if (item.type === "comment") {
-      openCommentPopup(item.id);
-    } else {
-      startInlineEdit(item.id);
-    }
+    startInlineEdit(item.id);
   }
 
   function handleEscapeCapture(e) {
@@ -2563,16 +2405,10 @@
       interaction = null;
       clearPreview();
       // Drags edit items live, so cancelling has to put the original positions back
-      if (["move", "resize", "connector-drag"].indexOf(cancelled.kind) !== -1) {
+      if (["move", "resize", "rotate", "connector-drag", "bend-drag"].indexOf(cancelled.kind) !== -1) {
         applyItemsSnapshot(cancelled.beforeJson);
       }
       renderAnnotations();
-      return;
-    }
-    if (state.ui.activeCommentId) {
-      e.preventDefault();
-      e.stopPropagation();
-      closeCommentPopup();
       return;
     }
     if (state.ui.searchOpen) {
@@ -2623,6 +2459,7 @@
       viewport.addEventListener("pointerdown", handlePointerDown);
       viewport.addEventListener("dblclick", handleDoubleClick, true);
     }
+    global.addEventListener("pointerdown", finishOptionChange, true);
     global.addEventListener("pointermove", handlePointerMove);
     global.addEventListener("pointerup", handlePointerUp);
     global.addEventListener("pointercancel", handlePointerUp);
@@ -2651,62 +2488,12 @@
     bindClick("btn-redo", redo);
     // Panel and search toggle buttons are wired once in core_canvas.js; the search itself in search_panel.js
 
-    var bindOption = function (id, handler) {
-      var el = document.getElementById(id);
-      if (!el) return;
-      el.addEventListener("input", function () { handler(el.value, false); });
-      el.addEventListener("change", function () { handler(el.value, true); });
-    };
-
-    bindOption("opt-sticky-color", function (val, commit) {
-      ensureState().toolOptions.stickyColor = val;
-      applyOptionToSelected(["sticky"], "color", val, commit);
-    });
-    bindOption("opt-font-size", function (val, commit) {
-      var fs = clamp(numOr(val, 15), 10, 72);
-      ensureState().toolOptions.fontSize = fs;
-      applyOptionToSelected(["sticky", "text"], "fontSize", fs, commit);
-    });
-    bindOption("opt-pen-color", function (val, commit) {
-      var st = ensureState();
-      if (st.tool === "highlighter") st.toolOptions.highlighterColor = val;
-      else st.toolOptions.penColor = val;
-      applyOptionToSelected(["freehand", "text"], "color", val, commit);
-    });
-    bindOption("opt-pen-width", function (val, commit) {
-      var st = ensureState();
-      var pw = clamp(numOr(val, 3), 1, 60);
-      if (st.tool === "highlighter") st.toolOptions.highlighterWidth = pw;
-      else st.toolOptions.penWidth = pw;
-      applyOptionToSelected(["freehand"], "strokeWidth", pw, commit);
-    });
-    bindOption("opt-shape-type", function (val, commit) {
-      ensureState().toolOptions.shapeType = val;
-      applyOptionToSelected(["shape"], "shapeType", val, commit);
-    });
-    bindOption("opt-shape-stroke", function (val, commit) {
-      ensureState().toolOptions.shapeStroke = val;
-      applyOptionToSelected(["shape"], "strokeColor", val, commit);
-    });
-    bindOption("opt-shape-fill", function (val, commit) {
-      ensureState().toolOptions.shapeFill = val;
-      applyOptionToSelected(["shape"], "fillColor", val, commit);
-    });
-    bindOption("opt-connector-style", function (val, commit) {
-      ensureState().toolOptions.connectorStyle = val;
-      applyOptionToSelected(["connector"], "style", val, commit);
-    });
-    bindOption("opt-frame-color", function (val, commit) {
-      ensureState().toolOptions.frameColor = val;
-      applyOptionToSelected(["frame"], "color", val, commit);
-    });
-
     if (StudyMap.bus && typeof StudyMap.bus.on === "function") {
       StudyMap.bus.on("layout:updated", function () {
         renderAnnotations();
       });
       StudyMap.bus.on("viewport:changed", function () {
-        positionCommentPopupIfOpen();
+        fitLinesToZoom();
       });
       StudyMap.bus.on("mode:change", function (payload) {
         var mode = payload && payload.mode ? payload.mode : ensureState().mode;
@@ -2716,16 +2503,10 @@
           if (ensureState().selection.editingId) {
             finishInlineEdit(ensureState().selection.editingId, inlineEditOriginal, true);
           }
-          closeCommentPopup();
         }
-        syncToolOptionInputs();
-      });
-      StudyMap.bus.on("tool:change", function () {
-        syncToolOptionInputs();
       });
       StudyMap.bus.on("escape:pressed", function () {
         var st = ensureState();
-        if (st.ui.activeCommentId) closeCommentPopup();
         if (st.ui.searchOpen) StudyMap.canvas.closeSearch();
         if (st.selection.ids.length > 0) selectIds([]);
       });
@@ -2739,8 +2520,12 @@
       initialized = true;
       wireControls();
     }
-    syncToolOptionInputs();
     renderAnnotations();
+  }
+
+  // While something is being moved, the toolbar of a line stays out of the way
+  function isDragging() {
+    return Boolean(interaction && interaction.moved);
   }
 
   // === Export ===
@@ -2750,6 +2535,11 @@
     createItem: createItem,
     updateItem: updateItem,
     deleteSelected: deleteSelected,
+    duplicateSelectedLines: duplicateSelectedLines,
+    applyOptionToSelected: applyOptionToSelected,
+    finishOptionChange: finishOptionChange,
+    startInlineEdit: startInlineEdit,
+    isDragging: isDragging,
     selectIds: selectIds,
     toggleLock: toggleLock,
     toggleVisible: toggleVisible,
@@ -2758,12 +2548,12 @@
     undo: undo,
     redo: redo,
     getItemWorldRect: getItemWorldRect,
+    getItemBounds: getItemBounds,
+    getLineReach: getLineReach,
     resolveConnectorEndpoints: resolveConnectorEndpoints,
     renderAnnotations: renderAnnotations,
-    openCommentPopup: openCommentPopup,
-    closeCommentPopup: closeCommentPopup,
     showToast: showToast,
-    normalizeItem: normalizeItem,
+    normalizeSavedItems: normalizeSavedItems,
     applyToolOptions: applyToolOptions,
     clearAll: clearAll
   };

@@ -32,6 +32,7 @@ from annotation_data import (
     find_lost_page_ids,
     find_notes_file,
     has_notes,
+    render_annotation_data,
     safe_script_json,
     utc_now_iso,
 )
@@ -365,7 +366,16 @@ def render_viewer_html(tree_data: dict[str, Any]) -> str:
         "style.css",
         "core_canvas.js",
         "layout_engine.js",
+        "connector_geometry.js",
+        "shape_outline.js",
+        "rotation.js",
+        "image_store.js",
+        "image_view.js",
         "annotation_engine.js",
+        "color_palette.js",
+        "tool_panel.js",
+        "line_toolbar.js",
+        "image_paste.js",
         "search_panel.js",
         "page_nav.js",
         "page_state.js",
@@ -390,7 +400,16 @@ def render_viewer_html(tree_data: dict[str, Any]) -> str:
         [
             contents["core_canvas.js"],
             contents["layout_engine.js"],
+            contents["connector_geometry.js"],
+            contents["shape_outline.js"],
+            contents["rotation.js"],
+            contents["image_store.js"],
+            contents["image_view.js"],
             contents["annotation_engine.js"],
+            contents["color_palette.js"],
+            contents["tool_panel.js"],
+            contents["line_toolbar.js"],
+            contents["image_paste.js"],
             contents["search_panel.js"],
             contents["page_nav.js"],
             contents["page_state.js"],
@@ -414,14 +433,9 @@ def to_study_edition(html_out: str) -> str:
 
 
 def write_viewer_html(out_path: Path, html_out: str, annotation_data: dict[str, Any]) -> None:
-    annotation_block = (
-        '<script id="annotation-data" type="application/json">\n'
-        f"{safe_script_json(annotation_data)}\n"
-        "</script>"
-    )
-    html_out = html_out.replace("<!-- STUDY_MAP_ANNOTATION_DATA -->", annotation_block, 1)
-    with out_path.open("w", encoding="utf-8", newline="\n") as fh:
-        fh.write(html_out)
+    before, after = html_out.encode("utf-8").split(b"<!-- STUDY_MAP_ANNOTATION_DATA -->", 1)
+    with out_path.open("wb") as fh:
+        fh.writelines([before, *render_annotation_data(annotation_data), after])
 
 
 # === Notes ===

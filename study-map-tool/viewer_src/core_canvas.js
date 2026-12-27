@@ -44,19 +44,8 @@
   const state = {
     mode: "nav",
     tool: "select",
-    toolOptions: {
-      stickyColor: "#fef08a",
-      fontSize: 15,
-      penColor: "#ef4444",
-      penWidth: 3,
-      highlighterColor: "#fde047",
-      highlighterWidth: 18,
-      shapeType: "rect",
-      shapeStroke: "#2563eb",
-      shapeFill: "#eff6ff",
-      connectorStyle: "bezier",
-      frameColor: "#64748b"
-    },
+    // Filled in by annotation_engine.js, which holds the defaults
+    toolOptions: {},
     activeInteractNodeId: null,
     viewport: {
       panX: 80,
@@ -72,6 +61,8 @@
       nodes: {}
     },
     pageStates: {},
+    // The data of the pasted images, by the id that a note of the type "image" holds
+    images: {},
     annotations: {
       version: 1,
       updatedAt: "",
@@ -93,9 +84,7 @@
     },
     ui: {
       layerPanelOpen: false,
-      framePanelOpen: false,
       searchOpen: false,
-      activeCommentId: null,
       dirty: false
     }
   };
@@ -461,10 +450,10 @@
 
     const anns = StudyMap.annotations;
     const items = (state.annotations && state.annotations.items) || [];
-    if (anns && typeof anns.getItemWorldRect === "function") {
+    if (anns && typeof anns.getItemBounds === "function") {
       items.forEach(function (item) {
         if (!item || item.visible === false) return;
-        const r = anns.getItemWorldRect(item);
+        const r = anns.getItemBounds(item);
         if (r && Number.isFinite(r.x) && Number.isFinite(r.y)) {
           minX = Math.min(minX, r.x);
           minY = Math.min(minY, r.y);
@@ -611,16 +600,16 @@
     // Draw annotations
     const anns = StudyMap.annotations;
     const items = (state.annotations && state.annotations.items) || [];
-    if (anns && typeof anns.getItemWorldRect === "function") {
+    if (anns && typeof anns.getItemBounds === "function") {
       items.forEach(function (item) {
         if (!item || item.visible === false) return;
-        const r = anns.getItemWorldRect(item);
+        const r = anns.getItemBounds(item);
         if (!r || !Number.isFinite(r.x)) return;
         const ax = r.x * miniScale + offsetX;
         const ay = r.y * miniScale + offsetY;
         const aw = Math.max(3, (r.width || 8) * miniScale);
         const ah = Math.max(3, (r.height || 8) * miniScale);
-        ctx.fillStyle = item.type === "frame" ? "rgba(100, 116, 139, 0.25)" : "rgba(245, 158, 11, 0.7)";
+        ctx.fillStyle = "rgba(245, 158, 11, 0.7)";
         ctx.fillRect(ax, ay, aw, ah);
       });
     }
@@ -857,25 +846,36 @@
     bus.emit("ui:panels", { layerPanelOpen: state.ui.layerPanelOpen });
   }
 
-  function toggleFramePanel() {
-    state.ui.framePanelOpen = !state.ui.framePanelOpen;
-    if (dom.framePanel) {
-      dom.framePanel.classList.toggle("is-hidden", !state.ui.framePanelOpen);
+  // === Full Screen ===
+  function toggleFullscreen() {
+    const doc = global.document;
+    if (doc.fullscreenElement) {
+      doc.exitFullscreen();
+      return;
     }
-    if (dom.btnToggleFrames) {
-      dom.btnToggleFrames.classList.toggle("is-active", state.ui.framePanelOpen);
-    }
-    bus.emit("ui:panels", { framePanelOpen: state.ui.framePanelOpen });
+    doc.documentElement.requestFullscreen().then(keepEscapeKey, function () {
+      StudyMap.annotations.showToast("全画面にできませんでした");
+    });
+  }
+
+  // In full screen, browsers use Escape to leave it and the viewer never gets the key. Browsers that can
+  // hand the key over do so, and handleEscape leaves full screen as its last step.
+  function keepEscapeKey() {
+    const keyboard = global.navigator.keyboard;
+    if (keyboard && keyboard.lock) keyboard.lock(["Escape"]).catch(function () {});
+  }
+
+  function renderFullscreenButton() {
+    const isFullscreen = Boolean(global.document.fullscreenElement);
+    dom.btnFullscreen.classList.toggle("is-active", isFullscreen);
+    dom.btnFullscreen.setAttribute("aria-pressed", String(isFullscreen));
+    dom.btnFullscreen.title = isFullscreen ? "全画面表示を終了" : "全画面表示";
   }
 
   // === Keyboard & Cross-Frame Shortcut Dispatch ===
   function handleEscape() {
     if (state.selection && state.selection.editingId) {
       bus.emit("escape:pressed", { stage: "editing" });
-      return;
-    }
-    if (state.ui.activeCommentId) {
-      bus.emit("escape:pressed", { stage: "comment" });
       return;
     }
     if (state.ui.searchOpen) {
@@ -888,7 +888,9 @@
     }
     if (state.mode !== "nav") {
       setMode("nav");
+      return;
     }
+    if (global.document.fullscreenElement) global.document.exitFullscreen();
   }
 
   function handleShortcut(payload, originalEvent) {
@@ -953,8 +955,8 @@
     }
 
     if (ctrlOrMeta || alt) return;
-    // Never treat letters as shortcuts while a text editor or comment is open
-    if (state.selection.editingId || state.ui.activeCommentId) return;
+    // Never treat letters as shortcuts while a text editor is open
+    if (state.selection.editingId) return;
 
     switch (lower) {
       case "h":
@@ -981,10 +983,6 @@
         if (originalEvent) originalEvent.preventDefault();
         activateTool("pen");
         break;
-      case "c":
-        if (originalEvent) originalEvent.preventDefault();
-        activateTool("comment");
-        break;
       case "s":
         if (originalEvent) originalEvent.preventDefault();
         activateTool("shape");
@@ -992,10 +990,6 @@
       case "l":
         if (originalEvent) originalEvent.preventDefault();
         activateTool("connector");
-        break;
-      case "f":
-        if (originalEvent) originalEvent.preventDefault();
-        activateTool("frame");
         break;
       case "0":
         if (originalEvent) originalEvent.preventDefault();
@@ -1127,11 +1121,13 @@
     if (dom.btnFitAll) {
       dom.btnFitAll.addEventListener("click", fitAll);
     }
+    if (dom.btnFullscreen) {
+      dom.btnFullscreen.hidden = !global.document.fullscreenEnabled;
+      dom.btnFullscreen.addEventListener("click", toggleFullscreen);
+      global.document.addEventListener("fullscreenchange", renderFullscreenButton);
+    }
     if (dom.btnToggleLayers) {
       dom.btnToggleLayers.addEventListener("click", toggleLayerPanel);
-    }
-    if (dom.btnToggleFrames) {
-      dom.btnToggleFrames.addEventListener("click", toggleFramePanel);
     }
     if (dom.btnToggleSearch) {
       dom.btnToggleSearch.addEventListener("click", function () {
@@ -1231,11 +1227,10 @@
     dom.interactBanner = doc.getElementById("interact-banner");
     dom.btnExitInteract = doc.getElementById("btn-exit-interact");
     dom.btnFitAll = doc.getElementById("btn-fit-all");
+    dom.btnFullscreen = doc.getElementById("btn-fullscreen");
     dom.btnToggleLayers = doc.getElementById("btn-toggle-layers");
-    dom.btnToggleFrames = doc.getElementById("btn-toggle-frames");
     dom.btnToggleSearch = doc.getElementById("btn-toggle-search");
     dom.layerPanel = doc.getElementById("layer-panel");
-    dom.framePanel = doc.getElementById("frame-panel");
     dom.searchBar = doc.getElementById("search-bar");
     dom.searchInput = doc.getElementById("search-input");
     dom.searchClose = doc.getElementById("search-close");

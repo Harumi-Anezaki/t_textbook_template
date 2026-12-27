@@ -293,7 +293,6 @@ def test_viewer_accordion_resize_anchor_compensation_and_annotation_tracking(vie
     ("button", "panel"),
     [
         ("#btn-toggle-layers", "#layer-panel"),
-        ("#btn-toggle-frames", "#frame-panel"),
         ("#btn-toggle-search", "#search-bar"),
     ],
 )
@@ -305,6 +304,55 @@ def test_viewer_panel_buttons_toggle_once_per_click(viewer_page: Page, button: s
     viewer_page.locator(button).click()
     assert not viewer_page.locator(panel).is_visible()
     assert viewer_page.evaluate(has_active, button) is False
+
+
+def test_viewer_full_screen_button_and_escape(viewer_page: Page) -> None:
+    page = viewer_page
+    button = page.locator("#btn-fullscreen")
+    # Key presses of a test never reach the browser's own Escape handling, so the request to keep the key is recorded
+    page.evaluate(
+        """() => { window.__keptKeys = []; Keyboard.prototype.lock = (keys) => {
+            window.__keptKeys.push(keys); return Promise.resolve(); }; }"""
+    )
+
+    def wait_for_full_screen(on: bool) -> None:
+        page.wait_for_function("(on) => Boolean(document.fullscreenElement) === on", arg=on)
+        page.wait_for_selector(f'#btn-fullscreen[aria-pressed="{str(on).lower()}"]')
+
+    # The two buttons stand side by side at the right end
+    assert page.locator(".zoom-controls button").all_inner_texts()[-2:] == ["全体", "全画面"]
+
+    # The button turns full screen on and off, and leaves the view as it is
+    view = page.evaluate("() => JSON.stringify(window.StudyMap.state.viewport)")
+    button.click()
+    wait_for_full_screen(True)
+    assert page.evaluate("() => document.fullscreenElement === document.documentElement")
+    assert page.evaluate("() => window.__keptKeys") == [["Escape"]]
+    button.click()
+    wait_for_full_screen(False)
+    assert page.evaluate("() => JSON.stringify(window.StudyMap.state.viewport)") == view
+
+    # Escape first ends what it ends in a window, and leaves full screen when nothing else is left
+    page.keyboard.press("v")
+    button.click()
+    wait_for_full_screen(True)
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => [window.StudyMap.state.mode, Boolean(document.fullscreenElement)]") == ["nav", True]
+    page.keyboard.press("Escape")
+    wait_for_full_screen(False)
+
+    # A refused request is reported
+    page.evaluate("() => { document.documentElement.requestFullscreen = () => Promise.reject(new TypeError('no')); }")
+    button.click()
+    page.wait_for_selector(".toast >> text=全画面にできませんでした")
+
+    # Browsers without full screen do not show the button
+    page.add_init_script("Object.defineProperty(Document.prototype, 'fullscreenEnabled', { value: false });")
+    page.reload()
+    page.wait_for_function("() => Boolean(window.StudyMap && window.StudyMap.canvas)")
+    assert button.is_hidden()
+    assert page.locator("#btn-fit-all").is_visible()
 
 
 @pytest.mark.parametrize("size", [(900, 600), (1280, 800), (1920, 1080)])
@@ -335,9 +383,11 @@ def test_viewer_bars_do_not_overlap(viewer_page: Page, size: tuple[int, int]) ->
     for selector in ("#toolbar", "#tool-rail", "#layer-panel", "#search-bar"):
         assert not overlap("#page-nav", selector), selector
 
-    viewer_page.locator('button[data-tool="shape"]').click()
-    assert not overlap("#toolbar", "#tool-options-bar")
-    assert not overlap("#tool-rail", "#tool-options-bar")
+    # The layer list moves aside for the settings of each tool
+    for tool in ("connector", "text", "sticky", "pen", "shape"):
+        viewer_page.locator(f'button[data-tool="{tool}"]').click()
+        for selector in ("#toolbar", "#tool-rail", "#layer-panel"):
+            assert not overlap(".tool-panel-bar", selector), (tool, selector)
 
 
 def test_viewer_interact_mode_never_picks_a_target(viewer_page: Page) -> None:

@@ -48,12 +48,9 @@
     if (!raw || typeof raw !== "object" || !Array.isArray(raw.items)) {
       return emptyPayload();
     }
-    var normalizer = StudyMap.annotations && typeof StudyMap.annotations.normalizeItem === "function"
-      ? StudyMap.annotations.normalizeItem
-      : null;
-    var items = raw.items.map(function (it, idx) {
-      return normalizer ? normalizer(it, idx + 1) : cloneJson(it);
-    });
+    var items = StudyMap.annotations && typeof StudyMap.annotations.normalizeSavedItems === "function"
+      ? StudyMap.annotations.normalizeSavedItems(raw.items)
+      : cloneJson(raw.items);
     var payload = {
       version: 1,
       updatedAt: typeof raw.updatedAt === "string" && raw.updatedAt ? raw.updatedAt : new Date(0).toISOString(),
@@ -205,6 +202,7 @@
 
   // === Template Snapshot & Serialization ===
   function captureCleanTemplate() {
+    StudyMap.imageStore.takeFromPage();
     if (!cleanTemplateHtml && document.documentElement) {
       cleanTemplateHtml = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
     }
@@ -271,7 +269,9 @@
       outputHtml = template + "\n" + scriptTag + "\n";
     }
 
-    return { payload: payload, blob: new Blob([outputHtml], { type: "text/html;charset=utf-8" }) };
+    var imagesAt = outputHtml.indexOf(scriptTag) + scriptTag.length;
+    var parts = [outputHtml.slice(0, imagesAt)].concat(StudyMap.imageStore.getFileParts(), outputHtml.slice(imagesAt));
+    return { payload: payload, blob: new Blob(parts, { type: "text/html;charset=utf-8" }) };
   }
 
   function downloadBlob(blob) {
@@ -340,6 +340,7 @@
     return AUTOSAVE_KEY_PREFIX + (isPublicEdition() ? PUBLIC_AUTOSAVE_TAG : "") + encodeURIComponent(path);
   }
 
+  // localStorage is too small for images. They are kept by image_store.js
   function writeAutosaveRecord(payload, baselineUpdatedAt) {
     try {
       var record = {
@@ -360,6 +361,7 @@
       autosaveTimer = null;
     }
     var payload = serializeAnnotations();
+    StudyMap.imageStore.autosave();
     return writeAutosaveRecord(payload, embeddedBaseline ? embeddedBaseline.updatedAt : "");
   }
 
@@ -398,6 +400,7 @@
       var embeddedTs = Date.parse(embeddedBaseline.updatedAt || 0) || 0;
       if (savedTs >= embeddedTs) {
         pendingRestoreData = normalizedSaved;
+        StudyMap.imageStore.loadAutosaved();
         showAutosaveBanner();
       }
     } catch (_) {
@@ -450,6 +453,7 @@
   function dismissAutosave() {
     pendingRestoreData = null;
     hideAutosaveBanner();
+    StudyMap.imageStore.clearAutosaved();
     try {
       global.localStorage.removeItem(getAutosaveKey());
     } catch (_) {
@@ -561,6 +565,18 @@
     }
     if (sm.annotations && typeof sm.annotations.init === "function") {
       sm.annotations.init();
+    }
+    if (sm.toolPanel && typeof sm.toolPanel.init === "function") {
+      sm.toolPanel.init();
+    }
+    if (sm.lineToolbar && typeof sm.lineToolbar.init === "function") {
+      sm.lineToolbar.init();
+    }
+    if (sm.imageView && typeof sm.imageView.init === "function") {
+      sm.imageView.init();
+    }
+    if (sm.imagePaste && typeof sm.imagePaste.init === "function") {
+      sm.imagePaste.init();
     }
     if (sm.search && typeof sm.search.init === "function") {
       sm.search.init();
