@@ -292,8 +292,8 @@ def test_viewer_accordion_resize_anchor_compensation_and_annotation_tracking(vie
 @pytest.mark.parametrize(
     ("button", "panel"),
     [
-        ("#btn-toggle-layers", "#layer-panel"),
         ("#btn-toggle-search", "#search-bar"),
+        ("#btn-toggle-records", "#record-panel"),
     ],
 )
 def test_viewer_panel_buttons_toggle_once_per_click(viewer_page: Page, button: str, panel: str) -> None:
@@ -355,39 +355,194 @@ def test_viewer_full_screen_button_and_escape(viewer_page: Page) -> None:
     assert page.locator("#btn-fit-all").is_visible()
 
 
-@pytest.mark.parametrize("size", [(900, 600), (1280, 800), (1920, 1080)])
-def test_viewer_bars_do_not_overlap(viewer_page: Page, size: tuple[int, int]) -> None:
-    viewer_page.set_viewport_size({"width": size[0], "height": size[1]})
+# What lies over the map, looked up every few pixels
+_OVER_THE_MAP = """() => {
+    const map = document.querySelector('#canvas-viewport').getBoundingClientRect();
+    const found = new Set();
+    for (let x = 2; x < map.right; x += 20) {
+        for (let y = 2; y < map.bottom; y += 10) {
+            const element = document.elementFromPoint(x, y);
+            if (!element.closest('#canvas-viewport')) found.add(element.id || element.className);
+        }
+    }
+    return [...found]; }"""
+
+
+# The lowest windows of each way in which the bar shows its buttons, and a large one
+@pytest.mark.parametrize("size", [(768, 400), (900, 451), (768, 586), (1280, 726), (1920, 1080)])
+def test_viewer_side_bar_leaves_the_rest_of_the_window_to_the_pages(viewer_page: Page, size: tuple[int, int]) -> None:
+    page = viewer_page
+    width, height = size
+    page.set_viewport_size({"width": width, "height": height})
 
     def box(selector: str) -> dict[str, float]:
-        found = viewer_page.locator(selector).bounding_box()
+        found = page.locator(selector).bounding_box()
         assert found is not None, selector
         return found
 
-    def overlap(first: str, second: str) -> bool:
-        return _nodes_overlap([box(first), box(second)])
+    bar = box("#side-bar")
+    groups = ("#toolbar", "#mode-switch", "#tool-rail", "#history-bar")
+    fixed = ("#btn-save", *groups, ".zoom-controls")
+    places = [box(part) for part in fixed]
+    assert bar["width"] < 200 and (bar["x"] + bar["width"], bar["y"], bar["height"]) == (width, 0, height)
+    assert box("#canvas-viewport") == {"x": 0, "y": 0, "width": bar["x"], "height": height}
 
-    viewer_page.evaluate("() => window.StudyMap.canvas.setMode('interact')")
-    viewer_page.locator("#btn-toggle-layers").click()
-    viewer_page.locator("#btn-toggle-search").click()
-    assert box("#toolbar")["height"] < 60
-    for selector in ("#tool-rail", "#interact-banner", "#layer-panel", "#search-bar"):
-        assert not overlap("#toolbar", selector), selector
-    for selector in ("#interact-banner", "#layer-panel", "#minimap"):
-        assert not overlap("#tool-rail", selector), selector
-    assert not overlap("#interact-banner", "#layer-panel")
+    def check(*opened: str) -> None:
+        # One below the other in the bar. What appears moves none of the buttons away from the pointer
+        parts = [box(part) for part in (*groups, "#minimap")]
+        assert all(part["x"] > bar["x"] and part["x"] + part["width"] < width for part in parts), (opened, parts)
+        assert all(part["y"] + part["height"] < below["y"] for part, below in zip(parts, parts[1:])), (opened, parts)
+        assert parts[0]["y"] > 0 and parts[-1]["y"] + parts[-1]["height"] < height, (opened, parts)
+        assert [box(part) for part in fixed] == places, opened
+        # What opens stands beside the bar
+        shown = [bar, *(box(part) for part in opened)]
+        assert not _nodes_overlap(shown), (opened, shown)
+        assert all(part["x"] >= 0 and part["y"] >= 0 and part["y"] + part["height"] <= height for part in shown), (
+            opened, shown)
 
-    # The previous / next bar takes the banner's place once a page is chosen
-    viewer_page.evaluate("() => window.StudyMap.canvas.setMode('interact', 'node-01-01-01')")
-    assert viewer_page.locator("#interact-banner").is_hidden()
-    for selector in ("#toolbar", "#tool-rail", "#layer-panel", "#search-bar"):
-        assert not overlap("#page-nav", selector), selector
+    check()
+    assert page.evaluate(_OVER_THE_MAP) == []
+    cards = page.evaluate("""() => { window.StudyMap.canvas.fitAll();
+        return [...document.querySelectorAll('.node-card')].map((card) => card.getBoundingClientRect().toJSON()); }""")
+    assert min(card["left"] for card in cards) > 39 and max(card["right"] for card in cards) < bar["x"] - 39
+    assert min(card["top"] for card in cards) > 39 and max(card["bottom"] for card in cards) < height - 39
 
-    # The layer list moves aside for the settings of each tool
+    # The hint, and the buttons for the pages that take its place, stand above the overview
+    page.locator('button[data-mode="interact"]').click()
+    assert page.locator("#interact-banner").is_visible() and page.locator("#page-nav").is_hidden()
+    check()
+    page.evaluate("() => window.StudyMap.canvas.setMode('interact', 'node-01-01-01')")
+    assert page.locator("#interact-banner").is_hidden() and page.locator("#page-nav").is_visible()
+    check()
+    assert page.evaluate(_OVER_THE_MAP) == []
+
+    # However deep a page lies, its whole number can be read, and nothing below it moves
+    number = page.locator("#page-nav-number")
+    below = ("#page-nav-position", ".page-nav-read", "#btn-page-prev", "#btn-page-next")
+    rest = [box(part) for part in below]
+    for levels, lines in ((1, 1), (4, 1), (7, 1), (8, 2), (14, 2)):
+        path = "-".join(["02"] * levels)
+        page.evaluate(
+            """(path) => { window.StudyMap.state.tree.nodes['node-01-01-01'].path = path;
+                window.StudyMap.bus.emit('records:changed'); }""",
+            path,
+        )
+        assert number.text_content() == path
+        assert number.evaluate("(element) => element.scrollWidth <= element.clientWidth"), levels
+        assert box("#page-nav-number")["height"] == 16 * lines, levels
+        assert [box(part) for part in below] == rest, levels
+        check()
+
+    # One panel is open at a time, however much it holds
+    panels = {"#btn-toggle-search": "#search-bar", "#btn-toggle-records": "#record-panel"}
+    for button, panel in [*panels.items(), *panels.items()]:
+        page.locator(button).click()
+        if panel == "#search-bar":
+            page.locator("#search-input").fill("の")
+            page.wait_for_selector("#search-results .search-result-row")
+        assert [other for other in panels.values() if page.locator(other).is_visible()] == [panel]
+        check(panel)
+
+    # The settings of a tool begin beside the first tools, also when a panel is open
     for tool in ("connector", "text", "sticky", "pen", "shape"):
-        viewer_page.locator(f'button[data-tool="{tool}"]').click()
-        for selector in ("#toolbar", "#tool-rail", "#layer-panel"):
-            assert not overlap(".tool-panel-bar", selector), (tool, selector)
+        page.locator(f'button[data-tool="{tool}"]').click()
+        check("#record-panel", ".tool-panel-bar")
+        assert 0 < box('button[data-tool="select"]')["y"] - box(".tool-panel-bar")["y"] < 10, tool
+    page.locator('[data-look="shapeFill"]').click()
+    check("#record-panel", ".tool-panel-bar", "#tool-panel-popup")
+    page.locator("#btn-toggle-records").click()
+    assert page.locator("#record-panel").is_hidden()
+
+
+@pytest.mark.parametrize("height", [400, 585, 586, 725, 726])
+def test_viewer_side_bar_has_two_columns_of_buttons(viewer_page: Page, height: int) -> None:
+    page = viewer_page
+    page.set_viewport_size({"width": 1000, "height": height})
+    buttons = page.evaluate("""() => [...document.querySelectorAll('.side-group button')].map((button) => {
+        const box = button.getBoundingClientRect();
+        const name = button.querySelector('span');
+        const inside = [...button.children].map((part) => part.getBoundingClientRect()).filter((part) => part.width);
+        const { color, backgroundColor } = getComputedStyle(button);
+        return { id: button.id, mode: button.dataset.mode, look: [color, backgroundColor],
+            left: box.left, right: box.right, top: box.top, bottom: box.bottom,
+            room: [Math.min(...inside.map((part) => part.left)) - box.left, box.right - Math.max(...inside.map((part) => part.right))],
+            named: Boolean(name) && name.getClientRects().length > 0,
+            cut: button.scrollWidth > button.clientWidth || button.scrollHeight > button.clientHeight };
+    })""")
+    assert len(buttons) == 15
+    for button in buttons:
+        assert min(button["right"] - button["left"], button["bottom"] - button["top"]) >= 24 and not button["cut"], button
+        assert button["top"] >= 0 and button["bottom"] <= height, button
+
+    # Only a window too low for the names has more columns
+    is_low = height <= 585
+    assert len({button["left"] for button in buttons[1:]}) == (4 if is_low else 2)
+    assert sum(button["named"] for button in buttons) == (0 if is_low else 15)
+    assert {button["bottom"] - button["top"] > 40 for button in buttons} == {height > 725}
+
+    # Saving has the whole first row, and in a low window what the other two buttons at the top leave of it
+    save, search, records = buttons[:3]
+    assert [button["id"] for button in buttons[:3]] == ["btn-save", "btn-toggle-search", "btn-toggle-records"]
+    assert save["top"] == min(button["top"] for button in buttons)
+    assert save["right"] == max(button["right"] for button in buttons)
+    assert search["top"] == records["top"] and search["right"] < records["left"]
+    beside = [button["id"] for button in buttons[1:] if button["top"] < save["bottom"]]
+    if is_low:
+        assert beside == ["btn-toggle-search", "btn-toggle-records"] and 0 < save["left"] - records["right"] < 12
+    else:
+        assert beside == [] and save["left"] == search["left"]
+    # What it shows is in the middle of it
+    assert abs(save["room"][0] - save["room"][1]) < 1, save
+
+    # Only the mode that is on has another colour, not saving
+    assert [button["mode"] for button in buttons if button["look"] != search["look"]] == ["nav"]
+
+
+@pytest.mark.parametrize("height", [500, 700, 800])
+def test_viewer_side_bar_has_lines_between_its_groups(viewer_page: Page, height: int) -> None:
+    page = viewer_page
+    page.set_viewport_size({"width": 1280, "height": height})
+    # The room of the buttons of each group. The overview is the last group
+    groups = page.evaluate("""() => ['#save-bar', '#toolbar', '#mode-switch', '#tool-rail', '#history-bar', '#minimap'].map((group) => {
+        const boxes = [...document.querySelectorAll(`${group} button, ${group} canvas`)]
+            .filter((part) => part.offsetParent).map((part) => part.getBoundingClientRect());
+        return { left: Math.min(...boxes.map((box) => box.left)), right: Math.max(...boxes.map((box) => box.right)),
+            top: Math.min(...boxes.map((box) => box.top)), bottom: Math.max(...boxes.map((box) => box.bottom)) }; })""")
+    bar = page.locator("#toolbar").bounding_box()
+    assert bar is not None
+    shot = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
+    left, right = round(bar["x"]), round(bar["x"] + bar["width"])
+
+    def is_line(*part: int) -> bool:
+        colors = shot.crop(part).getcolors()
+        return len(colors) == 1 and colors[0][1] != (255, 255, 255)
+
+    # Saving is a group of its own. In a low window it stands in the first row, behind an upright line
+    save, search = groups[:2]
+    is_low = height == 500
+    rows = groups[1:] if is_low else groups
+    lines = [y for y in range(int(rows[-1]["top"])) if is_line(left, y, right, y + 1)]
+    assert len(lines) == len(rows) - 1, (lines, rows)
+    for line, above, below in zip(lines, rows, rows[1:]):
+        assert above["bottom"] < line < below["top"], (lines, rows)
+    upright = [x for x in range(left, int(save["left"])) if is_line(x, int(save["top"]), x + 1, int(save["bottom"]))]
+    assert len(upright) == (1 if is_low else 0) and all(search["right"] < x for x in upright), (upright, groups)
+
+
+def test_viewer_tools_turn_on_the_annotate_mode(viewer_page: Page) -> None:
+    page = viewer_page
+    # Which mode is on, and which buttons of the modes and tools show it
+    status = """() => [window.StudyMap.state.mode, ...[...document.querySelectorAll('#mode-switch .is-active, #tool-rail .is-active')]
+        .map((button) => button.dataset.mode || button.dataset.tool)]"""
+    # This mode has no button of its own
+    modes = page.locator("#mode-switch button").evaluate_all("(all) => all.map((button) => button.dataset.mode)")
+    assert modes == ["nav", "interact"]
+    for tool in page.locator("#tool-rail button").evaluate_all("(all) => all.map((button) => button.dataset.tool)"):
+        for mode in modes:
+            page.locator(f'button[data-mode="{mode}"]').click()
+            assert page.evaluate(status) == [mode, mode]
+            page.locator(f'button[data-tool="{tool}"]').click()
+            assert page.evaluate(status) == ["annotate", tool]
 
 
 def test_viewer_interact_mode_never_picks_a_target(viewer_page: Page) -> None:
@@ -633,6 +788,49 @@ def test_viewer_resized_page_centers_its_image_when_zoomed_out(viewer_page: Page
     top, bottom = column.index(False) + edge, column[::-1].index(False) + edge
     assert abs(top - bottom) <= 2 and top > 15
     assert abs((pixels.height - top - bottom) - box["width"] * natural) <= 3
+
+
+def test_sample_elements_keep_their_proportions(pw_browser: Browser, built_sample_book: Path) -> None:
+    page = pw_browser.new_page(viewport={"width": 960, "height": 900})
+    sizes: dict[str, set[float]] = {}
+    for path in sorted((built_sample_book / "lessons").glob("*.html")):
+        page.goto(path.resolve().as_uri())
+        assert page.evaluate("() => document.documentElement.scrollWidth") <= 960, path.name
+        found = page.evaluate(
+            """() => {
+                const size = (e) => parseFloat(getComputedStyle(e).fontSize), text = size(document.body);
+                return ['h1', 'main > p', 'th', 'td', 'pre code', 'input[type=text]'].map((selector) =>
+                    [selector, [...document.querySelectorAll(selector)].map((e) => +(size(e) / text).toFixed(3))]);
+            }"""
+        )
+        for selector, ratios in found:
+            sizes.setdefault(selector, set()).update(ratios)
+    assert sizes == {
+        "h1": {2.5}, "main > p": {1}, "th": {0.875}, "td": {0.875}, "pre code": {0.85}, "input[type=text]": {1},
+    }
+
+    # A line holds 44 full-width characters, and a table is only as wide as what is in it
+    page.goto(next((built_sample_book / "lessons").glob("02-02_*.html")).resolve().as_uri())
+    in_first_line, table_width, column_widths = page.evaluate(
+        """() => {
+            const text = document.createTextNode('あ'.repeat(100)), range = document.createRange();
+            const paragraph = document.querySelector('main > p');
+            paragraph.replaceChildren(text);
+            const tops = [...text.data].map((_, i) => {
+                range.setStart(text, i);
+                range.setEnd(text, i + 1);
+                return range.getBoundingClientRect().top;
+            });
+            const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+            const width = (e) => e.getBoundingClientRect().width;
+            const table = document.querySelector('main > table');
+            return [tops.filter((top) => top === tops[0]).length, width(table) / width(paragraph),
+                [...table.rows[0].cells].map((cell) => width(cell) / rem)];
+        }"""
+    )
+    page.close()
+    assert in_first_line == 44
+    assert table_width < 0.7 and min(column_widths) >= 7.5
 
 
 def test_viewer_nested_vh_growth_is_bounded(viewer_context: BrowserContext, tmp_path: Path) -> None:

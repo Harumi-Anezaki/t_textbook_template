@@ -60,7 +60,7 @@ def test_viewer_study_records_and_settings_are_saved_and_restored(
     page.wait_for_function("() => (window.StudyMap.state.records.quizResults['node-02-01-03'] || {}).answered === 2")
     assert page.evaluate(_RECORDS)["quizResults"] == {"node-02-01-03": {"total": 3, "answered": 2, "correct": 1}}
     assert page.locator(".page-nav-read").inner_text().strip() == "済"
-    # The page shows its own title, so the bar and the header show only the number
+    # The page shows its own title, so the header and the part above the minimap show only the number
     nav_text = page.locator("#page-nav").inner_text()
     assert "02-01-03" in nav_text and "確認クイズ" not in nav_text
     header = page.locator('.node-card[data-node-id="node-02-01-03"] .node-card-header')
@@ -79,6 +79,11 @@ def test_viewer_study_records_and_settings_are_saved_and_restored(
     assert mark["name"] == "復習するところ" and mark["nodeId"] == "node-02-01-03"
     rows = page.locator(".record-page-row")
     assert rows.count() == 14 and rows.nth(11).locator(".record-read-toggle").is_checked()
+    # The cross that closes the panel can be seen
+    close = page.locator("#record-close")
+    assert close.locator("svg").evaluate("(el) => getComputedStyle(el).stroke") != "none"
+    close.click()
+    assert page.locator("#record-panel").is_hidden()
 
     page.evaluate(STUB_PICKER, "ok")
     page.keyboard.press("Control+s")

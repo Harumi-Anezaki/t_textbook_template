@@ -3,7 +3,7 @@
 
   // === Namespace & Constants ===
   // The bar beside the tool rail, for what the tool in use or the selected note can be set to.
-  // A selected line has a toolbar of its own (line_toolbar.js).
+  // A selected line is set with the toolbar above it instead (note_toolbar.js).
   const StudyMap = (global.StudyMap = global.StudyMap || {});
   const STICKY_COLORS = [
     ["#f9f0ad", "淡い黄"], ["#fef08a", "黄"], ["#f3d1ae", "淡いオレンジ"], ["#edb880", "オレンジ"],
@@ -33,7 +33,7 @@
   function getSelected(type) {
     const state = StudyMap.state;
     return isSelecting() && state.annotations.items.find(function (item) {
-      return item.type === type && !item.locked && state.selection.ids.indexOf(item.id) !== -1;
+      return item.type === type && state.selection.ids.indexOf(item.id) !== -1;
     });
   }
 
@@ -48,6 +48,8 @@
   function finishChange() {
     StudyMap.annotations.finishOptionChange();
     sync();
+    // Back to the text, when it is being typed
+    StudyMap.annotations.focusEditor();
   }
 
   function getPresetKeys() {
@@ -149,9 +151,6 @@
     shownGroups = shown;
     dom.panel.classList.toggle("is-hidden", !shown);
     popup.close();
-    // The layer list, which opens at the same place, moves aside
-    global.document.documentElement.style.setProperty(
-      "--tool-panel-right", (shown ? Math.ceil(dom.bar.getBoundingClientRect().right) : 0) + "px");
   }
 
   function syncDots() {
@@ -270,13 +269,19 @@
     });
   }
 
+  // Gives up the popup and the field in use. Tells whether there was one
+  function leave() {
+    const isInUse = popup.isOpen() || dom.panel.contains(global.document.activeElement);
+    popup.close();
+    return isInUse;
+  }
+
   function init() {
     if (initialized) return;
     const doc = global.document;
     dom.panel = doc.getElementById("tool-panel");
     if (!dom.panel) return;
     initialized = true;
-    dom.bar = dom.panel.querySelector(".tool-panel-bar");
     dom.groups = Array.from(dom.panel.querySelectorAll("[data-tools]"));
     dom.lineKinds = Array.from(dom.panel.querySelectorAll("[data-line-kind]"));
     dom.shapes = Array.from(dom.panel.querySelectorAll("[data-shape]"));
@@ -314,6 +319,11 @@
       });
     });
 
+    // Only a field takes the keyboard away from the text that is being typed
+    dom.panel.addEventListener("mousedown", function (e) {
+      if (StudyMap.state.selection.editingId && e.target.tagName !== "INPUT") e.preventDefault();
+    });
+
     ["annotations:rendered", "tool:change", "tool:options", "mode:change"].forEach(function (event) {
       StudyMap.bus.on(event, sync);
     });
@@ -322,6 +332,7 @@
 
   // === Public Exports ===
   StudyMap.toolPanel = {
-    init: init
+    init: init,
+    leave: leave
   };
 })(window);

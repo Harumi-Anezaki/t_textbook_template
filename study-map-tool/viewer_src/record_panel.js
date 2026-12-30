@@ -182,7 +182,6 @@
     state.ui.recordPanelOpen = open;
     dom.panel.classList.toggle("is-hidden", !open);
     dom.toggle.classList.toggle("is-active", open);
-    if (open && state.ui.searchOpen) StudyMap.canvas.closeSearch();
     render();
     StudyMap.bus.emit("ui:panels", { recordPanelOpen: open });
   }
@@ -241,7 +240,7 @@
     StudyMap.bus.on("records:changed", render);
     StudyMap.bus.on("records:time", render);
     StudyMap.bus.on("ui:panels", function (payload) {
-      if (payload && payload.searchOpen) setOpen(false);
+      if (payload.searchOpen) setOpen(false);
     });
   }
 

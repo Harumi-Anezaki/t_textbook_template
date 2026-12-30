@@ -173,11 +173,11 @@ def test_viewer_pastes_an_image_where_the_pointer_is(viewer_page: Page) -> None:
         assert all(abs(a - b) < 0.1 for a, b in zip(page.evaluate(_RECT), expected)), page.evaluate(_RECT)
 
     assert_place([left, top, 300, 200])
-    # In front of the page, as large as the picture
+    # In front of the page, as large as the picture. The handles lie over its corners
     screen = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
-    assert [screen.getpixel(place) for place in ((451, 251), (598, 448))] == [(255, 0, 0)] * 2
-    assert [screen.getpixel(place) for place in ((602, 448), (748, 251))] == [(0, 0, 255)] * 2
-    assert screen.getpixel((446, 246)) != (255, 0, 0) and screen.getpixel((753, 246)) != (0, 0, 255)
+    assert [screen.getpixel(place) for place in ((451, 300), (598, 448))] == [(255, 0, 0)] * 2
+    assert [screen.getpixel(place) for place in ((602, 251), (748, 400))] == [(0, 0, 255)] * 2
+    assert screen.getpixel((446, 300)) != (255, 0, 0) and screen.getpixel((753, 400)) != (0, 0, 255)
 
     # It is selected, so it can be moved and resized at once
     assert page.evaluate("() => [window.StudyMap.state.mode, window.StudyMap.state.tool]") == ["annotate", "select"]
@@ -388,8 +388,8 @@ def test_viewer_turns_an_image_with_the_handle_above_it(viewer_page: Page) -> No
 
     # The corner follows the pointer in the direction of the image, and the opposite one stays where it is
     corner = _get_place(page, -0.5, -0.5)
-    _drag(page, _get_middle(page, ".ann-resize-handle"), _get_place(page, 1, 0.5))
-    assert [round(value) for value in page.evaluate(_ON_SCREEN)[2:]] == [451, 301, 45]
+    _drag(page, _get_middle(page, '.ann-resize-handle[data-corner="0"]'), _get_place(page, 1, 0.5))
+    assert [round(value) for value in page.evaluate(_ON_SCREEN)[2:]] == [450, 300, 45]
     assert max(abs(a - b) for a, b in zip(_get_place(page, -0.5, -0.5), corner)) < 0.1
 
     # One drag is one step to undo, and Escape gives up a drag
@@ -399,7 +399,7 @@ def test_viewer_turns_an_image_with_the_handle_above_it(viewer_page: Page) -> No
     assert page.evaluate(_ON_SCREEN)[4] != 45
     page.keyboard.press("Escape")
     page.mouse.up()
-    for expected in ([451, 301, 45], [300, 200, 45], [300, 200, 270], [300, 200, 105], [300, 200, 92], [300, 200, 90]):
+    for expected in ([450, 300, 45], [300, 200, 45], [300, 200, 270], [300, 200, 105], [300, 200, 92], [300, 200, 90]):
         assert [round(value) for value in page.evaluate(_ON_SCREEN)[2:]] == expected
         page.keyboard.press("Control+z")
     assert page.evaluate(_ITEMS) == [before]
@@ -416,8 +416,6 @@ def test_viewer_turns_an_image_with_the_handle_above_it(viewer_page: Page) -> No
     assert not page.locator(".ann-rotate-handle").is_visible()
     page.keyboard.press("v")
     assert page.locator(".ann-rotate-handle").is_visible()
-    page.evaluate("() => window.StudyMap.annotations.toggleLock(window.StudyMap.state.annotations.items[0].id)")
-    assert page.locator(".ann-rotate-handle").count() == 0
 
 
 def test_viewer_whole_map_has_room_for_a_turned_image(viewer_page: Page) -> None:
@@ -429,10 +427,10 @@ def test_viewer_whole_map_has_room_for_a_turned_image(viewer_page: Page) -> None
         sm.annotations.updateItem(item.id, {
             anchorNodeId: null, dx: 0, dy: -3000, width: 4000, height: 400, data: { rotation: 90 } }); }""")
     page.locator("#btn-fit-all").click()
-    top, bottom, toolbar = page.evaluate("""() => {
+    top, bottom = page.evaluate("""() => {
         const box = document.querySelector('.ann-image').getBoundingClientRect();
-        return [box.top, box.bottom, document.getElementById('toolbar').getBoundingClientRect().bottom]; }""")
-    assert top > toolbar and bottom - top > 200
+        return [box.top, box.bottom]; }""")
+    assert top > 30 and bottom - top > 200
 
 
 def test_viewer_turned_image_takes_its_lines_along(viewer_page: Page) -> None:
@@ -499,9 +497,10 @@ def test_viewer_notes_stay_between_the_pages_and_what_is_being_drawn(viewer_page
     page.mouse.up()
     assert _get_colors(page, (610, 420)) != [(255, 0, 0)]
 
-    # Each of them becomes the last one in turn, and is still in front of the page
-    page.evaluate("""() => { const sm = window.StudyMap; const ids = sm.state.annotations.items.map((item) => item.id);
-        [1, 0, 1].forEach((i) => sm.annotations.sendToBack(ids[i])); }""")
+    # Files of earlier versions hold places in the order below zero. Such notes are still in front of the page
+    page.evaluate("""() => { const sm = window.StudyMap;
+        sm.state.annotations.items.slice(0, 2).forEach((item, index) => {
+            sm.annotations.updateItem(item.id, { zIndex: -1 - index }); }); }""")
     assert [item["zIndex"] for item in page.evaluate(_ITEMS)[:2]] == [-1, -2]
     assert _get_colors(page, (200, 400), (600, 400)) == [(255, 0, 0)] * 2
 

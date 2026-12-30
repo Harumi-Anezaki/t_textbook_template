@@ -96,7 +96,7 @@
     var canvas = StudyMap.canvas;
     if (!canvas || !state.tree || !state.viewport) return null;
     var screen = canvas.getViewportRect();
-    var center = canvas.screenToWorld(screen.left + screen.width / 2, screen.top + (screen.height + 40) / 2);
+    var center = canvas.screenToWorld(screen.left + screen.width / 2, screen.top + screen.height / 2);
     var best = null;
     var bestDistance = Infinity;
     Object.keys(state.tree.nodes || {}).sort().forEach(function (nodeId) {
@@ -313,6 +313,7 @@
   async function saveHtml() {
     if (isSaving) return;
     isSaving = true;
+    StudyMap.annotations.finishInlineEdit(false);
     try {
       var handle = await pickSaveFile();
       if (handle === "cancelled") return;
@@ -569,8 +570,8 @@
     if (sm.toolPanel && typeof sm.toolPanel.init === "function") {
       sm.toolPanel.init();
     }
-    if (sm.lineToolbar && typeof sm.lineToolbar.init === "function") {
-      sm.lineToolbar.init();
+    if (sm.noteToolbar && typeof sm.noteToolbar.init === "function") {
+      sm.noteToolbar.init();
     }
     if (sm.imageView && typeof sm.imageView.init === "function") {
       sm.imageView.init();

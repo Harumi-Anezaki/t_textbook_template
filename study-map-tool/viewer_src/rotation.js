@@ -58,13 +58,24 @@
     return rect.rotation ? turn(point, getMiddle(rect), -rect.rotation) : point;
   }
 
-  // The same rectangle in another size. Its corner at the upper left stays where it is on the map
-  function resize(rect, width, height) {
-    const resized = { x: rect.x, y: rect.y, width: width, height: height, rotation: rect.rotation };
-    const corner = toMap(rect, rect);
-    const moved = toMap(resized, resized);
-    resized.x += corner.x - moved.x;
-    resized.y += corner.y - moved.y;
+  // The same rectangle in another size. The dragged corner is given by its sides: -1 for left or top, 1 for
+  // right or bottom. The opposite corner stays where it is on the map
+  function resize(rect, width, height, corner) {
+    const fixed = {
+      x: corner.x < 0 ? rect.x + rect.width : rect.x,
+      y: corner.y < 0 ? rect.y + rect.height : rect.y
+    };
+    const resized = {
+      x: corner.x < 0 ? fixed.x - width : fixed.x,
+      y: corner.y < 0 ? fixed.y - height : fixed.y,
+      width: width,
+      height: height,
+      rotation: rect.rotation
+    };
+    const before = toMap(fixed, rect);
+    const after = toMap(fixed, resized);
+    resized.x += before.x - after.x;
+    resized.y += before.y - after.y;
     return resized;
   }
 

@@ -180,7 +180,7 @@
     }
     if (state.viewport.scale < state.viewport.lodThreshold) return null;
     const screen = StudyMap.canvas.getViewportRect();
-    const center = StudyMap.canvas.screenToWorld(screen.left + screen.width / 2, screen.top + (screen.height + 40) / 2);
+    const center = StudyMap.canvas.screenToWorld(screen.left + screen.width / 2, screen.top + screen.height / 2);
     return Object.keys(state.tree.nodes).find(function (id) {
       const rect = isPage(id) ? StudyMap.layout.getNodeRect(id) : null;
       return Boolean(rect) && center.x >= rect.x && center.x <= rect.x + rect.width &&

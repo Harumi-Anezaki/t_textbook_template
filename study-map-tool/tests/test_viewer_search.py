@@ -143,17 +143,19 @@ def test_viewer_search_finds_page_text_and_highlights_it(viewer_page: Page) -> N
 
     # A shown match is centered left of the search panel
     frame.evaluate("() => { document.getElementById('exercise-2-solution').open = true; }")
-    page.locator("#search-input").fill("空になる")
-    page.keyboard.press("Enter")
-    wait_view_still(page)
-    box = frame.evaluate(
-        """() => { const r = CSS.highlights.get('study-map-search-active').values().next().value.getBoundingClientRect();
-            return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }"""
-    )
-    frame_box = page.locator('iframe[name="node-02-01-02"]').bounding_box()
-    panel_left = page.locator("#search-bar").bounding_box()["x"]
-    scale = page.evaluate("() => window.StudyMap.state.viewport.scale")
-    assert abs(frame_box["x"] + box["x"] * scale - panel_left / 2) < 40
+    for width, height in ((900, 600), (1280, 800)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.locator("#search-input").fill("空になる")
+        page.keyboard.press("Enter")
+        wait_view_still(page)
+        box = frame.evaluate(
+            """() => { const r = CSS.highlights.get('study-map-search-active').values().next().value.getBoundingClientRect();
+                return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }"""
+        )
+        frame_box = page.locator('iframe[name="node-02-01-02"]').bounding_box()
+        panel_left = page.locator("#search-bar").bounding_box()["x"]
+        scale = page.evaluate("() => window.StudyMap.state.viewport.scale")
+        assert abs(frame_box["x"] + box["x"] * scale - panel_left / 2) < 40, width
 
     # Closing the search removes the highlights
     page.keyboard.press("Escape")
@@ -235,10 +237,9 @@ def test_viewer_page_nav_steps_through_pages_in_number_order(viewer_page: Page) 
         assert page.locator("#page-nav-number").text_content() == node_id.removeprefix("node-")
         assert page.locator("#page-nav-position").text_content() == f"{index} / {len(order)}"
         wait_view_still(page)
-        # The page is shown live below the bar and can be used right away
+        # The page is shown live and can be used right away
         card = page.locator(f'.node-card[data-node-id="{node_id}"]').bounding_box()
-        assert card["y"] >= nav.bounding_box()["y"] + nav.bounding_box()["height"]
-        assert card["y"] < 800 and card["x"] < 1280 and card["x"] + card["width"] > 0
+        assert 0 < card["y"] < 800 and card["x"] < 1280 and card["x"] + card["width"] > 0
         page.wait_for_function(f"() => document.querySelector('iframe[name=\"{node_id}\"]')")
     assert page.locator("#btn-page-next").is_disabled()
 
@@ -246,6 +247,33 @@ def test_viewer_page_nav_steps_through_pages_in_number_order(viewer_page: Page) 
     assert page.evaluate("() => window.StudyMap.state.activeInteractNodeId") == "node-02-02"
     page.keyboard.press("Escape")
     assert page.evaluate("() => window.StudyMap.state.mode") == "nav" and nav.is_hidden()
+
+
+def test_viewer_page_starts_at_the_top_of_the_window(viewer_page: Page) -> None:
+    page = viewer_page
+    side_bar = page.locator("#side-bar").bounding_box()
+    assert side_bar is not None
+    for scale in (0.6, 1, 2):
+        for node_id, is_tall in (("node-02-01", False), ("node-02-01-03", True)):
+            page.evaluate("(s) => window.StudyMap.canvas.zoomAt(s / window.StudyMap.state.viewport.scale, 640, 400)", scale)
+            page.evaluate("(id) => window.StudyMap.pageNav.goTo(id)", node_id)
+            wait_view_still(page)
+            card = page.locator(f'.node-card[data-node-id="{node_id}"]')
+            box, link = card.bounding_box(), card.locator(".node-open-link").bounding_box()
+            assert box is not None and link is not None
+            # The number and the link above a tall page are in view, at the same small distance at every zoom.
+            # A page that fits has as much room above them as below it, up to the width of its border
+            above, below = link["y"], 800 - box["y"] - box["height"]
+            if is_tall:
+                assert abs(above - 12) < 1.5 and below < 0, (scale, node_id, above, below)
+            else:
+                assert above > 12 and abs(above - below) < 2 * scale + 1, (scale, node_id, above, below)
+            # It stands in the middle beside the side bar. The inside of a page too wide for that starts at the left
+            left, right = box["x"], side_bar["x"] - box["x"] - box["width"]
+            if scale == 2:
+                assert abs(left + 2 * scale - 12) < 1.5 and right < 0, (scale, node_id, left, right)
+            else:
+                assert left > 12 and abs(left - right) < 1, (scale, node_id, left, right)
 
 
 @pytest.mark.parametrize("scale", [0.3, 0.6])
@@ -340,7 +368,7 @@ def test_viewer_quick_click_elsewhere_reaches_selected_page(viewer_page: Page) -
     summary = page.frame_locator('iframe[name="node-02-01-02"]').locator("summary").first
     target = summary.bounding_box()
     assert target is not None
-    # Click a little above the summary: the top of a tall page may be off the screen or under the toolbar
+    # Click a little above the summary: the top of a tall page may be off the screen
     page.mouse.click(box["x"] + 20, target["y"] - 30)
     page.mouse.move(target["x"] + 60, target["y"] + 10, steps=3)
     page.mouse.down()
@@ -378,10 +406,9 @@ def test_viewer_link_to_another_page_moves_the_map_there(viewer_context: Browser
         frame.locator(link).click()
         page.wait_for_function(f"() => ({active})() === 'node-01-01'")
         wait_view_still(page)
-        nav = page.locator("#page-nav").bounding_box()
         card = page.locator('.node-card[data-node-id="node-01-01"]').bounding_box()
-        assert nav is not None and card is not None
-        assert card["y"] >= nav["y"] + nav["height"] and card["y"] + card["height"] <= 800
+        assert card is not None
+        assert card["y"] >= 0 and card["y"] + card["height"] <= 800
         assert len(viewer_context.pages) == 1
 
     # With Ctrl the browser opens the page in a new tab, and the map stays as it was

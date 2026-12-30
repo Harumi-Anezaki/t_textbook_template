@@ -314,6 +314,16 @@
     return legs.length ? reverseLegs(cutEnd(reverseLegs(legs), length)) : legs;
   }
 
+  // Where an arrowhead of this length is, and the body that is left of the line. The body stops where the head
+  // begins, and the head points from there to the end of the line: zoomed out, the bend at the end of a curve
+  // is shorter than the head and must not turn it away from the visible line.
+  function cutHead(legs, length) {
+    const tip = legs[legs.length - 1].to;
+    const body = cutEnd(legs, length);
+    const base = body.length ? body[body.length - 1].to : legs[0].from;
+    return { body: body, tip: tip, angle: Math.atan2(tip.y - base.y, tip.x - base.x) };
+  }
+
   function toPath(legs, originX, originY) {
     if (!legs.length) return "";
     function place(point) {
@@ -335,9 +345,11 @@
     toElbow: toElbow,
     moveElbowLeg: moveElbowLeg,
     pointOnLeg: pointOnLeg,
+    samplePoints: samplePoints,
     getNearestPoint: getNearestPoint,
     cutEnd: cutEnd,
     cutStart: cutStart,
+    cutHead: cutHead,
     toPath: toPath
   };
 })(window);

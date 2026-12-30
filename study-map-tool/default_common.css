@@ -17,8 +17,8 @@
   --tm-warning-soft: #fffbeb;
   --tm-danger: #b91c1c;
   --tm-danger-soft: #fef2f2;
-  --tm-code-bg: #1e293b;
-  --tm-code-text: #f8fafc;
+  --tm-code-bg: #f1f5f9;
+  --tm-code-text: #0f172a;
   --tm-kind-guide: #475569;
   --tm-kind-guide-soft: #f1f5f9;
   --tm-kind-explain: #2563eb;
@@ -37,8 +37,11 @@
   --tm-kind-quiz-soft: #fff1f2;
   --tm-radius: 8px;
   --tm-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
-  --tm-font-sans: system-ui, -apple-system, "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
-  --tm-font-mono: ui-monospace, "Cascadia Mono", "Consolas", "Courier New", monospace;
+  /* Fonts with full-width kana. system-ui is left out: on a Japanese Windows it is Yu Gothic UI, whose kana are narrow */
+  --tm-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+  --tm-font-mono: ui-monospace, "Consolas", "Menlo", "Hiragino Kaku Gothic ProN", "Meiryo", monospace;
+  /* Every size below is in rem, so this one value scales the whole page. 18.5px puts 44 full-width characters on a line */
+  --tm-font-size: 18.5px;
 }
 
 /* === Base Layout === */
@@ -57,13 +60,31 @@ body {
   padding: 0;
 }
 
+html {
+  font-size: var(--tm-font-size);
+}
+
 body {
   background: var(--tm-bg);
   color: var(--tm-text);
   font-family: var(--tm-font-sans);
-  font-size: 16px;
-  line-height: 1.7;
+  font-size: 1rem;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Form parts do not take the size of the text around them by themselves */
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+input[type="radio"],
+input[type="checkbox"] {
+  width: 0.8em;
+  height: 0.8em;
+  flex-shrink: 0;
 }
 
 .lesson-container,
@@ -80,6 +101,10 @@ main {
   border-bottom: 2px solid var(--tm-border-subtle);
 }
 
+.lesson-header > :last-child {
+  margin-bottom: 0;
+}
+
 .lesson-kicker {
   display: inline-block;
   margin-bottom: 6px;
@@ -87,7 +112,7 @@ main {
   border-radius: 999px;
   background: var(--tm-accent-soft);
   color: var(--tm-accent);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.04em;
 }
@@ -104,7 +129,7 @@ main {
 
 /* The colored line under the header stays visible when the map is zoomed out */
 .lesson-kicker[class*="kind-"] {
-  font-size: 13px;
+  font-size: 0.8rem;
   padding: 3px 12px;
 }
 
@@ -142,6 +167,10 @@ main {
   overflow-x: auto;
 }
 
+.key-figure table {
+  margin: 0 auto;
+}
+
 .key-figure img,
 .key-figure svg {
   max-width: 100%;
@@ -159,18 +188,19 @@ h4 {
 }
 
 h1 {
-  margin-top: 0;
-  font-size: 1.75rem;
+  margin: 0 0 1.5rem;
+  font-size: 2.5rem;
+  line-height: 1.2;
 }
 
 h2 {
-  font-size: 1.3rem;
+  font-size: 1.5rem;
   padding-left: 10px;
   border-left: 4px solid var(--tm-accent);
 }
 
 h3 {
-  font-size: 1.08rem;
+  font-size: 1.25rem;
 }
 
 p {
@@ -203,6 +233,15 @@ blockquote {
 }
 
 /* === Cards & Callouts === */
+/* The space inside a box is the same above and below its contents */
+:is(.card, .callout, .key-figure, blockquote) > :first-child {
+  margin-top: 0;
+}
+
+:is(.card, .callout, .key-figure, blockquote) > :last-child {
+  margin-bottom: 0;
+}
+
 .card {
   background: var(--tm-surface);
   border: 1px solid var(--tm-border-subtle);
@@ -247,49 +286,54 @@ code {
 }
 
 pre {
-  margin: 14px 0;
-  padding: 14px 16px;
-  border-radius: var(--tm-radius);
+  margin: 1rem 0;
+  padding: 2.3rem 1.4rem;
+  border-radius: 0.625rem;
   background: var(--tm-code-bg);
   color: var(--tm-code-text);
+  font: 0.85rem/1.25rem var(--tm-font-mono);
   overflow-x: auto;
-  line-height: 1.5;
 }
 
 pre code {
   padding: 0;
   background: transparent;
   color: inherit;
-  font-size: 0.88rem;
+  font: inherit;
 }
 
 /* === Tables === */
+/* As wide as its contents, up to the width of the page */
 table {
-  width: 100%;
   border-collapse: collapse;
-  margin: 16px 0;
-  background: var(--tm-surface);
-  border: 1px solid var(--tm-border);
-  border-radius: var(--tm-radius);
-  overflow: hidden;
+  margin: 1.5rem 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
 }
 
 th,
 td {
-  padding: 10px 12px;
+  padding: 0.4375rem 0.5625rem;
   text-align: left;
-  border-bottom: 1px solid var(--tm-border-subtle);
+  border: 1px solid var(--tm-border-subtle);
   vertical-align: top;
 }
 
 th {
   background: var(--tm-surface-muted);
   font-weight: 700;
-  font-size: 0.92rem;
 }
 
-tr:last-child td {
-  border-bottom: none;
+/* The columns of a table with up to five of them do not get narrower than this. More of them would not fit */
+:is(th, td):first-child:nth-last-child(-n + 5),
+:is(th, td):first-child:nth-last-child(-n + 5) ~ :is(th, td) {
+  min-width: 7.5rem;
+}
+
+/* The first column holds the names of the rows: break them between words, not inside */
+th:first-child,
+td:first-child {
+  word-break: auto-phrase;
 }
 
 /* === Accordions === */

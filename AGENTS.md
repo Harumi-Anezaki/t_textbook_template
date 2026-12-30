@@ -41,7 +41,7 @@
 │   ├── default_common.css              # 教材用デフォルト共通CSS（オフライン完結）
 │   ├── resize_notifier.js              # 教材iframe側の通知（リサイズ／ショートカット／ピンチ／別の教材へのリンク／画像の貼り付け）と操作状態の読み書き
 │   ├── viewer_src/
-│   │   ├── template.html               # ビューアベースHTML（ツールバー・パネル・ミニマップ等）
+│   │   ├── template.html               # ビューアベースHTML（右端のサイドバー・パネル等）
 │   │   ├── style.css                   # ビューアUI・ノードカード・アノテーションCSS
 │   │   ├── core_canvas.js              # 無限キャンバス操作・モード管理・ミニマップ・全画面表示・ショートカット
 │   │   ├── layout_engine.js            # 最上位ページのまとまりの段組み（A4横に合わせた列数）・左→右ツリー座標計算・LOD/カリング・アンカー視点補正
@@ -50,10 +50,11 @@
 │   │   ├── rotation.js                 # 回転した画像の角度と位置の計算
 │   │   ├── image_store.js              # 貼り付けた画像のデータの保持（ファイルの中の要素と、IndexedDB の自動保存）
 │   │   ├── image_view.js               # 貼り付けた画像の表示（元の画像と小さい版の使い分け）
-│   │   ├── annotation_engine.js        # 5種Miro風ツール＋消去・レイヤー・Undo/Redo
+│   │   ├── annotation_engine.js        # 5種Miro風ツール＋消去・Undo/Redo
 │   │   ├── color_palette.js            # 色を選ぶ画面（既定の色・カスタムの色）
 │   │   ├── tool_panel.js               # 副サイドバー（使用中のツールや、選択中の書き込みの設定）
-│   │   ├── line_toolbar.js             # 選択した線のそばに出るツールバー
+│   │   ├── note_order.js               # 書き込みどうしの重なりの判定と、重なっている所での前後の入れ替え
+│   │   ├── note_toolbar.js             # 選択した書き込みのそばに出るツールバー（線の設定・重なり順）
 │   │   ├── image_paste.js              # コピーした画像の貼り付け（読み込み・小さい版の作成・地図への配置）
 │   │   ├── search_panel.js             # 教材の本文・タイトル・書き込みの検索と、教材内の強調
 │   │   ├── page_nav.js                 # 教材操作モードで、番号順に前後の教材や、リンク先の教材へ移る
@@ -69,6 +70,8 @@
 │       ├── test_viewer_map.py          # ビューアE2E：地図の表示・操作モード・LOD・ページの高さ
 │       ├── test_viewer_annotations.py  # ビューアE2E：書き込みのツール・線のつなぎ替えと大きさ・入力中のショートカット
 │       ├── test_viewer_tools.py        # ビューアE2E：副サイドバー・図形・線を曲げる操作・線のツールバー
+│       ├── test_viewer_order.py        # ビューアE2E：書き込みどうしの重なりの判定と、重なり順の変更
+│       ├── test_viewer_typing.py       # ビューアE2E：文字の入力（見た目・大きさ・Undo・カーソル）と、選択中の枠・四隅のハンドル
 │       ├── test_viewer_images.py       # ビューアE2E：画像の貼り付け・大きさ・回転・表示の切り替え・保存と自動保存
 │       ├── test_viewer_search.py       # ビューアE2E：検索・番号順やリンクでのページ移動・クリックでページを開く
 │       ├── test_viewer_save.py         # ビューアE2E：自己複製保存・自動保存・操作状態・外から読み込むページ
@@ -114,7 +117,7 @@
   - **JavaScript**: 関数・変数は `camelCase`、定数は `UPPER_SNAKE_CASE`、公開名前空間は `window.StudyMap` とする。ES Module（`import`/`export`）は `file://` 互換性維持のため使用せず、IIFE 形式で記述する。
   - **Python**: 関数・変数は `snake_case`、定数は `UPPER_SNAKE_CASE`、型ヒントを付与する。
 - **CSS クラス**
-  - `kebab-case` とし、状態フラグには `.is-*` プレフィックス（例: `.is-active`, `.is-hidden`, `.is-culled`, `.is-interacting`, `.is-locked`）を使用する。
+  - `kebab-case` とし、状態フラグには `.is-*` プレフィックス（例: `.is-active`, `.is-hidden`, `.is-culled`, `.is-interacting`）を使用する。
 - **永続化キー**
   - `localStorage` のキーは `study_map_autosave_v1_` プレフィックス定数（`AUTOSAVE_KEY_PREFIX`）に正規化済み `window.location.pathname` を連結した `study_map_autosave_v1_<encoded_pathname>` 形式（公開用の `index.html` は `study_map_autosave_v1_public_<encoded_pathname>`）で `persistence.js` に集約する。生文字列キーを他ファイルへ散在させない。
   - 貼り付けた画像の自動保存だけは、`IndexedDB` のデータベース `study_map_images` に、上のキーと画像の ID の組をキーにして入れる（`image_store.js`）。

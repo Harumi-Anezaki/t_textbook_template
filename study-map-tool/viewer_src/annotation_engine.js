@@ -61,12 +61,18 @@
   var MIN_BENDABLE_LEG = 44;
   // The shorter side of an image, in map pixels. No note is smaller than this
   var MIN_IMAGE_SIDE = 12;
+  // As long as nothing is typed where no text has a place of its own
+  var TEXT_HINT = "入力してください";
   // Width of the outline of a block arrow
   var BLOCK_OUTLINE = 2;
+  // The sides of each corner of a note, clockwise from the lower right one
+  var CORNERS = [{ x: 1, y: 1 }, { x: -1, y: 1 }, { x: -1, y: -1 }, { x: 1, y: -1 }];
 
   var initialized = false;
   var interaction = null;
+  // While text is typed: what it was before, and all notes before the step to undo that the typing makes
   var inlineEditOriginal = null;
+  var inlineEditBeforeJson = null;
   var optionBeforeJson = null;
   var spacePressed = false;
   // The drawn lines and the dots on them, kept from the last rendering to be fitted to the zoom
@@ -98,7 +104,6 @@
     if (!Number.isFinite(state.history.maxDepth)) state.history.maxDepth = 100;
     state.search = state.search || { query: "", results: [], activeIndex: -1 };
     state.ui = Object.assign({
-      layerPanelOpen: false,
       searchOpen: false,
       dirty: false
     }, state.ui || {});
@@ -189,8 +194,6 @@
       id: (typeof src.id === "string" && src.id) ? src.id : generateId(),
       type: type,
       zIndex: numOr(src.zIndex, numOr(fallbackZ, 1)),
-      locked: Boolean(src.locked),
-      visible: src.visible === undefined ? true : Boolean(src.visible),
       anchorNodeId: type === "connector"
         ? null
         : (typeof src.anchorNodeId === "string" && src.anchorNodeId ? src.anchorNodeId : null),
@@ -211,7 +214,8 @@
       normalized.data = {
         text: typeof data.text === "string" ? data.text : "",
         color: typeof data.color === "string" ? data.color : "#0f172a",
-        fontSize: clamp(numOr(data.fontSize, opts.fontSize), 10, 72)
+        fontSize: clamp(numOr(data.fontSize, opts.fontSize), 10, 72),
+        isAutoWidth: Boolean(data.isAutoWidth)
       };
     } else if (type === "freehand") {
       var rawPts = Array.isArray(data.points) ? data.points : [];
@@ -264,6 +268,7 @@
 
   // Frames and comments were removed. A frame kept in an older file is left out here, because
   // normalizeItem would turn it into an empty sticky note. A comment becomes a sticky note with its writing.
+  // Older files may also hold locked or hidden notes. normalizeItem drops both marks: nothing could undo them.
   function normalizeSavedItems(rawItems) {
     return rawItems.filter(function (it) {
       return !it || it.type !== "frame";
@@ -526,13 +531,11 @@
   }
 
   function findSnapTarget(wx, wy, excludeItemId) {
-    var items = ensureState().annotations.items.slice().sort(function (a, b) {
-      return b.zIndex - a.zIndex;
-    });
+    var items = getItemsInOrder().reverse();
     var padAnn = 10;
     for (var i = 0; i < items.length; i++) {
       var it = items[i];
-      if (!it.visible || it.id === excludeItemId || it.type === "connector") {
+      if (it.id === excludeItemId || it.type === "connector") {
         continue;
       }
       var ar = getItemWorldRect(it);
@@ -604,7 +607,7 @@
   }
 
   function isFreehandHit(item, wx, wy) {
-    if (!item || item.type !== "freehand" || !item.visible || item.locked) return false;
+    if (!item || item.type !== "freehand") return false;
     var rect = getItemWorldRect(item);
     var tol = Math.max(12, numOr(item.data.strokeWidth, 3) / 2 + 8);
     if (wx < rect.x - tol || wx > rect.x + rect.width + tol ||
@@ -660,19 +663,34 @@
     return maxZ + 1;
   }
 
-  function getMinZIndex() {
-    var items = ensureState().annotations.items;
-    if (items.length === 0) return 1;
-    var minZ = items[0].zIndex;
-    for (var i = 1; i < items.length; i++) {
-      if (items[i].zIndex < minZ) minZ = items[i].zIndex;
-    }
-    return minZ - 1;
+  // From the back to the front, as they are drawn
+  function getItemsInOrder() {
+    return ensureState().annotations.items.slice().sort(function (a, b) {
+      return a.zIndex - b.zIndex;
+    });
+  }
+
+  function setItemOrder(items) {
+    var beforeJson = snapshotItemsJson();
+    items.forEach(function (item, index) {
+      item.zIndex = index + 1;
+    });
+    commitHistory(beforeJson);
+    renderAnnotations();
   }
 
   function createItem(partial) {
-    var state = ensureState();
+    finishInlineEdit(false);
     var beforeJson = snapshotItemsJson();
+    var item = addItem(partial);
+    commitHistory(beforeJson);
+    renderAnnotations();
+    return item;
+  }
+
+  // Neither drawn nor a step to undo yet
+  function addItem(partial) {
+    var state = ensureState();
     var src = partial && typeof partial === "object" ? cloneJson(partial) : {};
     var nextZ = Number.isFinite(src.zIndex) ? src.zIndex : getNextZIndex();
     var item = normalizeItem(src, nextZ);
@@ -689,10 +707,18 @@
 
     state.annotations.items.push(item);
     state.selection.ids = [item.id];
-    state.selection.editingId = null;
-    commitHistory(beforeJson);
-    renderAnnotations();
     return item;
+  }
+
+  function removeItems(ids) {
+    var state = ensureState();
+    function isKept(id) { return ids.indexOf(id) === -1; }
+    ids.forEach(function (id) {
+      detachConnectorsTargeting(id);
+    });
+    state.annotations.items = state.annotations.items.filter(function (it) { return isKept(it.id); });
+    state.selection.ids = state.selection.ids.filter(isKept);
+    if (!isKept(state.selection.editingId)) state.selection.editingId = null;
   }
 
   function updateItem(id, patch, recordHistory) {
@@ -701,8 +727,6 @@
     var shouldRecord = recordHistory === undefined ? true : Boolean(recordHistory);
     var beforeJson = shouldRecord ? snapshotItemsJson() : null;
 
-    if (patch.locked !== undefined) item.locked = Boolean(patch.locked);
-    if (patch.visible !== undefined) item.visible = Boolean(patch.visible);
     if (patch.zIndex !== undefined && Number.isFinite(Number(patch.zIndex))) {
       item.zIndex = Number(patch.zIndex);
     }
@@ -749,89 +773,17 @@
     var deletedIds = [];
 
     state.annotations.items.forEach(function (it) {
-      if (selectedMap[it.id] && !it.locked) {
+      if (selectedMap[it.id]) {
         deletedIds.push(it.id);
       }
     });
 
-    if (deletedIds.length === 0) {
-      var hasLocked = state.selection.ids.some(function (id) {
-        var found = findItemById(id);
-        return found && found.locked;
-      });
-      if (hasLocked) {
-        showToast("ロックされた要素は削除できません");
-      }
-      return 0;
-    }
+    if (deletedIds.length === 0) return 0;
 
-    deletedIds.forEach(function (did) {
-      detachConnectorsTargeting(did);
-    });
-    var delMap = {};
-    deletedIds.forEach(function (id) { delMap[id] = true; });
-    state.annotations.items = state.annotations.items.filter(function (it) {
-      return !delMap[it.id];
-    });
-    state.selection.ids = state.selection.ids.filter(function (id) { return !delMap[id]; });
-    if (delMap[state.selection.editingId]) state.selection.editingId = null;
-
+    removeItems(deletedIds);
     commitHistory(beforeJson);
     renderAnnotations();
     return deletedIds.length;
-  }
-
-  function toggleLock(id) {
-    var item = findItemById(id);
-    if (!item) return false;
-    var beforeJson = snapshotItemsJson();
-    item.locked = !item.locked;
-    if (item.locked && ensureState().selection.editingId === item.id) {
-      ensureState().selection.editingId = null;
-    }
-    commitHistory(beforeJson);
-    renderAnnotations();
-    return item.locked;
-  }
-
-  function toggleVisible(id) {
-    var item = findItemById(id);
-    if (!item) return false;
-    var beforeJson = snapshotItemsJson();
-    item.visible = !item.visible;
-    commitHistory(beforeJson);
-    renderAnnotations();
-    return item.visible;
-  }
-
-  function bringToFront(id) {
-    var item = findItemById(id);
-    if (!item) return;
-    var maxZ = getNextZIndex() - 1;
-    if (item.zIndex === maxZ && ensureState().annotations.items.filter(function (x) {
-      return x.zIndex === maxZ;
-    }).length === 1) {
-      return;
-    }
-    var beforeJson = snapshotItemsJson();
-    item.zIndex = getNextZIndex();
-    commitHistory(beforeJson);
-    renderAnnotations();
-  }
-
-  function sendToBack(id) {
-    var item = findItemById(id);
-    if (!item) return;
-    var minZ = getMinZIndex() + 1;
-    if (item.zIndex === minZ && ensureState().annotations.items.filter(function (x) {
-      return x.zIndex === minZ;
-    }).length === 1) {
-      return;
-    }
-    var beforeJson = snapshotItemsJson();
-    item.zIndex = getMinZIndex();
-    commitHistory(beforeJson);
-    renderAnnotations();
   }
 
   // === Tool & Option Synchronization ===
@@ -862,10 +814,10 @@
     var changed = false;
     state.selection.ids.forEach(function (id) {
       var item = findItemById(id);
-      if (!item || item.locked) return;
-      if (typeFilter.indexOf(item.type) === -1) return;
+      if (!item || typeFilter.indexOf(item.type) === -1) return;
       if (item.data[dataKey] !== value) {
         item.data[dataKey] = value;
+        if (dataKey === "fontSize") fitToText(item);
         changed = true;
       }
     });
@@ -876,14 +828,15 @@
 
   // Runs when a setting is let go and before every press. The browser reports a typed number or a chosen
   // colour only after a press on the map, which may have selected another note by then.
+  // What is changed while text is typed belongs to the same step.
   function finishOptionChange() {
     if (!optionBeforeJson) return;
     var beforeJson = optionBeforeJson;
     optionBeforeJson = null;
-    commitHistory(beforeJson);
+    if (!ensureState().selection.editingId) commitHistory(beforeJson);
   }
 
-  // === Rendering: Items & Preview ===
+  // === Helpers for Drawing ===
   function createSvgEl(tag, attrs) {
     var el = document.createElementNS(SVG_NS, tag);
     if (attrs) {
@@ -904,6 +857,9 @@
     return { x: 200, y: 200 };
   }
 
+  // === Typing ===
+  // The text goes into the note with every key. The whole of the typing, from opening the editor to its end, is one
+  // step to undo.
   var isRerendering = false;
 
   function findInlineEditor(itemId) {
@@ -920,9 +876,22 @@
     return (e.ctrlKey || e.metaKey) && !e.altKey && String(e.key).toLowerCase() === "s";
   }
 
-  function startInlineEdit(itemId) {
+  // The editor, the handles of its note and the settings: typing goes on while they are used
+  function isPartOfTyping(target) {
+    return Boolean(target && target.closest && target.closest(
+      ".ann-inline-textarea, .ann-inline-input, .ann-resize-handle, #tool-panel"
+    ));
+  }
+
+  function getTextKey(item) {
+    return item.type === "connector" ? "label" : "text";
+  }
+
+  // `beforeJson` is given for a new note that makes one step to undo together with its first text
+  function startInlineEdit(itemId, beforeJson) {
+    finishInlineEdit(false);
     var item = findItemById(itemId);
-    if (!item || item.locked) return;
+    if (!item) return;
     if (item.type !== "sticky" && item.type !== "text" &&
         item.type !== "shape" && item.type !== "connector") {
       return;
@@ -930,75 +899,135 @@
     var state = ensureState();
     state.selection.ids = [item.id];
     state.selection.editingId = item.id;
-    inlineEditOriginal = item.type === "connector"
-      ? (item.data.label || "")
-      : (item.data.text || "");
+    inlineEditBeforeJson = beforeJson || snapshotItemsJson();
+    inlineEditOriginal = item.data[getTextKey(item)];
     renderAnnotations();
     var editor = findInlineEditor(item.id);
-    if (editor) {
-      editor.focus();
-      if (typeof editor.select === "function") editor.select();
-    }
+    if (!editor) return;
+    StudyMap.canvas.setTyping(true);
+    focusEditor();
+    // The label of a line is short, and mostly replaced as a whole
+    if (item.type === "connector") editor.select();
+    else editor.setSelectionRange(editor.value.length, editor.value.length);
   }
 
-  function finishInlineEdit(itemId, nextValue, cancel) {
+  // A text note without text could not be seen any more, so it goes
+  function finishInlineEdit(isCancelled) {
     var state = ensureState();
-    if (state.selection.editingId !== itemId) return;
-    var item = findItemById(itemId);
+    if (!state.selection.editingId) return;
+    var item = findItemById(state.selection.editingId);
     state.selection.editingId = null;
-    if (item && !item.locked && !cancel) {
-      var field = item.type === "connector" ? "label" : "text";
-      var val = String(nextValue || "");
-      if (item.data[field] !== val) {
-        var beforeJson = snapshotItemsJson();
-        item.data[field] = val;
-        commitHistory(beforeJson);
-      }
+    if (item) {
+      if (isCancelled) item.data[getTextKey(item)] = inlineEditOriginal;
+      if (item.type === "text" && !item.data.text.trim()) removeItems([item.id]);
+      else if (snapshotItemsJson() !== inlineEditBeforeJson) fitToText(item);
+      commitHistory(inlineEditBeforeJson);
     }
-    inlineEditOriginal = null;
+    StudyMap.canvas.setTyping(false);
     renderAnnotations();
+  }
+
+  // The browser would move a note near the edge to the middle of the window. It is enough that the map moves
+  // along with the text while typing
+  function focusEditor() {
+    var editor = findInlineEditor(ensureState().selection.editingId);
+    if (editor) editor.focus({ preventScroll: true });
+  }
+
+  // To where the text was pressed. The handles, which may lie over the first letter, are out of the way meanwhile
+  function placeCaret(itemId, clientX, clientY) {
+    var editor = findInlineEditor(itemId);
+    if (!editor || !document.caretPositionFromPoint) return;
+    var frame = editor.closest(".ann-item").querySelector(".ann-frame");
+    frame.classList.add("is-hidden");
+    var place = document.caretPositionFromPoint(clientX, clientY);
+    frame.classList.remove("is-hidden");
+    if (place && place.offsetNode === editor) editor.setSelectionRange(place.offset, place.offset);
   }
 
   function attachInlineEditorHandlers(editor, item) {
     editor.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
     editor.addEventListener("dblclick", function (e) { e.stopPropagation(); });
+    editor.addEventListener("input", function () {
+      item.data[getTextKey(item)] = editor.value;
+    });
     editor.addEventListener("keydown", function (e) {
-      // Commit first, then let the viewer's save shortcut handle the event
-      if (isSaveKey(e)) {
-        finishInlineEdit(item.id, editor.value, false);
-        return;
-      }
+      // The viewer's save shortcut ends the typing itself
+      if (isSaveKey(e)) return;
       e.stopPropagation();
       if (isImeKey(e)) return;
       if (e.key === "Escape") {
         e.preventDefault();
-        finishInlineEdit(item.id, inlineEditOriginal, true);
+        finishInlineEdit(true);
       } else if (e.key === "Enter" && (editor.tagName === "INPUT" || !e.shiftKey && item.type !== "sticky" && item.type !== "text")) {
         e.preventDefault();
-        finishInlineEdit(item.id, editor.value, false);
+        finishInlineEdit(false);
       } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
-        finishInlineEdit(item.id, editor.value, false);
+        finishInlineEdit(false);
       }
-    });
-    editor.addEventListener("blur", function () {
-      if (isRerendering) return;
-      finishInlineEdit(item.id, editor.value, false);
     });
   }
 
-  function appendResizeHandle(container, item) {
-    var handle = document.createElement("div");
-    handle.className = "ann-resize-handle";
-    handle.setAttribute("data-resize-id", item.id);
-    handle.title = "Resize";
-    handle.style.position = "absolute";
-    handle.style.right = "-5px";
-    handle.style.bottom = "-5px";
-    handle.style.width = "12px";
-    handle.style.height = "12px";
-    handle.style.cursor = StudyMap.rotation.getResizeCursor(item.data.rotation || 0);
-    container.appendChild(handle);
+  // === Rendering: Items & Preview ===
+  // Takes the place of the text while it is typed
+  function createTextEditor(item) {
+    var editor = document.createElement("textarea");
+    editor.className = "ann-inline-textarea";
+    editor.value = item.data.text;
+    attachInlineEditorHandlers(editor, item);
+    return editor;
+  }
+
+  // An empty last line has to be there twice to be as high as in the editor
+  function getShownText(item) {
+    return item.data.text.replace(/\n$/, "\n\n");
+  }
+
+  function createTextBody(item, className) {
+    var body = document.createElement("div");
+    body.className = className;
+    body.textContent = getShownText(item);
+    return body;
+  }
+
+  // Only the browser can tell how large a text note is with its text
+  function measureText(item) {
+    var layer = document.getElementById("annotation-preview-layer");
+    var el = layer.appendChild(renderTextElement(Object.assign({}, item, { height: 0 }), false, false));
+    var style = global.getComputedStyle(el);
+    var size = {};
+    ["width", "height"].forEach(function (side) {
+      size[side] = Math.round(parseFloat(style[side]) * 100) / 100;
+    });
+    el.remove();
+    return size;
+  }
+
+  // The lines that are fastened to a note, the minimap and the search go by its size
+  function fitToText(item) {
+    if (item.type === "text") Object.assign(item, measureText(item));
+  }
+
+  // Around a selected note, also while its text is typed. A handle at every corner changes the size.
+  // Strokes have none: they keep the size in which they were drawn
+  function appendFrame(container, item) {
+    var frame = document.createElement("div");
+    frame.className = "ann-frame";
+    (item.type === "freehand" ? [] : CORNERS).forEach(function (corner, index) {
+      var handle = document.createElement("div");
+      handle.className = "ann-resize-handle";
+      handle.setAttribute("data-resize-id", item.id);
+      handle.setAttribute("data-corner", String(index));
+      handle.title = "ドラッグで大きさを変更";
+      handle.style.left = corner.x < 0 ? "0" : "100%";
+      handle.style.top = corner.y < 0 ? "0" : "100%";
+      handle.style.cursor = StudyMap.rotation.getResizeCursor((item.data.rotation || 0) + 90 * index);
+      // The keyboard stays with the text that is being typed
+      handle.addEventListener("mousedown", function (e) { e.preventDefault(); });
+      frame.appendChild(handle);
+    });
+    container.appendChild(frame);
   }
 
   function appendRotateHandle(container, item) {
@@ -1016,8 +1045,8 @@
     var rect = getItemWorldRect(item);
     var el = document.createElement("div");
     el.className = "ann-item ann-sticky" +
+      (StudyMap.palette.isDark(item.data.color) ? " is-on-dark" : "") +
       (isSelected ? " is-selected" : "") +
-      (item.locked ? " is-locked" : "") +
       (isEditing ? " is-editing" : "");
     el.setAttribute("data-ann-id", item.id);
     el.setAttribute("data-ann-type", "sticky");
@@ -1029,22 +1058,10 @@
     el.style.height = rect.height + "px";
     el.style.zIndex = String(item.zIndex);
     el.style.backgroundColor = item.data.color;
+    el.style.fontSize = item.data.fontSize + "px";
 
-    if (isEditing) {
-      var ta = document.createElement("textarea");
-      ta.className = "ann-inline-textarea";
-      ta.value = item.data.text || "";
-      ta.style.fontSize = item.data.fontSize + "px";
-      attachInlineEditorHandlers(ta, item);
-      el.appendChild(ta);
-    } else {
-      var body = document.createElement("div");
-      body.className = "ann-sticky-body" + (StudyMap.palette.isDark(item.data.color) ? " is-on-dark" : "");
-      body.style.fontSize = item.data.fontSize + "px";
-      body.textContent = item.data.text || "";
-      el.appendChild(body);
-    }
-    if (isSelected && !item.locked) appendResizeHandle(el, item);
+    el.appendChild(isEditing ? createTextEditor(item) : createTextBody(item, "ann-sticky-body"));
+    if (isSelected) appendFrame(el, item);
     return el;
   }
 
@@ -1052,8 +1069,8 @@
     var rect = getItemWorldRect(item);
     var el = document.createElement("div");
     el.className = "ann-item ann-text" +
+      (item.data.isAutoWidth ? " is-auto-width" : "") +
       (isSelected ? " is-selected" : "") +
-      (item.locked ? " is-locked" : "") +
       (isEditing ? " is-editing" : "");
     el.setAttribute("data-ann-id", item.id);
     el.setAttribute("data-ann-type", "text");
@@ -1061,27 +1078,23 @@
     el.style.boxSizing = "border-box";
     el.style.left = rect.x + "px";
     el.style.top = rect.y + "px";
-    el.style.width = rect.width + "px";
-    el.style.minHeight = rect.height + "px";
+    if (!item.data.isAutoWidth) {
+      el.style.width = rect.width + "px";
+      // Notes from older files may be higher than their text, until it is changed
+      if (!isEditing) el.style.minHeight = rect.height + "px";
+    }
     el.style.zIndex = String(item.zIndex);
+    el.style.fontSize = item.data.fontSize + "px";
+    el.style.color = item.data.color;
 
     if (isEditing) {
-      var ta = document.createElement("textarea");
-      ta.className = "ann-inline-textarea";
-      ta.value = item.data.text || "";
-      ta.style.fontSize = item.data.fontSize + "px";
-      ta.style.color = item.data.color;
-      attachInlineEditorHandlers(ta, item);
-      el.appendChild(ta);
+      var editor = createTextEditor(item);
+      editor.placeholder = TEXT_HINT;
+      el.appendChild(editor);
     } else {
-      var body = document.createElement("div");
-      body.className = "ann-text-body";
-      body.style.fontSize = item.data.fontSize + "px";
-      body.style.color = item.data.color;
-      body.textContent = item.data.text || "";
-      el.appendChild(body);
+      el.appendChild(createTextBody(item, "ann-text-body"));
     }
-    if (isSelected && !item.locked) appendResizeHandle(el, item);
+    if (isSelected) appendFrame(el, item);
     return el;
   }
 
@@ -1094,8 +1107,7 @@
 
     var el = document.createElement("div");
     el.className = "ann-item ann-freehand" +
-      (isSelected ? " is-selected" : "") +
-      (item.locked ? " is-locked" : "");
+      (isSelected ? " is-selected" : "");
     el.setAttribute("data-ann-id", item.id);
     el.setAttribute("data-ann-type", "freehand");
     el.style.position = "absolute";
@@ -1127,6 +1139,7 @@
     });
     svg.appendChild(path);
     el.appendChild(svg);
+    if (isSelected) appendFrame(el, item);
     return el;
   }
 
@@ -1139,7 +1152,6 @@
     var el = document.createElement("div");
     el.className = "ann-item ann-shape" +
       (isSelected ? " is-selected" : "") +
-      (item.locked ? " is-locked" : "") +
       (isEditing ? " is-editing" : "");
     el.setAttribute("data-ann-id", item.id);
     el.setAttribute("data-ann-type", "shape");
@@ -1180,17 +1192,10 @@
     body.style.top = outline.text.y + "px";
     body.style.width = outline.text.width + "px";
     body.style.height = outline.text.height + "px";
-    if (isEditing) {
-      var ta = document.createElement("textarea");
-      ta.className = "ann-inline-textarea";
-      ta.value = item.data.text || "";
-      attachInlineEditorHandlers(ta, item);
-      body.appendChild(ta);
-    } else {
-      body.textContent = item.data.text || "";
-    }
+    if (isEditing) body.appendChild(createTextEditor(item));
+    else body.textContent = getShownText(item);
     el.appendChild(body);
-    if (isSelected && !item.locked) appendResizeHandle(el, item);
+    if (isSelected) appendFrame(el, item);
     return el;
   }
 
@@ -1200,7 +1205,6 @@
     var el = document.createElement("div");
     el.className = "ann-item ann-image" +
       (isSelected ? " is-selected" : "") +
-      (item.locked ? " is-locked" : "") +
       (picture ? "" : " is-missing");
     el.setAttribute("data-ann-id", item.id);
     el.setAttribute("data-ann-type", "image");
@@ -1212,8 +1216,8 @@
     el.style.transform = "rotate(" + rect.rotation + "deg)";
     if (picture) el.appendChild(picture);
     else el.textContent = "画像がありません";
-    if (isSelected && !item.locked) {
-      appendResizeHandle(el, item);
+    if (isSelected) {
+      appendFrame(el, item);
       appendRotateHandle(el, item);
     }
     return el;
@@ -1261,7 +1265,6 @@
     var el = document.createElement("div");
     el.className = "ann-item ann-connector" +
       (isSelected ? " is-selected" : "") +
-      (item.locked ? " is-locked" : "") +
       (isEditing ? " is-editing" : "");
     el.setAttribute("data-ann-id", item.id);
     el.setAttribute("data-ann-type", "connector");
@@ -1285,7 +1288,6 @@
     svg.style.pointerEvents = "none";
 
     var sizes = getLineSizes(data);
-    var lineCursor = item.locked ? "pointer" : "move";
     var hitPath = createSvgEl("path", {
       class: "ann-connector-hit",
       d: StudyMap.lineShape.toPath(shape.legs, ox, oy),
@@ -1295,7 +1297,7 @@
     });
     hitPath.style.strokeWidth = screenPx(Math.max(16, sizes.body + 8));
     hitPath.style.pointerEvents = "stroke";
-    hitPath.style.cursor = lineCursor;
+    hitPath.style.cursor = "move";
 
     var visPath = createSvgEl("path", {
       class: "ann-connector-line",
@@ -1307,7 +1309,7 @@
     visPath.style.strokeWidth = screenPx(sizes.body);
     visPath.style.strokeDasharray = getDashes(data);
     visPath.style.pointerEvents = "stroke";
-    visPath.style.cursor = lineCursor;
+    visPath.style.cursor = "move";
 
     svg.appendChild(hitPath);
     svg.appendChild(visPath);
@@ -1339,6 +1341,7 @@
       input.type = "text";
       input.className = "ann-inline-input ann-connector-input";
       input.value = data.label || "";
+      input.placeholder = TEXT_HINT;
       input.style.position = "absolute";
       input.style.left = (shape.middle.x - ox) + "px";
       input.style.top = (shape.middle.y - oy) + "px";
@@ -1360,28 +1363,23 @@
     return view;
   }
 
-  // An arrowhead keeps its on-screen size, so how much of the line it covers depends on the zoom. The line
-  // stops where the head begins, and the head points from there to the end of the line: zoomed out, the bend
-  // at the end of a curve is shorter than the head and must not turn it away from the visible line.
+  // An arrowhead keeps its on-screen size, so how much of the line it covers depends on the zoom
   function fitLineToZoom(view) {
     var lineShape = StudyMap.lineShape;
     var legs = view.shape.legs;
     var pixel = 1 / getScale();
     if (view.head) {
       var headLength = getLineSizes(view.data).headLength;
-      var tip = legs[legs.length - 1].to;
-      var body = lineShape.cutEnd(legs, headLength * pixel);
-      var base = body.length ? body[body.length - 1].to : legs[0].from;
-      var angle = Math.atan2(tip.y - base.y, tip.x - base.x) * 180 / Math.PI;
-      view.head.setAttribute("transform", "translate(" + (tip.x - view.ox) + " " + (tip.y - view.oy) +
-        ") rotate(" + angle + ") scale(" + pixel + ")");
+      var head = lineShape.cutHead(legs, headLength * pixel);
+      view.head.setAttribute("transform", "translate(" + (head.tip.x - view.ox) + " " + (head.tip.y - view.oy) +
+        ") rotate(" + head.angle * 180 / Math.PI + ") scale(" + pixel + ")");
       if (view.inside) {
         // Runs on into the head, to take away the line between the head and the body
         var opened = lineShape.cutEnd(legs, (headLength - BLOCK_OUTLINE) * pixel);
         view.inside.setAttribute("d", lineShape.toPath(
           lineShape.cutStart(opened, BLOCK_OUTLINE * pixel), view.ox, view.oy));
       }
-      legs = body;
+      legs = head.body;
     }
     view.line.setAttribute("d", lineShape.toPath(legs, view.ox, view.oy));
   }
@@ -1434,17 +1432,15 @@
 
   // === Rendering: Everything ===
   function captureOpenEditor(editingId) {
-    var active = document.activeElement;
-    if (!editingId || !active || !active.matches(".ann-inline-textarea, .ann-inline-input")) return null;
-    return { value: active.value, start: active.selectionStart, end: active.selectionEnd };
+    var editor = findInlineEditor(editingId);
+    if (!editor) return null;
+    return { start: editor.selectionStart, end: editor.selectionEnd, hasFocus: document.activeElement === editor };
   }
 
   function restoreOpenEditor(editingId, snapshot) {
-    if (!snapshot) return;
-    var editor = findInlineEditor(editingId);
+    var editor = snapshot && findInlineEditor(editingId);
     if (!editor) return;
-    editor.value = snapshot.value;
-    editor.focus();
+    if (snapshot.hasFocus) focusEditor();
     editor.setSelectionRange(snapshot.start, snapshot.end);
   }
 
@@ -1456,10 +1452,7 @@
     var selSet = {};
     state.selection.ids.forEach(function (id) { selSet[id] = true; });
     var editingId = state.selection.editingId;
-
-    var sorted = state.annotations.items.slice().sort(function (a, b) {
-      return a.zIndex - b.zIndex;
-    });
+    var sorted = getItemsInOrder();
 
     if (itemsLayer) {
       lineViews = [];
@@ -1467,7 +1460,6 @@
       var itemFrag = document.createDocumentFragment();
       for (var i = 0; i < sorted.length; i++) {
         var it = sorted[i];
-        if (!it.visible) continue;
         var isSel = Boolean(selSet[it.id]);
         var isEdit = editingId === it.id;
         var dom = null;
@@ -1482,7 +1474,7 @@
           dom = lineView.el;
         }
         if (dom) itemFrag.appendChild(dom);
-        if (it.type === "connector" && isSel && !isEdit && !it.locked) appendLineHandles(itemFrag, it);
+        if (it.type === "connector" && isSel && !isEdit) appendLineHandles(itemFrag, it);
       }
       itemsLayer.replaceChildren(itemFrag);
       fitLinesToZoom();
@@ -1490,7 +1482,6 @@
 
     restoreOpenEditor(editingId, openEditor);
     isRerendering = false;
-    renderLayerPanel();
     updateHistoryButtons();
     emitBus("annotations:rendered");
   }
@@ -1583,110 +1574,13 @@
     layer.replaceChildren(view.el);
   }
 
-  // === Panels: Layers & Toast ===
+  // === History Buttons ===
   function updateHistoryButtons() {
     var state = ensureState();
     var undoBtn = document.getElementById("btn-undo");
     var redoBtn = document.getElementById("btn-redo");
     if (undoBtn) undoBtn.disabled = state.history.undoStack.length === 0;
     if (redoBtn) redoBtn.disabled = state.history.redoStack.length === 0;
-  }
-
-  function describeItem(item) {
-    var text = "";
-    if (item.type === "sticky" || item.type === "text" || item.type === "shape") {
-      text = (item.data.text || "").trim();
-    } else if (item.type === "connector") {
-      text = (item.data.label || "").trim();
-    } else if (item.type === "freehand") {
-      text = item.data.isHighlighter ? "蛍光ペン" : "ペン描画";
-    } else if (item.type === "image") {
-      text = "貼り付けた画像";
-    }
-    if (!text) text = "(" + item.type + ")";
-    if (text.length > 28) text = text.slice(0, 28) + "…";
-    return item.type + ": " + text;
-  }
-
-  function renderLayerPanel() {
-    var list = document.getElementById("layer-list");
-    if (!list) return;
-    var state = ensureState();
-    var selSet = {};
-    state.selection.ids.forEach(function (id) { selSet[id] = true; });
-    var sortedDesc = state.annotations.items.slice().sort(function (a, b) {
-      return b.zIndex - a.zIndex;
-    });
-
-    var frag = document.createDocumentFragment();
-    sortedDesc.forEach(function (item) {
-      var row = document.createElement("div");
-      row.className = "layer-row" + (selSet[item.id] ? " is-selected" : "");
-      row.setAttribute("data-ann-id", item.id);
-
-      var labelBtn = document.createElement("button");
-      labelBtn.type = "button";
-      labelBtn.className = "layer-label-btn";
-      labelBtn.textContent = describeItem(item);
-      labelBtn.addEventListener("click", function () {
-        selectIds([item.id]);
-        if (StudyMap.canvas && typeof StudyMap.canvas.focusWorldRect === "function") {
-          StudyMap.canvas.focusWorldRect(getItemBounds(item), 80);
-        }
-      });
-
-      var actions = document.createElement("div");
-      actions.className = "layer-actions";
-
-      var visBtn = document.createElement("button");
-      visBtn.type = "button";
-      visBtn.className = "layer-action-btn" + (item.visible ? "" : " is-off");
-      visBtn.title = item.visible ? "非表示にする" : "表示する";
-      visBtn.textContent = item.visible ? "👁" : "🚫";
-      visBtn.addEventListener("click", function (e) {
-        e.stopPropagation();
-        toggleVisible(item.id);
-      });
-
-      var lockBtn = document.createElement("button");
-      lockBtn.type = "button";
-      lockBtn.className = "layer-action-btn" + (item.locked ? " is-locked" : "");
-      lockBtn.title = item.locked ? "ロック解除" : "ロック";
-      lockBtn.textContent = item.locked ? "🔒" : "🔓";
-      lockBtn.addEventListener("click", function (e) {
-        e.stopPropagation();
-        toggleLock(item.id);
-      });
-
-      var frontBtn = document.createElement("button");
-      frontBtn.type = "button";
-      frontBtn.className = "layer-action-btn";
-      frontBtn.title = "最前面へ";
-      frontBtn.textContent = "⬆";
-      frontBtn.addEventListener("click", function (e) {
-        e.stopPropagation();
-        bringToFront(item.id);
-      });
-
-      var backBtn = document.createElement("button");
-      backBtn.type = "button";
-      backBtn.className = "layer-action-btn";
-      backBtn.title = "最背面へ";
-      backBtn.textContent = "⬇";
-      backBtn.addEventListener("click", function (e) {
-        e.stopPropagation();
-        sendToBack(item.id);
-      });
-
-      actions.appendChild(visBtn);
-      actions.appendChild(lockBtn);
-      actions.appendChild(frontBtn);
-      actions.appendChild(backBtn);
-      row.appendChild(labelBtn);
-      row.appendChild(actions);
-      frag.appendChild(row);
-    });
-    list.replaceChildren(frag);
   }
 
   // === Saved Tool Settings & Reset ===
@@ -1724,9 +1618,7 @@
   // Removes every note and image and their history, and puts the tool settings back to their defaults
   function clearAll() {
     var state = ensureState();
-    if (state.selection.editingId) {
-      finishInlineEdit(state.selection.editingId, inlineEditOriginal, true);
-    }
+    finishInlineEdit(true);
     interaction = null;
     clearPreview();
     state.annotations.items = [];
@@ -1766,9 +1658,7 @@
   function isUiOverlayTarget(target) {
     if (!target || typeof target.closest !== "function") return false;
     return Boolean(target.closest(
-      "#toolbar, #tool-rail, #tool-panel, #line-toolbar, #layer-panel, #search-bar, " +
-      "#minimap, #autosave-banner, #interact-banner, #page-nav, " +
-      "#record-panel, #reset-dialog"
+      "#note-toolbar, #right-side, #autosave-banner, #reset-dialog"
     ));
   }
 
@@ -1956,7 +1846,7 @@
     var beforeJson = snapshotItemsJson();
     var topZ = getNextZIndex();
     var copies = state.annotations.items.filter(function (item) {
-      return item.type === "connector" && !item.locked && state.selection.ids.indexOf(item.id) !== -1;
+      return item.type === "connector" && state.selection.ids.indexOf(item.id) !== -1;
     }).map(function (item, index) {
       var ends = resolveConnectorEndpoints(item);
       var gap = getCopyGap(ends);
@@ -1984,40 +1874,47 @@
   }
 
   // === Resizing & Turning ===
-  // In the directions of the item itself. An image keeps its proportions
+  // In the directions of the item itself. The corner opposite to the dragged one stays where it is
   function updateResize(act, world) {
     var item = findItemById(act.itemId);
     if (!item) return;
+    if (!act.moved && getScreenDistance(act.startWorld, world) < DRAG_THRESHOLD) return;
+    act.moved = true;
     var orig = act.origRect;
     var from = StudyMap.rotation.toUpright(act.startWorld, orig);
     var to = StudyMap.rotation.toUpright(world, orig);
-    var newWidth = orig.width + to.x - from.x;
-    var newHeight = orig.height + to.y - from.y;
+    var newWidth = orig.width + (to.x - from.x) * act.corner.x;
+    var newHeight = orig.height + (to.y - from.y) * act.corner.y;
     if (item.type === "image") {
+      // It keeps its proportions
       var share = Math.max(
         newWidth / orig.width,
         newHeight / orig.height,
         MIN_IMAGE_SIDE / Math.min(orig.width, orig.height)
       );
-      var resized = StudyMap.rotation.resize(
-        orig,
-        Math.round(orig.width * share * 100) / 100,
-        Math.round(orig.height * share * 100) / 100
-      );
-      item.width = resized.width;
-      item.height = resized.height;
-      item.dx = Math.round((act.origDx + resized.x - orig.x) * 100) / 100;
-      item.dy = Math.round((act.origDy + resized.y - orig.y) * 100) / 100;
+      newWidth = Math.round(orig.width * share * 100) / 100;
+      newHeight = Math.round(orig.height * share * 100) / 100;
     } else {
-      item.width = Math.max(60, Math.round(newWidth));
-      item.height = Math.max(36, Math.round(newHeight));
+      newWidth = Math.max(Math.min(60, orig.width), Math.round(newWidth));
+      newHeight = Math.max(Math.min(36, orig.height), Math.round(newHeight));
     }
+    if (item.type === "text") {
+      // The text is wrapped at the new width, and the note is as high as that
+      item.data.isAutoWidth = false;
+      newHeight = measureText(Object.assign({}, item, { width: newWidth })).height;
+    }
+    var resized = StudyMap.rotation.resize(orig, newWidth, newHeight, act.corner);
+    item.width = resized.width;
+    item.height = resized.height;
+    item.dx = Math.round((act.origDx + resized.x - orig.x) * 100) / 100;
+    item.dy = Math.round((act.origDy + resized.y - orig.y) * 100) / 100;
     renderAnnotations();
   }
 
   function updateRotation(act, world, isStepped) {
     var item = findItemById(act.itemId);
     if (!item) return;
+    act.moved = true;
     item.data.rotation = StudyMap.rotation.drag(act.origRect, act.startWorld, world, isStepped, ROTATE_SNAP / getScale());
     renderAnnotations();
   }
@@ -2025,6 +1922,21 @@
   function finishCreation(item, shouldEdit) {
     setTool("select");
     if (shouldEdit) startInlineEdit(item.id);
+  }
+
+  // With its first text it is one step to undo. After a click it is as large as its text, and the caret is right
+  // where the map was pressed
+  function createText(partial) {
+    var beforeJson = snapshotItemsJson();
+    var item = addItem(Object.assign({ type: "text" }, partial));
+    renderAnnotations();
+    setTool("select");
+    startInlineEdit(item.id, beforeJson);
+    if (!item.data.isAutoWidth) return;
+    var editor = findInlineEditor(item.id);
+    item.dx -= parseFloat(global.getComputedStyle(editor).paddingLeft);
+    item.dy -= editor.offsetHeight / 2;
+    renderAnnotations();
   }
 
   function handlePointerDown(e) {
@@ -2042,7 +1954,7 @@
       var endpointEl = e.target && e.target.closest ? e.target.closest(".ann-endpoint-handle") : null;
       if (endpointEl) {
         var connector = findItemById(endpointEl.getAttribute("data-connector-id"));
-        if (connector && !connector.locked) {
+        if (connector) {
           e.stopPropagation();
           beginConnectorDrag(connector, [endpointEl.getAttribute("data-endpoint")], world);
           return;
@@ -2052,7 +1964,7 @@
       var bendEl = e.target && e.target.closest ? e.target.closest(".ann-bend-handle, .ann-mid-handle") : null;
       if (bendEl) {
         var bentLine = findItemById(bendEl.getAttribute("data-connector-id"));
-        if (bentLine && !bentLine.locked) {
+        if (bentLine) {
           e.stopPropagation();
           beginBendDrag(bentLine, bendEl, world);
           return;
@@ -2063,18 +1975,21 @@
       if (sizeEl) {
         var isRotation = sizeEl.hasAttribute("data-rotate-id");
         var rItem = findItemById(sizeEl.getAttribute(isRotation ? "data-rotate-id" : "data-resize-id"));
-        if (rItem && !rItem.locked) {
+        if (rItem) {
           e.stopPropagation();
           interaction = {
             kind: isRotation ? "rotate" : "resize",
             itemId: rItem.id,
+            corner: isRotation ? null : CORNERS[Number(sizeEl.getAttribute("data-corner"))],
             startWorld: world,
-            origRect: getItemWorldRect(rItem),
+            // While its text is typed, a text note has another size than the one that is kept
+            origRect: Object.assign(getItemWorldRect(rItem), rItem.type === "text" ? measureText(rItem) : null),
             origDx: rItem.dx,
             origDy: rItem.dy,
             beforeJson: snapshotItemsJson()
           };
-          selectIds([rItem.id]);
+          // Drawn anew only when needed. Otherwise the rest of the press would miss the handle and end the typing
+          if (state.selection.ids.length > 1) selectIds([rItem.id]);
           return;
         }
       }
@@ -2095,9 +2010,9 @@
             selectIds([id]);
           }
 
-          if (!item.locked && item.type === "connector") {
+          if (item.type === "connector") {
             beginConnectorDrag(item, ["start", "end"], world);
-          } else if (!item.locked) {
+          } else {
             var iRect = getItemWorldRect(item);
             interaction = {
               kind: "move",
@@ -2278,7 +2193,9 @@
     }
 
     if (act.kind === "resize" || act.kind === "rotate") {
-      commitHistory(act.beforeJson);
+      if (!act.moved) return;
+      // While text is typed, the size of its note belongs to the same step
+      if (!state.selection.editingId) commitHistory(act.beforeJson);
       renderAnnotations();
       return;
     }
@@ -2351,13 +2268,12 @@
           data: { text: "", color: state.toolOptions.stickyColor, fontSize: state.toolOptions.fontSize }
         });
       } else if (act.tool === "text") {
-        created = createItem({
-          type: "text",
+        createText({
           worldX: x,
           worldY: y,
           width: isClick ? 200 : Math.max(100, Math.round(dragW)),
           height: isClick ? 48 : Math.max(36, Math.round(dragH)),
-          data: { text: "", color: "#0f172a", fontSize: state.toolOptions.fontSize }
+          data: { text: "", color: "#0f172a", fontSize: state.toolOptions.fontSize, isAutoWidth: isClick }
         });
       } else if (act.tool === "shape") {
         var usual = StudyMap.shapeOutline.getUsualSize(state.toolOptions.shapeType);
@@ -2375,6 +2291,8 @@
   }
 
   function handleDoubleClick(e) {
+    // In the text that is being typed, it marks a word
+    if (ensureState().selection.editingId && isPartOfTyping(e.target)) return;
     var itemEl = e.target && e.target.closest
       ? e.target.closest(".ann-item[data-ann-id], .ann-bend-handle, .ann-mid-handle")
       : null;
@@ -2385,8 +2303,21 @@
     e.preventDefault();
     var id = itemEl.getAttribute("data-ann-id") || itemEl.getAttribute("data-connector-id");
     var item = findItemById(id);
-    if (!item || item.locked) return;
+    if (!item) return;
     startInlineEdit(item.id);
+    if (item.type !== "connector") placeCaret(item.id, e.clientX, e.clientY);
+  }
+
+  // What was typed is in place before the press does anything else
+  function handleAnyPress(e) {
+    finishOptionChange();
+    if (e.button === 0 && !isPartOfTyping(e.target)) finishInlineEdit(false);
+  }
+
+  // Typing also ends when the keyboard goes elsewhere, but not when the whole window is left for a while
+  function handleFocusOut(e) {
+    if (isRerendering || e.target === document.activeElement || isPartOfTyping(e.relatedTarget)) return;
+    finishInlineEdit(false);
   }
 
   function handleEscapeCapture(e) {
@@ -2395,7 +2326,13 @@
     if (state.selection.editingId) {
       e.preventDefault();
       e.stopPropagation();
-      finishInlineEdit(state.selection.editingId, inlineEditOriginal, true);
+      // From the settings back to the text first
+      if (StudyMap.toolPanel.leave()) {
+        focusEditor();
+        return;
+      }
+      interaction = null;
+      finishInlineEdit(true);
       return;
     }
     if (interaction) {
@@ -2459,7 +2396,8 @@
       viewport.addEventListener("pointerdown", handlePointerDown);
       viewport.addEventListener("dblclick", handleDoubleClick, true);
     }
-    global.addEventListener("pointerdown", finishOptionChange, true);
+    global.addEventListener("pointerdown", handleAnyPress, true);
+    document.addEventListener("focusout", handleFocusOut);
     global.addEventListener("pointermove", handlePointerMove);
     global.addEventListener("pointerup", handlePointerUp);
     global.addEventListener("pointercancel", handlePointerUp);
@@ -2500,9 +2438,7 @@
         if (mode !== "annotate") {
           interaction = null;
           clearPreview();
-          if (ensureState().selection.editingId) {
-            finishInlineEdit(ensureState().selection.editingId, inlineEditOriginal, true);
-          }
+          finishInlineEdit(true);
         }
       });
       StudyMap.bus.on("escape:pressed", function () {
@@ -2523,7 +2459,7 @@
     renderAnnotations();
   }
 
-  // While something is being moved, the toolbar of a line stays out of the way
+  // While a note is being moved, resized or turned, the toolbar above it stays out of the way
   function isDragging() {
     return Boolean(interaction && interaction.moved);
   }
@@ -2539,16 +2475,17 @@
     applyOptionToSelected: applyOptionToSelected,
     finishOptionChange: finishOptionChange,
     startInlineEdit: startInlineEdit,
+    finishInlineEdit: finishInlineEdit,
+    focusEditor: focusEditor,
     isDragging: isDragging,
     selectIds: selectIds,
-    toggleLock: toggleLock,
-    toggleVisible: toggleVisible,
-    bringToFront: bringToFront,
-    sendToBack: sendToBack,
+    getItemsInOrder: getItemsInOrder,
+    setItemOrder: setItemOrder,
     undo: undo,
     redo: redo,
     getItemWorldRect: getItemWorldRect,
     getItemBounds: getItemBounds,
+    getLineSizes: getLineSizes,
     getLineReach: getLineReach,
     resolveConnectorEndpoints: resolveConnectorEndpoints,
     renderAnnotations: renderAnnotations,

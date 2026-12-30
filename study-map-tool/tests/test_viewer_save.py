@@ -222,11 +222,13 @@ def test_viewer_updates_removed_notes_from_older_files(
 ) -> None:
     """Frames and comments were removed. A frame is left out, and a comment becomes a sticky note with its writing.
 
+    A hidden note is shown again and a locked one can be changed, as nothing is left to switch that with.
     Lines had no middle points, and the pen had a single colour."""
     frame = {"id": "f", "type": "frame", "width": 400, "height": 300, "data": {"title": "Old", "nodeIds": ["node-01"]}}
     comment = {"id": "c", "type": "comment", "anchorNodeId": "node-01", "dx": 30, "dy": 40, "width": 32, "height": 32,
                "data": {"title": "Question", "text": "Why?", "resolved": True, "color": "#f59e0b"}}
-    sticky = {"id": "s", "type": "sticky", "anchorNodeId": "node-01", "data": {"text": "kept"}}
+    sticky = {"id": "s", "type": "sticky", "anchorNodeId": "node-01", "locked": True, "visible": False,
+              "data": {"text": "kept"}}
     line = {"id": "l", "type": "connector", "data": {
         "style": "bezier", "color": "#dc2626", "strokeWidth": 4, "arrowEnd": True, "label": "old",
         "start": {"kind": "point", "x": 0, "y": -500}, "end": {"kind": "point", "x": 400, "y": -400}}}
@@ -247,6 +249,7 @@ def test_viewer_updates_removed_notes_from_older_files(
     assert (converted["type"], converted["data"]["text"]) == ("sticky", "Question\nWhy?")
     assert [converted[key] for key in ("anchorNodeId", "dx", "dy", "width", "height")] == ["node-01", 30, 40, 220, 140]
     assert (kept["type"], kept["data"]["text"]) == ("sticky", "kept")
+    assert "locked" not in kept and "visible" not in kept
     assert page.locator(".ann-sticky").all_inner_texts() == ["Question\nWhy?", "kept"]
     added = {"dash": "solid", "isBlock": False, "bends": [], "elbow": None}
     assert {key: old_line["data"][key] for key in [*line["data"], *added] if key not in ("start", "end")} == {

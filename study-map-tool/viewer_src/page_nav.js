@@ -6,8 +6,9 @@
   // a page, then its child pages, then the next page on the same level.
   // A click on a link to another page moves to that page the same way.
   const StudyMap = (global.StudyMap = global.StudyMap || {});
-  const SCREEN_MARGIN = 24;
-  const LEFT_PADDING = 100;
+  const SCREEN_MARGIN = 12;
+  // On the map: how far the number above a page reaches up
+  const NUMBER_REACH = 32;
   const ANIMATED = { animate: true };
 
   const dom = {};
@@ -46,21 +47,20 @@
   }
 
   // === Moving ===
-  // A page that fits is centered; a taller one shows its top just below this bar
+  // A page that fits is centered; a taller one shows its top, with the number above it, and a wider one its left side
   function focusPage(nodeId) {
     const rect = StudyMap.layout.getNodeRect(nodeId);
     if (!rect) return;
     const viewport = StudyMap.canvas.getViewportRect();
     const vp = StudyMap.state.viewport;
     const scale = Math.max(vp.scale, vp.lodThreshold * 1.1);
-    const top = dom.nav.getBoundingClientRect().bottom - viewport.top + SCREEN_MARGIN;
+    const top = SCREEN_MARGIN + NUMBER_REACH * scale;
     const availHeight = viewport.height - top - SCREEN_MARGIN;
     const height = rect.height * scale;
     const screenTop = height <= availHeight ? top + (availHeight - height) / 2 : top;
-    const centerY = (viewport.height + 40) / 2;
-    const wy = rect.y + (centerY - screenTop) / scale;
-    const fitsWidth = rect.width * scale <= viewport.width - LEFT_PADDING * 2;
-    const wx = fitsWidth ? rect.x + rect.width / 2 : rect.x + (viewport.width / 2 - LEFT_PADDING) / scale;
+    const wy = rect.y + (viewport.height / 2 - screenTop) / scale;
+    const fitsWidth = rect.width * scale <= viewport.width - SCREEN_MARGIN * 2;
+    const wx = fitsWidth ? rect.x + rect.width / 2 : rect.x + (viewport.width / 2 - SCREEN_MARGIN) / scale;
     StudyMap.canvas.focusWorldPoint(wx, wy, scale, ANIMATED);
   }
 
@@ -82,7 +82,7 @@
     dom.nav.classList.toggle("is-hidden", !node);
     if (!node) return;
     const around = getNeighbors(node.id);
-    // The page below shows its title, so the bar shows only the number; the title is its tooltip
+    // The page itself shows its title, so only the number is shown here; the title is its tooltip
     dom.number.textContent = node.path;
     dom.number.title = describe(node.id);
     dom.position.textContent = around.index + 1 + " / " + around.total;

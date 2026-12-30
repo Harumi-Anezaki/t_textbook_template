@@ -33,6 +33,10 @@
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
+  --edge-gap: 12px;
+  --side-width: 172px;
+  --side-button-height: 44px;
+  --side-line-gap: 7px;
   --font-sans: "Segoe UI", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -68,13 +72,32 @@ html, body {
 /* === Infinite Canvas & World Layers === */
 #canvas-viewport {
   position: relative;
-  width: 100%;
+  width: calc(100% - var(--side-width));
   height: 100%;
   overflow: hidden;
   user-select: none;
   background-color: var(--bg-canvas);
   background-image: radial-gradient(var(--bg-grid) 1.25px, transparent 1.25px);
   background-size: 24px 24px;
+  /* Typed text is kept this far from the edges, and from the panels on the right */
+  scroll-padding: 24px calc(24px + var(--panel-reach, 0px)) 24px 24px;
+}
+
+/* The browser cannot scroll to the left or upwards beyond the beginning, so the map begins further inside.
+   At the usual scales of screens and browsers this is a whole number of pixels, so the map looks the same */
+#canvas-viewport.is-typing #canvas-world {
+  left: 4800px;
+  top: 4800px;
+}
+
+#canvas-viewport.is-typing::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(100% + 9600px);
+  height: calc(100% + 9600px);
+  pointer-events: none;
 }
 
 #app[data-mode="nav"] #canvas-viewport {
@@ -104,6 +127,10 @@ html, body {
 
 #app[data-mode="annotate"][data-tool="select"] #canvas-viewport {
   cursor: default;
+}
+
+#app[data-mode="annotate"][data-tool="text"] #canvas-viewport {
+  cursor: text;
 }
 
 #canvas-world {
@@ -371,60 +398,60 @@ img.node-thumb {
   font-size: 12px;
 }
 
-/* === Top Toolbar & Tool Rail === */
-#toolbar,
-#tool-rail,
-#tool-panel,
-#line-toolbar {
+/* === Side Bar === */
+/* All buttons stand in one bar beside the map, which leaves the whole height of the window to the pages */
+#right-side,
+#note-toolbar {
   position: fixed;
 }
 
-#toolbar,
-#tool-rail,
 .tool-panel-bar,
-#line-toolbar,
+#note-toolbar,
 .tool-popup {
   background: rgba(255, 255, 255, 0.97);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-md);
 }
 
-#toolbar {
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 50;
+/* The panels and the settings of a tool open to the left of the bar */
+#right-side {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 46;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  width: max-content;
-  max-width: calc(100vw - 24px);
-  padding: 5px 6px;
-  border-radius: var(--radius-lg);
+  flex-direction: row-reverse;
+  gap: 8px;
+  max-width: calc(100vw - var(--edge-gap));
+  pointer-events: none;
 }
 
-.toolbar-group {
-  display: inline-flex;
-  align-items: center;
+/* The buttons at the top, the minimap at the bottom */
+#side-bar {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: var(--side-line-gap);
+  width: var(--side-width);
+  padding: var(--edge-gap) var(--edge-gap) var(--edge-gap) calc(var(--edge-gap) - 1px);
+  background: var(--bg-surface);
+  border-left: 1px solid var(--border-subtle);
+  pointer-events: auto;
+}
+
+.side-group {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  flex-shrink: 0;
   gap: 2px;
 }
 
-.mode-switch {
-  padding: 2px;
-  border-radius: var(--radius-md);
-  background: var(--bg-canvas);
+/* A line above every group but the first, and above the minimap */
+.side-group + * {
+  padding-top: var(--side-line-gap);
+  border-top: 1px solid var(--border-subtle);
 }
 
-.toolbar-sep {
-  width: 1px;
-  height: 22px;
-  margin: 0 4px;
-  background: var(--border-subtle);
-}
-
-.toolbar-btn,
 .rail-btn,
 .icon-btn {
   display: inline-flex;
@@ -439,15 +466,6 @@ img.node-thumb {
   white-space: nowrap;
 }
 
-.toolbar-btn {
-  gap: 6px;
-  height: 34px;
-  min-width: 34px;
-  padding: 0 10px;
-  font-size: 13px;
-}
-
-.toolbar-btn svg,
 .rail-btn svg,
 .icon-btn svg {
   width: 18px;
@@ -460,20 +478,17 @@ img.node-thumb {
   stroke-linejoin: round;
 }
 
-.toolbar-btn svg .icon-fill,
 .rail-btn svg .icon-fill,
 .icon-btn svg .icon-fill {
   fill: currentColor;
 }
 
-.toolbar-btn:hover,
 .rail-btn:hover,
 .icon-btn:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
 
-.toolbar-btn:focus-visible,
 .rail-btn:focus-visible,
 .icon-btn:focus-visible,
 .look-btn:focus-visible,
@@ -483,7 +498,6 @@ img.node-thumb {
   outline-offset: 1px;
 }
 
-.toolbar-btn.is-active,
 .rail-btn.is-active,
 .icon-btn.is-active {
   background: var(--accent-soft);
@@ -491,48 +505,82 @@ img.node-thumb {
   font-weight: 600;
 }
 
-.mode-switch .toolbar-btn.is-active,
-.toolbar-btn-primary,
-.toolbar-btn-primary:hover {
+#mode-switch .rail-btn.is-active {
   background: var(--accent);
   color: var(--accent-contrast);
-}
-
-.toolbar-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-#tool-rail {
-  top: 50%;
-  left: 12px;
-  transform: translateY(-50%);
-  z-index: 47;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 5px;
-  border-radius: var(--radius-lg);
 }
 
 .rail-btn {
   flex-direction: column;
   gap: 2px;
-  width: 54px;
-  height: 44px;
+  min-width: 0;
+  height: var(--side-button-height);
+  padding: 0;
   font-size: 11px;
 }
 
-@media (max-width: 800px) {
-  .toolbar-btn span {
-    display: none;
+.rail-btn:disabled,
+.icon-btn:disabled {
+  background: transparent;
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* Alone at the top, as wide as both columns. Its icon and name are in the middle, also in a lower window */
+#btn-save {
+  grid-column: 1 / -1;
+  justify-content: center;
+  padding: 0;
+}
+
+/* A lower window: the names stand beside the icons */
+@media (max-height: 725px) {
+  :root {
+    --side-button-height: 30px;
+    --side-line-gap: 4px;
+  }
+
+  .rail-btn {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 4px;
+    padding-left: 5px;
+  }
+
+  .rail-btn svg {
+    width: 16px;
+    height: 16px;
   }
 }
 
-@media (max-height: 640px) {
+/* Too low for the names */
+@media (max-height: 585px) {
+  :root {
+    --side-button-height: 32px;
+  }
+
+  .side-group {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  /* Not a row of its own, but the rest of the first row, behind an upright line */
+  #save-bar {
+    position: absolute;
+    top: var(--edge-gap);
+    right: var(--edge-gap);
+    grid-template-columns: calc(var(--side-width) / 2 - var(--edge-gap) - 2 * var(--side-line-gap));
+    padding-left: var(--side-line-gap);
+    border-left: 1px solid var(--border-subtle);
+  }
+
+  #toolbar {
+    padding-top: 0;
+    border-top: 0;
+  }
+
   .rail-btn {
-    width: 36px;
-    height: 32px;
+    justify-content: center;
+    padding: 0;
   }
 
   .rail-btn span {
@@ -541,16 +589,22 @@ img.node-thumb {
 }
 
 /* === Tool Panel === */
-/* Holds the bar beside the tool rail and its popup, which opens over the layer list */
+/* Its first row is level with the first tools in the side bar, which have three rows of buttons above them */
 #tool-panel {
-  top: 50%;
-  left: 86px;
-  transform: translateY(-50%);
-  z-index: 56;
   display: flex;
-  align-items: center;
+  flex-direction: row-reverse;
+  align-items: flex-start;
+  flex-shrink: 0;
   gap: 8px;
+  padding-top: calc(3 * var(--side-button-height) + 6 * var(--side-line-gap) + 8px);
+  padding-bottom: var(--edge-gap);
   pointer-events: none;
+}
+
+@media (max-height: 585px) {
+  #tool-panel {
+    padding-top: calc(2 * var(--side-button-height) + 4 * var(--side-line-gap) + 7px);
+  }
 }
 
 .tool-panel-bar,
@@ -561,7 +615,7 @@ img.node-thumb {
 
 .tool-panel-bar,
 #tool-panel-popup {
-  max-height: calc(100vh - 2 * var(--toolbar-bottom, 56px) - 16px);
+  max-height: 100%;
 }
 
 .tool-panel-bar {
@@ -682,12 +736,6 @@ img.node-thumb {
   color: var(--text-primary);
   font-size: 12px;
   text-align: center;
-}
-
-@media (max-height: 640px) {
-  #tool-panel {
-    left: 68px;
-  }
 }
 
 /* === Colour Palette & Popups === */
@@ -824,8 +872,8 @@ img.node-thumb {
   cursor: pointer;
 }
 
-/* === Toolbar of a Selected Line === */
-#line-toolbar {
+/* === Toolbar of the Selected Notes === */
+#note-toolbar {
   z-index: 48;
   display: flex;
   align-items: center;
@@ -834,15 +882,31 @@ img.node-thumb {
   border-radius: var(--radius-lg);
 }
 
-#line-toolbar .tool-popup {
+#note-toolbar:not(.is-for-lines) .line-only {
+  display: none;
+}
+
+#note-toolbar .tool-popup {
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
 }
 
-#line-toolbar .tool-popup.is-above {
+#note-toolbar .tool-popup.is-above {
   top: auto;
   bottom: calc(100% + 8px);
+}
+
+#note-order-popup {
+  display: flex;
+  gap: 2px;
+  width: max-content;
+  padding: 4px;
+}
+
+#note-order-popup svg {
+  width: 22px;
+  height: 22px;
 }
 
 .line-look-row {
@@ -852,22 +916,17 @@ img.node-thumb {
 }
 
 /* === Interact Banner === */
+/* Above the minimap, where the buttons for the pages appear once a page is chosen */
 #interact-banner {
-  position: fixed;
-  top: calc(var(--toolbar-bottom, 56px) + 8px);
-  width: max-content;
-  max-width: calc(100vw - 176px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 49;
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding: 6px 12px;
+  gap: 8px;
+  margin-bottom: 4px;
+  padding: 8px;
   background: #1e3a8a;
   color: #ffffff;
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
+  border-radius: var(--radius-sm);
   font-size: 12px;
 }
 
@@ -878,8 +937,12 @@ img.node-thumb {
   background: #4ade80;
 }
 
+.interact-text {
+  flex: 1;
+}
+
 #btn-exit-interact {
-  flex-shrink: 0;
+  width: 100%;
   padding: 3px 10px;
   border: 1px solid rgba(255, 255, 255, 0.4);
   border-radius: var(--radius-sm);
@@ -893,34 +956,27 @@ img.node-thumb {
   background: rgba(255, 255, 255, 0.28);
 }
 
-/* === Previous / Next Page Bar === */
+/* === Previous / Next Page === */
 #page-nav {
-  position: fixed;
-  top: calc(var(--toolbar-bottom, 56px) + 8px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 49;
+  margin-bottom: 4px;
+}
+
+.page-nav-steps {
   display: flex;
-  align-items: center;
   gap: 4px;
-  max-width: calc(100vw - 176px);
-  padding: 4px;
-  background: rgba(255, 255, 255, 0.97);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
 }
 
 .page-nav-btn {
   display: inline-flex;
+  flex: 1;
   align-items: center;
+  justify-content: center;
   gap: 4px;
-  flex-shrink: 0;
-  height: 30px;
-  padding: 0 10px;
-  border: 0;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  background: transparent;
+  background: var(--bg-surface);
   color: var(--text-primary);
   font: inherit;
   font-size: 12px;
@@ -938,6 +994,7 @@ img.node-thumb {
 }
 
 .page-nav-btn:hover:not(:disabled) {
+  border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent);
 }
@@ -949,17 +1006,16 @@ img.node-thumb {
 
 .page-nav-current {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-  padding: 0 10px;
-  border-left: 1px solid var(--bg-hover);
-  border-right: 1px solid var(--bg-hover);
-  font-size: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 4px 4px 0;
+  line-height: 24px;
 }
 
+/* Has the first line to itself, so that nothing below it moves, however deep the page lies */
 .page-nav-number {
-  flex-shrink: 0;
+  flex: 0 0 100%;
+  line-height: 16px;
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
@@ -967,7 +1023,6 @@ img.node-thumb {
 }
 
 .page-nav-position {
-  flex-shrink: 0;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
@@ -977,10 +1032,7 @@ img.node-thumb {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  flex-shrink: 0;
-  height: 30px;
-  padding: 0 8px;
-  border-right: 1px solid var(--bg-hover);
+  margin-left: auto;
   font-size: 12px;
   cursor: pointer;
 }
@@ -990,32 +1042,33 @@ img.node-thumb {
   accent-color: var(--success);
 }
 
-@media (max-width: 800px) {
-  .page-nav-btn span,
-  .page-nav-read span {
-    display: none;
-  }
-}
-
-/* === Floating Panels (Search, Layers) === */
+/* === Floating Panels (Search, Records) === */
+/* They open left of the side bar, one at a time */
 .floating-panel {
-  position: fixed;
-  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  align-self: flex-start;
+  min-width: 0;
+  max-height: calc(100% - 2 * var(--edge-gap));
+  margin-top: var(--edge-gap);
   background: rgba(255, 255, 255, 0.97);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
+  pointer-events: auto;
+}
+
+.floating-panel svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 #search-bar {
-  top: calc(var(--toolbar-bottom, 50px) + 54px);
-  right: 16px;
-  width: 400px;
-  max-width: calc(100vw - 32px);
+  width: min(400px, 40vw);
   padding: 10px;
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100vh - var(--toolbar-bottom, 50px) - 80px);
 }
 
 .search-row {
@@ -1049,14 +1102,6 @@ img.node-thumb {
   height: 16px;
   flex-shrink: 0;
   color: var(--text-muted);
-}
-
-#search-bar svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 #search-input {
@@ -1243,67 +1288,15 @@ img.node-thumb {
   color: var(--text-primary);
 }
 
-.side-panel {
-  top: calc(var(--toolbar-bottom, 50px) + 54px);
-  left: max(92px, var(--tool-panel-right, 0px) + 8px);
-  width: 268px;
-  max-height: calc(100vh - 180px);
-  display: flex;
-  flex-direction: column;
-}
-
 .panel-header {
   padding: 10px 12px;
   border-bottom: 1px solid var(--border-subtle);
   font-size: 13px;
 }
 
-.panel-list {
-  padding: 6px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.layer-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  cursor: pointer;
-}
-
-.layer-row.is-selected {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.layer-row button {
-  padding: 2px 6px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 4px;
-  background: var(--bg-surface-muted);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.layer-row button:hover {
-  background: var(--bg-hover);
-}
-
 /* === Study Records Panel === */
 #record-panel {
-  top: calc(var(--toolbar-bottom, 50px) + 54px);
-  right: 16px;
   width: 360px;
-  max-width: calc(100vw - 32px);
-  max-height: calc(100vh - var(--toolbar-bottom, 50px) - 80px);
-  display: flex;
-  flex-direction: column;
 }
 
 .record-panel-header {
@@ -1585,36 +1578,39 @@ img.node-thumb {
 
 /* === Minimap === */
 #minimap {
-  position: fixed;
-  right: 16px;
-  bottom: 16px;
-  z-index: 45;
-  padding: 4px;
-  background: rgba(255, 255, 255, 0.94);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
+  flex-shrink: 0;
+  margin-top: auto;
 }
 
 #minimap-canvas {
   display: block;
-  width: 200px;
-  height: 130px;
+  width: 100%;
+  height: 110px;
   border-radius: 6px;
   cursor: crosshair;
 }
 
+/* Three in the first row, two in the second */
 .zoom-controls {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
   align-items: center;
   gap: 2px;
   margin-top: 4px;
 }
 
+.zoom-controls > * {
+  grid-column: span 2;
+}
+
+#btn-fit-all,
+#btn-fullscreen {
+  grid-column: span 3;
+}
+
 .zoom-controls button {
   height: 28px;
-  min-width: 28px;
-  padding: 0 8px;
+  padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -1636,14 +1632,22 @@ img.node-thumb {
 }
 
 #zoom-label {
-  min-width: 42px;
   text-align: center;
   font-size: 12px;
   color: var(--text-secondary);
 }
 
-#btn-fit-all {
-  margin-left: auto;
+/* The buttons keep their room, also when something is shown above the minimap */
+@media (max-height: 585px) {
+  #minimap-canvas {
+    height: 70px;
+  }
+}
+
+@media (max-height: 450px) {
+  #minimap-canvas {
+    display: none;
+  }
 }
 
 /* === Annotations (M2B Compatibility Styles) === */
@@ -1653,64 +1657,91 @@ img.node-thumb {
   user-select: none;
 }
 
-.ann-item.is-selected {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.ann-item.is-locked {
-  outline-style: dashed;
-}
-
+/* Writing that is too long goes on below the note */
 .ann-sticky {
   padding: 12px;
   border-radius: 6px;
   box-shadow: 0 6px 14px rgba(15, 23, 42, 0.14);
   border: 1px solid rgba(15, 23, 42, 0.12);
   display: flex;
-  flex-direction: column;
+  align-items: flex-start;
   word-break: break-word;
   white-space: pre-wrap;
   line-height: 1.45;
 }
 
-.ann-sticky-body.is-on-dark,
+.ann-sticky-body {
+  width: 100%;
+}
+
+.ann-sticky.is-on-dark,
 .ann-shape-text.is-on-dark {
   color: #f8fafc;
 }
 
 .ann-text {
-  padding: 4px 6px;
-  background: transparent;
-  border: 1px dashed transparent;
-  border-radius: 4px;
+  padding: 5px 7px;
+  display: flex;
+  flex-direction: column;
   word-break: break-word;
   white-space: pre-wrap;
   line-height: 1.4;
 }
 
-.ann-text:hover,
-.ann-text.is-selected {
-  border-color: rgba(37, 99, 235, 0.45);
+/* As wide as its longest line, with room for the caret behind it, until it is wrapped */
+.ann-text.is-auto-width {
+  width: max-content;
+  width: calc-size(max-content, size + 2px);
+  max-width: 40em;
 }
 
-.ann-inline-textarea,
-.ann-inline-input {
+.ann-text:hover:not(.is-selected) {
+  box-shadow: 0 0 0 calc(1.25px * var(--inverse-scale, 1)) rgba(37, 99, 235, 0.45);
+}
+
+/* The text is typed right where it will be read, and the editor grows with it */
+.ann-inline-textarea {
+  field-sizing: content;
   width: 100%;
-  border: 1px solid var(--accent);
-  border-radius: 4px;
-  padding: 4px 6px;
-  font-family: inherit;
-  font-size: inherit;
+  min-height: 100%;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  text-align: inherit;
   color: inherit;
-  background: rgba(255, 255, 255, 0.95);
+  background: transparent;
+  resize: none;
   outline: none;
 }
 
-.ann-inline-textarea {
-  height: 100%;
-  min-height: 24px;
-  resize: none;
+.ann-shape-text .ann-inline-textarea {
+  align-content: center;
+}
+
+.ann-inline-textarea::placeholder,
+.ann-inline-input::placeholder {
+  color: var(--border-strong);
+}
+
+.ann-inline-textarea::selection,
+.ann-inline-input::selection {
+  background: rgba(37, 99, 235, 0.35);
+}
+
+/* The editor covers the whole note, so that a press anywhere in it moves the caret */
+.ann-sticky.is-editing,
+.ann-text.is-editing {
+  padding: 0;
+}
+
+.ann-sticky .ann-inline-textarea {
+  padding: 12px;
+}
+
+.ann-text .ann-inline-textarea {
+  flex: 1 0 auto;
+  width: auto;
+  padding: 5px 7px;
 }
 
 .ann-freehand {
@@ -1749,19 +1780,6 @@ img.node-thumb {
   overflow-wrap: anywhere;
 }
 
-/* The writing is typed right where it will be read, and the editor grows with it */
-.ann-shape-text .ann-inline-textarea {
-  field-sizing: content;
-  height: auto;
-  min-height: 100%;
-  align-content: center;
-  padding: 0;
-  border: 0;
-  line-height: inherit;
-  text-align: inherit;
-  background: transparent;
-}
-
 /* The note is what gets dragged, not the image */
 .ann-image img {
   display: block;
@@ -1795,10 +1813,6 @@ img.node-thumb {
 .ann-connector .ann-connector-hit {
   pointer-events: visibleStroke;
   cursor: pointer;
-}
-
-.ann-connector.is-selected {
-  outline: none;
 }
 
 .ann-connector.is-selected .ann-connector-hit {
@@ -1861,12 +1875,13 @@ img.node-thumb {
   stroke-linejoin: round;
 }
 
-#app:not([data-mode="annotate"]) :is(.ann-line-handle, .ann-rotate-handle),
-#app:not([data-tool="select"]) :is(.ann-line-handle, .ann-rotate-handle) {
+#app:not([data-mode="annotate"]) :is(.ann-line-handle, .ann-rotate-handle, .ann-resize-handle),
+#app:not([data-tool="select"]) :is(.ann-line-handle, .ann-rotate-handle, .ann-resize-handle) {
   display: none;
 }
 
-.ann-connector-label {
+.ann-connector-label,
+.ann-inline-input {
   position: absolute;
   transform: translate(-50%, -50%);
   padding: 2px 7px;
@@ -1880,34 +1895,68 @@ img.node-thumb {
   cursor: text;
 }
 
+/* The label looks the same while it is typed, with the frame of a selected note around it */
+.ann-inline-input {
+  field-sizing: content;
+  box-shadow: 0 0 0 calc(1.25px * var(--inverse-scale, 1)) var(--accent), var(--shadow-sm);
+  font-family: inherit;
+  color: inherit;
+  outline: none;
+}
+
 /* Makes room for the point on the line that would cover it */
-#app[data-mode="annotate"][data-tool="select"] .ann-connector.is-selected:not(.is-locked) .ann-connector-label {
+#app[data-mode="annotate"][data-tool="select"] .ann-connector.is-selected .ann-connector-label {
   margin-top: calc(12px + 12px * var(--inverse-scale, 1));
 }
 
-.ann-resize-handle {
+/* Around a selected note, also while its text is typed. As thick on the screen at every zoom level: a shadow,
+   because the browser rounds the width of a border or an outline before the map is zoomed */
+.ann-frame {
   position: absolute;
-  right: -5px;
-  bottom: -5px;
-  width: 11px;
-  height: 11px;
-  border-radius: 2px;
-  background: var(--accent);
-  border: 1.5px solid #ffffff;
-  cursor: nwse-resize;
-  z-index: 2;
+  inset: 0;
+  container-type: size;
+  box-shadow: 0 0 0 calc(1.25px * var(--inverse-scale, 1)) var(--accent);
+  pointer-events: none;
+}
+
+/* Around its border */
+.ann-sticky > .ann-frame {
+  inset: -1px;
+}
+
+/* As large on the screen at every zoom level, but smaller on a note that has no room for it */
+.ann-resize-handle {
+  --handle-size: min(10px * var(--inverse-scale, 1), 33cqmin);
+  position: absolute;
+  width: var(--handle-size);
+  height: var(--handle-size);
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: inset 0 0 0 calc(var(--handle-size) / 9) var(--text-secondary);
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+}
+
+/* Easier to catch than it looks */
+.ann-resize-handle::before {
+  content: "";
+  position: absolute;
+  inset: -50%;
+  border-radius: 50%;
 }
 
 /* === Autosave Banner, Toasts === */
 #autosave-banner {
   position: fixed;
-  left: 50%;
+  right: calc(var(--side-width) + var(--edge-gap));
   bottom: 18px;
-  transform: translateX(-50%);
+  left: var(--edge-gap);
   z-index: 70;
   display: flex;
   align-items: center;
   gap: 12px;
+  width: fit-content;
+  margin: 0 auto;
   padding: 10px 14px;
   background: var(--warning-bg);
   border: 1px solid var(--warning-border);
@@ -1938,7 +1987,7 @@ img.node-thumb {
 
 #toast-container {
   position: fixed;
-  left: 92px;
+  left: var(--edge-gap);
   bottom: 16px;
   z-index: 75;
   display: flex;
@@ -1969,168 +2018,23 @@ img.node-thumb {
       </div>
     </main>
 
-    <header id="toolbar" role="toolbar" aria-label="操作モードと管理">
-      <div class="toolbar-group mode-switch" role="group" aria-label="操作モード">
-        <button type="button" data-mode="nav" class="toolbar-btn is-active" title="移動モード (H)" aria-label="移動">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14M8 5l2-2 2 2M8 15l2 2 2-2M5 8l-2 2 2 2M15 8l2 2-2 2"/></svg>
-          <span>移動</span>
-        </button>
-        <button type="button" data-mode="interact" class="toolbar-btn" title="教材操作モード (I)：操作する教材をクリックして選ぶ" aria-label="教材操作">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5.5C8 4 5.5 3.8 3 4v11.5c2.5-.2 5 0 7 1.5 2-1.5 4.5-1.7 7-1.5V4c-2.5-.2-5 0-7 1.5zM10 5.5V17"/></svg>
-          <span>教材操作</span>
-        </button>
-        <button type="button" data-mode="annotate" class="toolbar-btn" title="書き込みモード (V)" aria-label="書き込み">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16l.8-3.8L13 4l3 3-8.2 8.2zM11.5 5.5l3 3"/></svg>
-          <span>書き込み</span>
-        </button>
-      </div>
-      <div class="toolbar-sep" aria-hidden="true"></div>
-      <div class="toolbar-group" role="group" aria-label="履歴">
-        <button type="button" id="btn-undo" class="toolbar-btn" title="戻す (Ctrl+Z)" aria-label="戻す">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4L3 8l4 4M3 8h9a4 4 0 0 1 0 8H8"/></svg>
-        </button>
-        <button type="button" id="btn-redo" class="toolbar-btn" title="やり直し (Ctrl+Y)" aria-label="やり直し">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13 4l4 4-4 4M17 8H8a4 4 0 0 0 0 8h4"/></svg>
-        </button>
-      </div>
-      <div class="toolbar-sep" aria-hidden="true"></div>
-      <div class="toolbar-group" role="group" aria-label="検索とパネル">
-        <button type="button" id="btn-toggle-search" class="toolbar-btn" title="検索 (Ctrl+F)" aria-label="検索">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M14 9A5 5 0 1 1 4 9a5 5 0 0 1 10 0zM12.6 12.6L17 17"/></svg>
-          <span>検索</span>
-        </button>
-        <button type="button" id="btn-toggle-layers" class="toolbar-btn" title="レイヤー一覧" aria-label="レイヤー">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3l7 4-7 4-7-4zM3 11l7 4 7-4"/></svg>
-          <span>レイヤー</span>
-        </button>
-        <button type="button" id="btn-toggle-records" class="toolbar-btn" title="学習の記録・しおり・リセット" aria-label="記録">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5l1.5 1.5L7.5 4M3.5 10.5l1.5 1.5 2.5-2.5M10 5.5h6.5M10 11h6.5M4 15.5h3M10 15.5h6.5"/></svg>
-          <span>記録</span>
-        </button>
-      </div>
-      <div class="toolbar-sep" aria-hidden="true"></div>
-        <button type="button" id="btn-save" class="toolbar-btn toolbar-btn-primary" title="自分用の study.html に保存 (Ctrl+S)" aria-label="保存">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9M6.5 8.5L10 12l3.5-3.5M4 16h12"/></svg>
-          <span>保存</span>
-        </button>
-    </header>
-
-    <nav id="tool-rail" aria-label="書き込みツール">
-        <button type="button" data-tool="select" class="rail-btn" title="選択 (V)" aria-label="選択">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3l11 7-4.8 1L8.5 16z"/></svg>
-          <span>選択</span>
-        </button>
-        <button type="button" data-tool="connector" class="rail-btn" title="線 (L)" aria-label="線">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16L16 4"/></svg>
-          <span>線</span>
-        </button>
-        <button type="button" data-tool="text" class="rail-btn" title="文字 (T)" aria-label="文字">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 6V4h10v2M10 4v12M8 16h4"/></svg>
-          <span>文字</span>
-        </button>
-        <button type="button" data-tool="sticky" class="rail-btn" title="付箋 (N)" aria-label="付箋">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12v8l-4 4H4zM16 12h-4v4"/></svg>
-          <span>付箋</span>
-        </button>
-        <button type="button" data-tool="pen" class="rail-btn" title="ペン (P)" aria-label="ペン">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 13c2-6 4-8 5-6s-2 7 0 7 3-6 5-6 0 5 4 4"/></svg>
-          <span>ペン</span>
-        </button>
-        <button type="button" data-tool="highlighter" class="rail-btn" title="蛍光ペン" aria-label="蛍光ペン">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 11l5.5-7L16 7l-5 7H8zM8 13l-2 2.5h3M4 18h12"/></svg>
-          <span>蛍光ペン</span>
-        </button>
-        <button type="button" data-tool="shape" class="rail-btn" title="図形 (S)" aria-label="図形">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h9v9H3zM9 13.5a4 4 0 1 0 5-5"/></svg>
-          <span>図形</span>
-        </button>
-        <button type="button" data-tool="eraser" class="rail-btn" title="消しゴム" aria-label="消しゴム">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 16l-4.5-4L11 4l5.5 4.5L10 16zM7.3 8l5.5 4.7M8 16h9"/></svg>
-          <span>消しゴム</span>
-        </button>
-    </nav>
-
-    <div id="tool-panel" class="is-hidden" role="group" aria-label="ツールの設定">
-      <div class="tool-panel-bar">
-        <div class="tool-panel-group" data-tools="connector" data-types="" role="group" aria-label="線の種類">
-          <button type="button" class="icon-btn" data-line-kind="line" title="線" aria-label="線">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16L16 4"/></svg>
-          </button>
-          <button type="button" class="icon-btn" data-line-kind="arrow" title="矢印" aria-label="矢印">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16l8-8"/><path class="icon-fill" d="M16.5 3.5l-2.4 7.2-4.8-4.8z"/></svg>
-          </button>
-          <button type="button" class="icon-btn" data-line-kind="elbow" title="折れ線の矢印" aria-label="折れ線の矢印">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 15h6V6.5h3.5"/><path class="icon-fill" d="M17.5 6.5l-6 3.2V3.3z"/></svg>
-          </button>
-          <button type="button" class="icon-btn" data-line-kind="block" title="ブロック矢印" aria-label="ブロック矢印">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 3.5l-1.6 7.6-1.9-1.9-7.4 7.4-2.2-2.2 7.4-7.4-1.9-1.9z"/></svg>
-          </button>
-        </div>
-        <div id="sticky-colors" class="tool-panel-group" data-tools="sticky" data-types="sticky" role="group" aria-label="付箋の色"></div>
-        <div id="pen-presets" class="tool-panel-group" data-tools="pen highlighter" data-types="" role="group" aria-label="色と太さ"></div>
-        <div class="tool-panel-group" data-tools="" data-types="freehand">
-          <button type="button" class="look-btn" data-look="stroke" title="色と太さ" aria-label="色と太さ"><span class="look-dot"></span></button>
-        </div>
-        <div id="shape-kinds" class="tool-panel-group" data-tools="shape" data-types="shape" role="group" aria-label="図形の一覧">
-          <button type="button" class="icon-btn" data-shape="rect" title="四角形" aria-label="四角形">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12v12H4z"/></svg>
-          </button>
-          <button type="button" class="icon-btn" data-shape="rounded" title="角丸四角形" aria-label="角丸四角形">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="4" width="12" height="12" rx="3.5"/></svg>
-          </button>
-          <button type="button" class="icon-btn" data-shape="circle" title="円・楕円" aria-label="円・楕円">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/></svg>
-          </button>
-          <button type="button" class="icon-btn" data-shape="diamond" title="ひし形" aria-label="ひし形">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3l7 7-7 7-7-7z"/></svg>
-          </button>
-          <button type="button" class="icon-btn" data-shape="star" title="星" aria-label="星">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.1l2.23 4.53 5 .72-3.62 3.52.86 4.98L10 14.5l-4.47 2.35.86-4.98-3.62-3.52 5-.72z"/></svg>
-          </button>
-          <button type="button" class="icon-btn" data-shape="triangle" title="三角形" aria-label="三角形">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5l7 12.5H3z"/></svg>
-          </button>
-          <button type="button" class="icon-btn" data-shape="callout" title="吹き出し" aria-label="吹き出し">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h14v9H9l-3 3.5V13H3z"/></svg>
-          </button>
-          <button type="button" class="icon-btn" data-shape="arrow" title="右向きの矢印" aria-label="右向きの矢印">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.25h6.5V4l7.5 6-7.5 6v-3.25H3z"/></svg>
-          </button>
-        </div>
-        <div id="shape-looks" class="tool-panel-group" data-tools="shape" data-types="shape" role="group" aria-label="図形の色">
-          <button type="button" class="look-btn look-btn-named" data-look="shapeStroke" title="枠線の色"><span class="look-dot"></span>枠線</button>
-          <button type="button" class="look-btn look-btn-named" data-look="shapeFill" title="塗りの色"><span class="look-dot"></span>塗り</button>
-        </div>
-        <div class="tool-panel-group" data-tools="" data-types="text">
-          <button type="button" class="look-btn look-btn-named" data-look="text" title="文字の色"><span class="look-dot"></span>色</button>
-        </div>
-        <label class="tool-panel-group tool-panel-field" data-tools="sticky text" data-types="sticky text">
-          <span>文字サイズ</span>
-          <input type="number" id="opt-font-size" min="10" max="72" step="1" value="15">
-        </label>
-      </div>
-      <div id="tool-panel-popup" class="tool-popup is-hidden">
-        <label id="look-width-field" class="width-field">
-          <span>太さ</span>
-          <output id="look-width-value"></output>
-          <input type="range" id="look-width" min="1" max="40" step="1">
-        </label>
-      </div>
-    </div>
-
-    <div id="line-toolbar" class="is-hidden" role="toolbar" aria-label="選択した線の設定">
-      <button type="button" id="btn-line-look" class="icon-btn icon-btn-named" title="線の種別（太さ・形・実線や点線）">
+    <div id="note-toolbar" class="is-hidden" role="toolbar" aria-label="選択した書き込みの設定">
+      <button type="button" id="btn-line-look" class="icon-btn icon-btn-named line-only" title="線の種別（太さ・形・実線や点線）">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 13L17 7"/></svg>
         <span>種別</span>
       </button>
-      <button type="button" id="btn-line-color" class="icon-btn" title="線の色" aria-label="線の色"><span class="look-dot"></span></button>
-      <button type="button" id="btn-line-label" class="icon-btn" title="線に文字を付ける（線のダブルクリックでも可）" aria-label="線に文字を付ける">
+      <button type="button" id="btn-line-color" class="icon-btn line-only" title="線の色" aria-label="線の色"><span class="look-dot"></span></button>
+      <button type="button" id="btn-line-label" class="icon-btn line-only" title="線に文字を付ける（線のダブルクリックでも可）" aria-label="線に文字を付ける">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6V4h9v2M7.5 4v12M5.5 16h4M15 9.5v6M12 12.5h6"/></svg>
       </button>
-      <button type="button" id="btn-line-copy" class="icon-btn" title="複製" aria-label="複製">
+      <button type="button" id="btn-note-order" class="icon-btn icon-btn-named" title="重なっている書き込みとの前後を変える">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3l7 4-7 4-7-4zM3 11l7 4 7-4"/></svg>
+        <span>重なり順</span>
+      </button>
+      <button type="button" id="btn-line-copy" class="icon-btn line-only" title="複製" aria-label="複製">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3.5h9.5V13H7zM4 7v9.5h9.5M11.75 6v4.5M9.5 8.25H14"/></svg>
       </button>
-      <button type="button" id="btn-line-delete" class="icon-btn" title="削除 (Delete)" aria-label="削除">
+      <button type="button" id="btn-line-delete" class="icon-btn line-only" title="削除 (Delete)" aria-label="削除">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M5.5 6l.8 10.5h7.4L14.5 6M8.7 9v4.5M11.3 9v4.5"/></svg>
       </button>
       <div id="line-look-popup" class="tool-popup is-hidden">
@@ -2159,90 +2063,248 @@ img.node-thumb {
         </div>
       </div>
       <div id="line-color-popup" class="tool-popup is-hidden"></div>
-    </div>
-
-    <div id="interact-banner" class="is-hidden" role="status">
-      <span class="interact-dot" aria-hidden="true"></span>
-      <span>操作する教材をクリックしてください</span>
-      <button type="button" id="btn-exit-interact" title="移動モードへ戻る (Esc / H)">操作を終了</button>
-    </div>
-
-    <nav id="page-nav" class="is-hidden" aria-label="前後の教材">
-      <button type="button" id="btn-page-prev" class="page-nav-btn">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 5l-5 5 5 5"/></svg>
-        <span>前へ</span>
-      </button>
-      <div class="page-nav-current">
-        <span id="page-nav-number" class="page-nav-number"></span>
-        <span id="page-nav-position" class="page-nav-position"></span>
+      <div id="note-order-popup" class="tool-popup is-hidden" role="group" aria-label="重なり順">
+        <button type="button" class="icon-btn" data-order="forward" title="一つ前へ" aria-label="一つ前へ">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path class="icon-fill" d="M3 3h9v9H3z"/><path d="M14.5 8H17v9H8v-2.5"/></svg>
+        </button>
+        <button type="button" class="icon-btn" data-order="forward" data-all-the-way title="前面に移動" aria-label="前面に移動">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 10.5H2.5v-8h8V6M14 9.5h3.5v8h-8V14"/><path class="icon-fill" d="M6 6h8v8H6z"/></svg>
+        </button>
+        <button type="button" class="icon-btn" data-order="backward" title="一つ後ろへ" aria-label="一つ後ろへ">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path class="icon-fill" d="M3 3h9v3.6H6.6V12H3z"/><path d="M8 8h9v9H8z"/></svg>
+        </button>
+        <button type="button" class="icon-btn" data-order="backward" data-all-the-way title="背面に移動" aria-label="背面に移動">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path class="icon-fill" d="M11.8 6H14v2.2h-2.2zM6 11.8h2.2V14H6z"/><path d="M2.5 2.5h7.8v7.8H2.5zM9.7 9.7h7.8v7.8H9.7z"/></svg>
+        </button>
       </div>
-      <label class="page-nav-read" title="読み終えた教材に「済」の印を付ける">
-        <input type="checkbox" id="page-nav-read">
-        <span>済</span>
-      </label>
-      <button type="button" id="btn-page-next" class="page-nav-btn">
-        <span>次へ</span>
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 5l5 5-5 5"/></svg>
-      </button>
-    </nav>
+    </div>
 
-    <section id="search-bar" class="floating-panel is-hidden" aria-label="検索">
-      <div class="search-row">
-        <label class="search-field">
-          <svg class="search-field-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M14 9A5 5 0 1 1 4 9a5 5 0 0 1 10 0zM12.6 12.6L17 17"/></svg>
-          <input type="text" id="search-input" placeholder="教材の本文・タイトル・書き込みを検索" autocomplete="off" spellcheck="false" aria-label="検索する言葉">
-          <button type="button" id="search-clear" class="search-icon-btn is-hidden" title="入力を消す" aria-label="入力を消す">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8"/></svg>
+    <div id="right-side">
+      <div id="side-bar">
+        <div id="save-bar" class="side-group">
+          <button type="button" id="btn-save" class="rail-btn" title="自分用の study.html に保存 (Ctrl+S)" aria-label="保存">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9M6.5 8.5L10 12l3.5-3.5M4 16h12"/></svg>
+            <span>保存</span>
           </button>
-        </label>
-        <span id="search-count" aria-live="polite"></span>
-        <button type="button" id="search-prev" class="search-icon-btn" title="前の結果 (Shift+Enter)" aria-label="前の結果">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 12.5l5-5 5 5"/></svg>
-        </button>
-        <button type="button" id="search-next" class="search-icon-btn" title="次の結果 (Enter)" aria-label="次の結果">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg>
-        </button>
-        <button type="button" id="search-close" class="search-icon-btn" title="閉じる (Esc)" aria-label="検索を閉じる">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
-        </button>
-      </div>
-      <div id="search-results"></div>
-    </section>
-
-    <aside id="layer-panel" class="floating-panel side-panel is-hidden" aria-label="Layers">
-      <div class="panel-header">
-        <strong>レイヤー</strong>
-      </div>
-      <div id="layer-list" class="panel-list"></div>
-    </aside>
-
-    <aside id="record-panel" class="floating-panel is-hidden" aria-label="学習の記録">
-      <div class="panel-header record-panel-header">
-        <strong>学習の記録</strong>
-        <button type="button" id="record-close" class="search-icon-btn" title="閉じる" aria-label="学習の記録を閉じる">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
-        </button>
-      </div>
-      <div id="record-panel-body" class="record-panel-body">
-        <div id="record-summary" class="record-summary"></div>
-        <section class="record-section" aria-label="しおり">
-          <div class="record-section-head">
-            <strong>しおり</strong>
-            <button type="button" id="btn-add-bookmark" class="record-small-btn">現在地を登録</button>
+        </div>
+        <div id="toolbar" class="side-group" role="group" aria-label="検索と記録">
+          <button type="button" id="btn-toggle-search" class="rail-btn" title="検索 (Ctrl+F)" aria-label="検索">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M14 9A5 5 0 1 1 4 9a5 5 0 0 1 10 0zM12.6 12.6L17 17"/></svg>
+            <span>検索</span>
+          </button>
+          <button type="button" id="btn-toggle-records" class="rail-btn" title="学習の記録・しおり・リセット" aria-label="記録">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5l1.5 1.5L7.5 4M3.5 10.5l1.5 1.5 2.5-2.5M10 5.5h6.5M10 11h6.5M4 15.5h3M10 15.5h6.5"/></svg>
+            <span>記録</span>
+          </button>
+        </div>
+        <div id="mode-switch" class="side-group" role="group" aria-label="操作モード">
+          <button type="button" data-mode="nav" class="rail-btn is-active" title="移動モード (H)" aria-label="移動">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14M8 5l2-2 2 2M8 15l2 2 2-2M5 8l-2 2 2 2M15 8l2 2-2 2"/></svg>
+            <span>移動</span>
+          </button>
+          <button type="button" data-mode="interact" class="rail-btn" title="教材操作モード (I)：操作する教材をクリックして選ぶ" aria-label="教材操作">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5.5C8 4 5.5 3.8 3 4v11.5c2.5-.2 5 0 7 1.5 2-1.5 4.5-1.7 7-1.5V4c-2.5-.2-5 0-7 1.5zM10 5.5V17"/></svg>
+            <span>教材操作</span>
+          </button>
+        </div>
+        <nav id="tool-rail" class="side-group" aria-label="書き込みツール">
+          <button type="button" data-tool="select" class="rail-btn" title="選択 (V)" aria-label="選択">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3l11 7-4.8 1L8.5 16z"/></svg>
+            <span>選択</span>
+          </button>
+          <button type="button" data-tool="connector" class="rail-btn" title="線 (L)" aria-label="線">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16L16 4"/></svg>
+            <span>線</span>
+          </button>
+          <button type="button" data-tool="text" class="rail-btn" title="文字 (T)" aria-label="文字">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 6V4h10v2M10 4v12M8 16h4"/></svg>
+            <span>文字</span>
+          </button>
+          <button type="button" data-tool="sticky" class="rail-btn" title="付箋 (N)" aria-label="付箋">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12v8l-4 4H4zM16 12h-4v4"/></svg>
+            <span>付箋</span>
+          </button>
+          <button type="button" data-tool="pen" class="rail-btn" title="ペン (P)" aria-label="ペン">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 13c2-6 4-8 5-6s-2 7 0 7 3-6 5-6 0 5 4 4"/></svg>
+            <span>ペン</span>
+          </button>
+          <button type="button" data-tool="highlighter" class="rail-btn" title="蛍光ペン" aria-label="蛍光ペン">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 11l5.5-7L16 7l-5 7H8zM8 13l-2 2.5h3M4 18h12"/></svg>
+            <span>蛍光ペン</span>
+          </button>
+          <button type="button" data-tool="shape" class="rail-btn" title="図形 (S)" aria-label="図形">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h9v9H3zM9 13.5a4 4 0 1 0 5-5"/></svg>
+            <span>図形</span>
+          </button>
+          <button type="button" data-tool="eraser" class="rail-btn" title="消しゴム" aria-label="消しゴム">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 16l-4.5-4L11 4l5.5 4.5L10 16zM7.3 8l5.5 4.7M8 16h9"/></svg>
+            <span>消しゴム</span>
+          </button>
+        </nav>
+        <div id="history-bar" class="side-group" role="group" aria-label="履歴">
+          <button type="button" id="btn-undo" class="rail-btn" title="戻す (Ctrl+Z)" aria-label="戻す">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4L3 8l4 4M3 8h9a4 4 0 0 1 0 8H8"/></svg>
+            <span>戻す</span>
+          </button>
+          <button type="button" id="btn-redo" class="rail-btn" title="やり直し (Ctrl+Y)" aria-label="やり直し">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13 4l4 4-4 4M17 8H8a4 4 0 0 0 0 8h4"/></svg>
+            <span>やり直し</span>
+          </button>
+        </div>
+        <div id="minimap" aria-label="Minimap">
+          <div id="interact-banner" class="is-hidden" role="status">
+            <span class="interact-dot" aria-hidden="true"></span>
+            <span class="interact-text">操作する教材をクリックしてください</span>
+            <button type="button" id="btn-exit-interact" title="移動モードへ戻る (Esc / H)">操作を終了</button>
           </div>
-          <div id="bookmark-list" class="record-list"></div>
-        </section>
-        <section class="record-section" aria-label="教材ごとの記録">
-          <div class="record-section-head">
-            <strong>教材ごとの記録</strong>
+          <nav id="page-nav" class="is-hidden" aria-label="前後の教材">
+            <div class="page-nav-current">
+              <span id="page-nav-number" class="page-nav-number"></span>
+              <span id="page-nav-position" class="page-nav-position"></span>
+              <label class="page-nav-read" title="読み終えた教材に「済」の印を付ける">
+                <input type="checkbox" id="page-nav-read">
+                <span>済</span>
+              </label>
+            </div>
+            <div class="page-nav-steps">
+              <button type="button" id="btn-page-prev" class="page-nav-btn">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 5l-5 5 5 5"/></svg>
+                <span>前へ</span>
+              </button>
+              <button type="button" id="btn-page-next" class="page-nav-btn">
+                <span>次へ</span>
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 5l5 5-5 5"/></svg>
+              </button>
+            </div>
+          </nav>
+          <canvas id="minimap-canvas" width="148" height="110"></canvas>
+          <div class="zoom-controls" role="group" aria-label="表示倍率">
+            <button type="button" id="btn-zoom-out" title="縮小" aria-label="縮小">−</button>
+            <span id="zoom-label" title="現在の倍率">75%</span>
+            <button type="button" id="btn-zoom-in" title="拡大" aria-label="拡大">＋</button>
+            <button type="button" id="btn-fit-all" title="全体表示 (0)">全体</button>
+            <button type="button" id="btn-fullscreen" title="全画面表示" aria-pressed="false">全画面</button>
           </div>
-          <div id="record-page-list" class="record-list"></div>
-        </section>
+        </div>
       </div>
-      <div class="record-panel-footer">
-        <button type="button" id="btn-reset-all" class="record-reset-btn">保存した情報をすべてリセット</button>
+
+      <section id="search-bar" class="floating-panel is-hidden" aria-label="検索">
+        <div class="search-row">
+          <label class="search-field">
+            <svg class="search-field-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M14 9A5 5 0 1 1 4 9a5 5 0 0 1 10 0zM12.6 12.6L17 17"/></svg>
+            <input type="text" id="search-input" placeholder="教材の本文・タイトル・書き込みを検索" autocomplete="off" spellcheck="false" aria-label="検索する言葉">
+            <button type="button" id="search-clear" class="search-icon-btn is-hidden" title="入力を消す" aria-label="入力を消す">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8"/></svg>
+            </button>
+          </label>
+          <span id="search-count" aria-live="polite"></span>
+          <button type="button" id="search-prev" class="search-icon-btn" title="前の結果 (Shift+Enter)" aria-label="前の結果">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 12.5l5-5 5 5"/></svg>
+          </button>
+          <button type="button" id="search-next" class="search-icon-btn" title="次の結果 (Enter)" aria-label="次の結果">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg>
+          </button>
+          <button type="button" id="search-close" class="search-icon-btn" title="閉じる (Esc)" aria-label="検索を閉じる">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+          </button>
+        </div>
+        <div id="search-results"></div>
+      </section>
+      <aside id="record-panel" class="floating-panel is-hidden" aria-label="学習の記録">
+        <div class="panel-header record-panel-header">
+          <strong>学習の記録</strong>
+          <button type="button" id="record-close" class="search-icon-btn" title="閉じる" aria-label="学習の記録を閉じる">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+          </button>
+        </div>
+        <div id="record-panel-body" class="record-panel-body">
+          <div id="record-summary" class="record-summary"></div>
+          <section class="record-section" aria-label="しおり">
+            <div class="record-section-head">
+              <strong>しおり</strong>
+              <button type="button" id="btn-add-bookmark" class="record-small-btn">現在地を登録</button>
+            </div>
+            <div id="bookmark-list" class="record-list"></div>
+          </section>
+          <section class="record-section" aria-label="教材ごとの記録">
+            <div class="record-section-head">
+              <strong>教材ごとの記録</strong>
+            </div>
+            <div id="record-page-list" class="record-list"></div>
+          </section>
+        </div>
+        <div class="record-panel-footer">
+          <button type="button" id="btn-reset-all" class="record-reset-btn">保存した情報をすべてリセット</button>
+        </div>
+      </aside>
+      <div id="tool-panel" class="is-hidden" role="group" aria-label="ツールの設定">
+        <div class="tool-panel-bar">
+          <div class="tool-panel-group" data-tools="connector" data-types="" role="group" aria-label="線の種類">
+            <button type="button" class="icon-btn" data-line-kind="line" title="線" aria-label="線">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16L16 4"/></svg>
+            </button>
+            <button type="button" class="icon-btn" data-line-kind="arrow" title="矢印" aria-label="矢印">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16l8-8"/><path class="icon-fill" d="M16.5 3.5l-2.4 7.2-4.8-4.8z"/></svg>
+            </button>
+            <button type="button" class="icon-btn" data-line-kind="elbow" title="折れ線の矢印" aria-label="折れ線の矢印">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 15h6V6.5h3.5"/><path class="icon-fill" d="M17.5 6.5l-6 3.2V3.3z"/></svg>
+            </button>
+            <button type="button" class="icon-btn" data-line-kind="block" title="ブロック矢印" aria-label="ブロック矢印">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 3.5l-1.6 7.6-1.9-1.9-7.4 7.4-2.2-2.2 7.4-7.4-1.9-1.9z"/></svg>
+            </button>
+          </div>
+          <div id="sticky-colors" class="tool-panel-group" data-tools="sticky" data-types="sticky" role="group" aria-label="付箋の色"></div>
+          <div id="pen-presets" class="tool-panel-group" data-tools="pen highlighter" data-types="" role="group" aria-label="色と太さ"></div>
+          <div class="tool-panel-group" data-tools="" data-types="freehand">
+            <button type="button" class="look-btn" data-look="stroke" title="色と太さ" aria-label="色と太さ"><span class="look-dot"></span></button>
+          </div>
+          <div id="shape-kinds" class="tool-panel-group" data-tools="shape" data-types="shape" role="group" aria-label="図形の一覧">
+            <button type="button" class="icon-btn" data-shape="rect" title="四角形" aria-label="四角形">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12v12H4z"/></svg>
+            </button>
+            <button type="button" class="icon-btn" data-shape="rounded" title="角丸四角形" aria-label="角丸四角形">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="4" width="12" height="12" rx="3.5"/></svg>
+            </button>
+            <button type="button" class="icon-btn" data-shape="circle" title="円・楕円" aria-label="円・楕円">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/></svg>
+            </button>
+            <button type="button" class="icon-btn" data-shape="diamond" title="ひし形" aria-label="ひし形">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3l7 7-7 7-7-7z"/></svg>
+            </button>
+            <button type="button" class="icon-btn" data-shape="star" title="星" aria-label="星">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.1l2.23 4.53 5 .72-3.62 3.52.86 4.98L10 14.5l-4.47 2.35.86-4.98-3.62-3.52 5-.72z"/></svg>
+            </button>
+            <button type="button" class="icon-btn" data-shape="triangle" title="三角形" aria-label="三角形">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5l7 12.5H3z"/></svg>
+            </button>
+            <button type="button" class="icon-btn" data-shape="callout" title="吹き出し" aria-label="吹き出し">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h14v9H9l-3 3.5V13H3z"/></svg>
+            </button>
+            <button type="button" class="icon-btn" data-shape="arrow" title="右向きの矢印" aria-label="右向きの矢印">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.25h6.5V4l7.5 6-7.5 6v-3.25H3z"/></svg>
+            </button>
+          </div>
+          <div id="shape-looks" class="tool-panel-group" data-tools="shape" data-types="shape" role="group" aria-label="図形の色">
+            <button type="button" class="look-btn look-btn-named" data-look="shapeStroke" title="枠線の色"><span class="look-dot"></span>枠線</button>
+            <button type="button" class="look-btn look-btn-named" data-look="shapeFill" title="塗りの色"><span class="look-dot"></span>塗り</button>
+          </div>
+          <div class="tool-panel-group" data-tools="" data-types="text">
+            <button type="button" class="look-btn look-btn-named" data-look="text" title="文字の色"><span class="look-dot"></span>色</button>
+          </div>
+          <label class="tool-panel-group tool-panel-field" data-tools="sticky text" data-types="sticky text">
+            <span>文字サイズ</span>
+            <input type="number" id="opt-font-size" min="10" max="72" step="1" value="15">
+          </label>
+        </div>
+        <div id="tool-panel-popup" class="tool-popup is-hidden">
+          <label id="look-width-field" class="width-field">
+            <span>太さ</span>
+            <output id="look-width-value"></output>
+            <input type="range" id="look-width" min="1" max="40" step="1">
+          </label>
+        </div>
       </div>
-    </aside>
+    </div>
 
     <div id="reset-dialog" class="is-hidden" role="dialog" aria-modal="true" aria-labelledby="reset-dialog-title">
       <div class="reset-dialog-box">
@@ -2253,17 +2315,6 @@ img.node-thumb {
           <button type="button" id="btn-reset-cancel" class="reset-dialog-btn">やめる</button>
           <button type="button" id="btn-reset-confirm" class="reset-dialog-btn is-danger">リセットする</button>
         </div>
-      </div>
-    </div>
-
-    <div id="minimap" aria-label="Minimap">
-      <canvas id="minimap-canvas" width="200" height="130"></canvas>
-      <div class="zoom-controls" role="group" aria-label="表示倍率">
-        <button type="button" id="btn-zoom-out" title="縮小" aria-label="縮小">−</button>
-        <span id="zoom-label" title="現在の倍率">75%</span>
-        <button type="button" id="btn-zoom-in" title="拡大" aria-label="拡大">＋</button>
-        <button type="button" id="btn-fit-all" title="全体表示 (0)">全体</button>
-        <button type="button" id="btn-fullscreen" title="全画面表示" aria-pressed="false">全画面</button>
       </div>
     </div>
 
@@ -2279,10 +2330,10 @@ img.node-thumb {
   </div>
 
   <script id="tree-data" type="application/json">
-{"version": 1, "generatedAt": "2026-12-27T10:01:53Z", "rootIds": ["node-01", "node-02"], "nodes": {"node-01": {"id": "node-01", "path": "01", "segments": [1], "title": "計算量とデータ構造", "file": "./lessons/01_計算量とデータ構造.html", "thumbnail": "./thumbnails/node-01.webp", "isVirtual": false, "depth": 0, "parentId": null, "childrenIds": ["node-01-01", "node-01-02", "node-01-03", "node-01-04"], "width": 960, "height": 322, "text": "章の案内 計算量とデータ構造 同じ問題を解く手順（アルゴリズム）でも、データが 100 個のうちはどれもすぐ終わるのに、100 万個になると、すぐ終わる手順と、なかなか終わらない手順に分かれることがある。実際に動かして時間を測る方法は、パソコンの性能やプログラムの書き方で結果が変わるため、比べる物差しにならない。そこでこの章では、データの数が増えた時に手間がどう増えるかで比べる方法を学び、それを使ってデータの持ち方（データ構造）を比べる。", "quizCount": 0}, "node-01-01": {"id": "node-01-01", "path": "01-01", "segments": [1, 1], "title": "O記法", "file": "./lessons/01-01_O記法.html", "thumbnail": "./thumbnails/node-01-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-01", "childrenIds": ["node-01-01-01", "node-01-01-02", "node-01-01-03"], "width": 960, "height": 328, "text": "章の案内 O記法 O(1) ＜ O(log n) ＜ O(n) ＜ O(n²) アルゴリズムの説明には、O(n) や O(log n) のような式がよく出てくる。上の並びは、左ほどデータが増えても手間が増えにくいことを表す。このまとまりでは、式の読み方を知り、例題でプログラムから数え、クイズで確かめる。", "quizCount": 0}, "node-01-01-01": {"id": "node-01-01-01", "path": "01-01-01", "segments": [1, 1, 1], "title": "O記法の読み方", "file": "./lessons/01-01-01_O記法の読み方.html", "thumbnail": "./thumbnails/node-01-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-01-01", "childrenIds": [], "width": 960, "height": 1107, "text": "説明 O記法の読み方 データの数 nO(1)O(log n)O(n)O(n²) 101約 310100 1,0001約 101,0001,000,000 1,000,0001約 201,000,0001,000,000,000,000 1,000 人の名簿から、ある人を先頭から順に 1 人ずつ比べて探すとする。この探し方を線形探索という。一番手間がかかるのは、探す人が最後にいるか、名簿にいない時で、1,000 回比べる。名簿が 100 万人になれば 100 万回になる。比べる回数がデータの数に比例して増えるので、線形探索の手間は O(n) と書く。 このように、データの数を n として、手間（処理の回数）が n のどんな式に比例して増えるかを計算量といい、O(…) の形で書く方法をO記法（オーダー記法とも）という。上の表は、それぞれの計算量で、n が増えると手間がどう増えるかを示している。例えば O(n²) では、n が 1,000 倍になると手間は 100 万倍になる。 表の O(log n) にある log n は、log₂ n のことである（この教材では log n と書く）。log₂ n は、「n を何回 2 で割ると 1 になるか」を表す。1,024 は 2 で 10 回割ると 1 になるので、log₂ 1,024 = 10 である。 n が 2 倍になっても、log n は 1 しか増えない。データが 100 万個に増えても約 20 にしかならないので、O(log n) のアルゴリズムは、データが多いほど有利になる。探す範囲を毎回半分にする探し方が、この性質を持つ（二分探索のしくみ）。 O記法では、一番速く増える項だけを残し、係数も省く。3n + 5 回の処理は O(n)、n² + n 回の処理は O(n²) と書く。 小さい項を省くのは、n が大きくなるほど、一番速く増える項以外は無視できるほど小さくなるからである。n = 1,000 のとき、n² + n は 1,001,000、n² は 1,000,000 で、差は 0.1% しかない。 係数を省くのは、3 倍のような差が、パソコンの速さやプログラムの書き方でも変わるからである。一方、n が 10 倍になった時に手間が 10 倍になるか 100 倍になるかは、どのパソコンで動かしても変わらない。この増え方こそがアルゴリズムの性質なので、O記法はそれだけを表す。 線形探索では、探す人がたまたま先頭にいれば 1 回で見つかるが、最後にいるか、名簿にいなければ n 回かかる。このように、手間は入力によって変わる。計算量は、ふつう一番手間がかかる場合（最悪の場合）で考える。どんな入力でもそれ以上はかからない、という保証になるからである。", "quizCount": 0}, "node-01-01-02": {"id": "node-01-01-02", "path": "01-01-02", "segments": [1, 1, 2], "title": "二重ループの例題", "file": "./lessons/01-01-02_二重ループの例題.html", "thumbnail": "./thumbnails/node-01-01-02.webp", "isVirtual": false, "depth": 2, "parentId": "node-01-01", "childrenIds": [], "width": 960, "height": 937, "text": "例題 二重ループの例題 比べる回数 ＝ n(n − 1) ÷ 2 → O(n²) n 人の名簿に、同じ名前の人が 2 人以上いないかを調べる。次のように、すべての 2 人の組を 1 回ずつ比べるとき、比べる回数は何回か。計算量を O記法で書け。 for i = 1 から n まで: for j = i + 1 から n まで: 名前[i] と 名前[j] を比べる 次の手順で数える。 外側のループで 1 人を決め、内側のループで、その人より後ろの人とだけ比べる。 n = 5 で数える。1 人目は後ろの 4 人と、2 人目は 3 人と、3 人目は 2 人と、4 人目は 1 人と比べ、5 人目は比べる相手がいない。合計は 4 + 3 + 2 + 1 = 10 回。 一般には (n − 1) + (n − 2) + … + 1 = n(n − 1) ÷ 2 回になる。n = 5 なら 5 × 4 ÷ 2 = 10 で、手順 2 と合う。 n(n − 1) ÷ 2 = n² ÷ 2 − n ÷ 2。一番速く増える項は n² ÷ 2 で、係数の 1/2 を省くと O(n²) になる。 答え：比べる回数は n(n − 1) ÷ 2 回、計算量は O(n²)。n = 100 なら 4,950 回、n = 1,000 なら 499,500 回で、データが 10 倍になると、比べる回数は約 100 倍になる。 ループが何重になっているかを数えると、計算量の見当がつく。どのループもデータの数に比例して回るなら、一重で O(n)、二重で O(n²)。ただし、内側のループがデータの数に関係なく決まった回数（例えば 3 回）しか回らないなら、二重でも O(n) である。", "quizCount": 0}, "node-01-01-03": {"id": "node-01-01-03", "path": "01-01-03", "segments": [1, 1, 3], "title": "O記法の確認クイズ", "file": "./lessons/01-01-03_O記法の確認クイズ.html", "thumbnail": "./thumbnails/node-01-01-03.webp", "isVirtual": false, "depth": 2, "parentId": "node-01-01", "childrenIds": [], "width": 960, "height": 1042, "text": "確認クイズ O記法の確認クイズ Q1. 計算量が O(n) の処理で、データの数が 3 倍になった。手間はおよそ何倍になるか。 3 倍 6 倍 9 倍 ヒント O(n) は、手間がデータの数 n に比例することを表す。 答えを確認 Q2. 3n² + 100n + 5 回の処理の計算量は、O記法でどう書くか。 O(n) O(n²) O(3n² + 100n + 5) ヒント n がとても大きい時に、一番速く増える項はどれか。係数はどう扱うか。 答えを確認 分からなかった問題は、O記法の読み方を読み直そう。 やり直す", "quizCount": 2}, "node-01-02": {"id": "node-01-02", "path": "01-02", "segments": [1, 2], "title": "配列", "file": "./lessons/01-02_配列.html", "thumbnail": "./thumbnails/node-01-02.webp", "isVirtual": false, "depth": 1, "parentId": "node-01", "childrenIds": [], "width": 960, "height": 836, "text": "比較 配列 配列は、何番目のデータでも O(1) で取り出せるが、途中に足すと後ろのデータをずらすので O(n) かかる。 A B C D 番号 0 番号 1 番号 2 番号 3 配列は、データをメモリ（データを置いておく場所）の上に、番号順にすき間なく並べる。番号は 0 から数える。番号 k のデータの場所は「先頭の場所 ＋ k × データ 1 つの大きさ」の計算で分かるので、何番目のデータでも 1 回で取り出せる。その代わり、途中にデータを足す時は、そこから後ろのデータをすべて 1 つずつずらして場所を空ける。 操作計算量理由 何番目かを取り出すO(1)場所を計算で求められる 途中に足す・消すO(n)後ろのデータを 1 つずつずらす 末尾に足すO(1)（空きがある場合）ずらすデータがない 向いているのは、番号を指定して何度も取り出す処理である。例えば、出席番号で成績を引く、表の 30 番目の行を見る、といった処理が速い。 途中にデータを足すことが多いなら、連結リストと見比べよう。", "quizCount": 0}, "node-01-03": {"id": "node-01-03", "path": "01-03", "segments": [1, 3], "title": "連結リスト", "file": "./lessons/01-03_連結リスト.html", "thumbnail": "./thumbnails/node-01-03.webp", "isVirtual": false, "depth": 1, "parentId": "node-01", "childrenIds": [], "width": 960, "height": 865, "text": "比較 連結リスト 連結リストは、場所が分かっていれば途中に O(1) で足せるが、何番目かを取り出すには先頭からたどるので O(n) かかる。 A B C D 先頭 2 つ目 3 つ目 4 つ目 連結リスト（リンクリストとも）は、データをメモリ（データを置いておく場所）の上のばらばらの場所に置き、それぞれに「次のデータの場所」を持たせてつなぐ。何番目のデータがどこにあるかは、先頭から順にたどらないと分からない。その代わり、途中にデータを足す時は、前後のつなぎ先を付け替えるだけで済み、ほかのデータは動かさない。 操作計算量理由 何番目かを取り出すO(n)先頭から順にたどる 途中に足す・消すO(1)（場所が分かっている場合）前後のつなぎ先を付け替える 末尾に足すO(1)（末尾の場所を覚えている場合）末尾のつなぎ先を付け替える 向いているのは、途中への追加や削除が多い処理である。例えば、順番待ちの列に割り込む、再生リストの途中に曲を入れる、といった処理が速い。 番号を指定して取り出すことが多いなら、配列と見比べよう。", "quizCount": 0}, "node-01-04": {"id": "node-01-04", "path": "01-04", "segments": [1, 4], "title": "計算量とデータ構造の用語", "file": "./lessons/01-04_計算量の用語.html", "thumbnail": "./thumbnails/node-01-04.webp", "isVirtual": false, "depth": 1, "parentId": "node-01", "childrenIds": [], "width": 960, "height": 700, "text": "用語 計算量とデータ構造の用語 用語意味 アルゴリズム問題を解くための手順。 計算量データの数 n が増えた時に、手間（処理の回数）がどう増えるか。 O記法（オーダー記法とも）計算量を、一番速く増える項だけで O(n) のように書く方法。係数も省く。 最悪の場合手間が一番かかる入力の場合。計算量は、ふつうこの場合で考える。 線形探索先頭から順に 1 つずつ比べて探す方法。計算量は O(n)。 データ構造データの並べ方・持ち方。配列や連結リストなど。 配列データを番号順にすき間なく並べるデータ構造。何番目かを O(1) で取り出せる。 連結リスト（リンクリストとも）それぞれのデータが次のデータの場所を持ち、つながって並ぶデータ構造。場所が分かっていれば、途中に O(1) で足せる。", "quizCount": 0}, "node-02": {"id": "node-02", "path": "02", "segments": [2], "title": "探索", "file": "./lessons/02_探索.html", "thumbnail": "./thumbnails/node-02.webp", "isVirtual": false, "depth": 0, "parentId": null, "childrenIds": ["node-02-01", "node-02-02", "node-02-03"], "width": 960, "height": 294, "text": "章の案内 探索 たくさんのデータから目当ての 1 つを見つける処理を探索という。名簿で人を探すのも、辞書で単語を引くのも探索である。先頭から順に比べる線形探索（O記法の読み方で見た方法）では、データが 100 万個なら、最悪で 100 万回比べる。この章では、もっと速く探す方法を学び、使い分けを整理する。", "quizCount": 0}, "node-02-01": {"id": "node-02-01", "path": "02-01", "segments": [2, 1], "title": "二分探索", "file": "./lessons/02-01_二分探索.html", "thumbnail": "./thumbnails/node-02-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-02", "childrenIds": ["node-02-01-01", "node-02-01-02", "node-02-01-03"], "width": 960, "height": 294, "text": "章の案内 二分探索 辞書で単語を引く時、最初のページから順にめくる人はいない。真ん中あたりを開き、目当ての単語がそれより前か後ろかを決めて、範囲を狭めていく。これをプログラムの手順にしたのが二分探索である。このまとまりでは、しくみを知り、自分で手順をたどり、クイズで確かめる。", "quizCount": 0}, "node-02-01-01": {"id": "node-02-01-01", "path": "02-01-01", "segments": [2, 1, 1], "title": "二分探索のしくみ", "file": "./lessons/02-01-01_二分探索のしくみ.html", "thumbnail": "./thumbnails/node-02-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-02-01", "childrenIds": [], "width": 960, "height": 1149, "text": "説明 二分探索のしくみ 探す範囲の大きさ：16 個 → 8 個 → 4 個 → 2 個 → 1 個 小さい順に並んだ 16 個の数から、63 を探す。番号は 0 から数える。 番号01234567 値38121721253034 番号89101112131415 値4147525863707689 探す範囲の左端と右端を決め、その真ん中の値と比べていく。 回探す範囲（番号）真ん中の番号：値比べた結果 10〜157：3463 の方が大きいので、8〜15 に絞る 28〜1511：5863 の方が大きいので、12〜15 に絞る 312〜1513：7063 の方が小さいので、12 だけに絞る 41212：63一致したので、番号 12 で見つかった このように、範囲の真ん中（左端と右端の番号を足して 2 で割り、小数を切り捨てた番号）と比べて、探す値がない側の半分を捨てていく探し方を二分探索という。1 回比べるごとに範囲がほぼ半分になるので、n 個のデータでも、比べる回数は最大でおよそ log n 回で済む。100 万個でも最大 20 回である。 半分を捨てても、探す値を見落とすことはない。探す値がデータの中にあるなら、それは必ず左端から右端までの範囲の中にある。この性質は、範囲を絞る前も後も、ずっと成り立つ。このように、手順の途中でずっと成り立つ性質を不変条件という。 探す値が真ん中の値より大きければ、データは小さい順に並んでいるので、真ん中から左はすべて探す値より小さい。そこを捨てても、探す値は範囲から外れない。範囲が空になった（左端が右端を超えた）時は、データの中に探す値はないと分かる。 二分探索は、データが並べ替え済みでないと使えない。並べ替えにも手間がかかるので、1 回しか探さないなら、線形探索の方が速いこともある。", "quizCount": 0}, "node-02-01-02": {"id": "node-02-01-02", "path": "02-01-02", "segments": [2, 1, 2], "title": "二分探索をたどる演習", "file": "./lessons/02-01-02_二分探索をたどる演習.html", "thumbnail": "./thumbnails/node-02-01-02.webp", "isVirtual": false, "depth": 2, "parentId": "node-02-01", "childrenIds": [], "width": 960, "height": 1231, "text": "演習 二分探索をたどる演習 真ん中の番号 ＝（左端 ＋ 右端）÷ 2（小数は切り捨て） 次の 16 個の数を使う。二分探索のしくみの例と同じデータである。 番号01234567 値38121721253034 番号89101112131415 値4147525863707689 問 1：25 を探す。真ん中になった番号を、順に「,」で区切って書こう。 真ん中になった番号： 問 1 のヒント 1 最初の範囲は番号 0〜15。真ん中は (0 ＋ 15) ÷ 2 ＝ 7.5 の小数を切り捨てて 7。番号 7 の値 34 と 25 を比べる。 問 1 のヒント 2 25 は 34 より小さいので、範囲は番号 0〜6 になる。次の真ん中は (0 ＋ 6) ÷ 2 ＝ 3 で、値は 17。 問 1 の解答 7, 3, 5。25 は番号 3 の 17 より大きいので、範囲は番号 4〜6、真ん中は (4 ＋ 6) ÷ 2 ＝ 5。番号 5 の値が 25 なので、3 回目で見つかる。 問 2：50 を探す。データの中にない値である。真ん中になった番号を、順に「,」で区切って書こう。 真ん中になった番号： 問 2 のヒント 1 1 回目は問 1 と同じく番号 7 の 34。50 は 34 より大きいので、範囲は番号 8〜15 になる。 問 2 のヒント 2 2 回目の真ん中は (8 ＋ 15) ÷ 2 ＝ 11.5 の小数を切り捨てて 11 で、値は 58。50 は 58 より小さいので、範囲は番号 8〜10 になる。 問 2 の解答 7, 11, 9, 10。50 は番号 9 の 47 より大きいので範囲は番号 10 だけになり、番号 10 の 52 より小さいので範囲は空になる。4 回比べて、50 はないと分かる。", "quizCount": 0}, "node-02-01-03": {"id": "node-02-01-03", "path": "02-01-03", "segments": [2, 1, 3], "title": "二分探索の確認クイズ", "file": "./lessons/02-01-03_二分探索の確認クイズ.html", "thumbnail": "./thumbnails/node-02-01-03.webp", "isVirtual": false, "depth": 2, "parentId": "node-02-01", "childrenIds": [], "width": 960, "height": 1424, "text": "確認クイズ 二分探索の確認クイズ Q1. 二分探索を使うために、データに必要な条件はどれか。 データの数が 2 の累乗（2、4、8、16 …）である データが小さい順（または大きい順）に並んでいる 同じ値のデータが 2 つ以上ない ヒント 真ん中より左の値が、すべて真ん中より小さいと言えるのは、どんな時か。 答えを確認 Q2. 1,000 個の並べ替え済みのデータを二分探索で探す。比べる回数は、最悪でおよそ何回か。 約 10 回 約 100 回 約 500 回 ヒント 1 回比べるごとに、範囲はほぼ半分になる。1,000 を何回 2 で割ると 1 になるか。 答えを確認 Q3. データの数が 2 倍になると、二分探索で比べる回数（最悪の場合）はどうなるか。 2 倍になる 4 倍になる 1 回ほど増える ヒント 2 倍に増えた範囲を、1 回半分にするとどうなるか。 答えを確認 分からなかった問題は、二分探索のしくみを読み直そう。 やり直す", "quizCount": 3}, "node-02-02": {"id": "node-02-02", "path": "02-02", "segments": [2, 2], "title": "ハッシュ表", "file": "./lessons/02-02_ハッシュ表.html", "thumbnail": "./thumbnails/node-02-02.webp", "isVirtual": false, "depth": 1, "parentId": "node-02", "childrenIds": [], "width": 960, "height": 896, "text": "説明 ハッシュ表 入れる箱の番号 ＝ 学籍番号を 8 で割った余り 番号 0〜7 の 8 個の箱に、学生のデータを入れる。どの箱に入れるかは、学籍番号を 8 で割った余りで決める。 学籍番号8 で割った余り入れる箱 10033箱 3 20455箱 5 30182箱 2 10113箱 3（1003 と同じ箱） 学籍番号 2045 の学生を探す時は、2045 を 8 で割った余り 5 を計算し、箱 5 だけを見ればよい。ほかの箱は調べないので、データが何個に増えても、見に行く箱は 1 つで済む。 このように、探す手がかりになる値（キー）から置き場所を計算する関数をハッシュ関数、計算で出た番号をハッシュ値、この方法でデータを置く表をハッシュ表という。 1003 と 1011 のように、違うキーが同じ箱になることを衝突という。衝突した箱では、中のデータを順に比べる。箱が少なすぎたり、ハッシュ関数の結果が偏っていたりすると衝突が増え、最悪ではすべてのデータが 1 つの箱に入って O(n) になる。そのため、ハッシュ表の速さは「平均」O(1) と言う。 箱の番号は値の大小と関係がないので、ハッシュ表は、データを小さい順に取り出したり、「学籍番号が 1000〜1999 の学生」のように範囲で探したりするのが苦手である。こうした処理には、並べ替えたデータを二分探索で探す方法（二分探索のしくみ）が向く。", "quizCount": 0}, "node-02-03": {"id": "node-02-03", "path": "02-03", "segments": [2, 3], "title": "探し方の選び方", "file": "./lessons/02-03_探し方の選び方.html", "thumbnail": "./thumbnails/node-02-03.webp", "isVirtual": false, "depth": 1, "parentId": "node-02", "childrenIds": [], "width": 960, "height": 747, "text": "まとめ 探し方の選び方 1 回だけ探すなら線形探索、並べ替え済みなら二分探索、同じキーで何度も探すならハッシュ表が向く。 探し方前もってする準備1 回探す手間苦手なこと 線形探索なしO(n)データが多いと遅い 二分探索並べ替えておくO(log n)並べ替えていないと使えない ハッシュ表ハッシュ表に入れておく平均 O(1)順番どおりに取り出すこと、範囲で探すこと 表の探し方は、前もってどれだけ準備するかで分かれる。準備をしない線形探索、並べ替えておく二分探索、置き場所を計算で決めておくハッシュ表の順に、準備の手間は増え、1 回探す手間は減る。 データが少ないか、1 回しか探さない：線形探索で十分である（O記法の読み方）。 何度も探し、順番どおりに取り出したり、範囲で探したりもする：並べ替えて二分探索を使う（二分探索のしくみ）。 決まったキーで何度も探す：ハッシュ表を使う（ハッシュ表）。 どの探し方も、データが少ないうちは差が小さい。データが増えるほど、計算量の差がそのまま待ち時間の差になる。", "quizCount": 0}}}
+{"version": 1, "generatedAt": "2026-12-30T10:01:30Z", "rootIds": ["node-01", "node-02"], "nodes": {"node-01": {"id": "node-01", "path": "01", "segments": [1], "title": "計算量とデータ構造", "file": "./lessons/01_計算量とデータ構造.html", "thumbnail": "./thumbnails/node-01.webp", "isVirtual": false, "depth": 0, "parentId": null, "childrenIds": ["node-01-01", "node-01-02", "node-01-03", "node-01-04"], "width": 960, "height": 356, "text": "章の案内 計算量とデータ構造 同じ問題を解く手順（アルゴリズム）でも、データが 100 個のうちはどれもすぐ終わるのに、100 万個になると、すぐ終わる手順と、なかなか終わらない手順に分かれることがある。実際に動かして時間を測る方法は、パソコンの性能やプログラムの書き方で結果が変わるため、比べる物差しにならない。そこでこの章では、データの数が増えた時に手間がどう増えるかで比べる方法を学び、それを使ってデータの持ち方（データ構造）を比べる。", "quizCount": 0}, "node-01-01": {"id": "node-01-01", "path": "01-01", "segments": [1, 1], "title": "O記法", "file": "./lessons/01-01_O記法.html", "thumbnail": "./thumbnails/node-01-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-01", "childrenIds": ["node-01-01-01", "node-01-01-02", "node-01-01-03"], "width": 960, "height": 391, "text": "章の案内 O記法 O(1) ＜ O(log n) ＜ O(n) ＜ O(n²) アルゴリズムの説明には、O(n) や O(log n) のような式がよく出てくる。上の並びは、左ほどデータが増えても手間が増えにくいことを表す。このまとまりでは、式の読み方を知り、例題でプログラムから数え、クイズで確かめる。", "quizCount": 0}, "node-01-01-01": {"id": "node-01-01-01", "path": "01-01-01", "segments": [1, 1, 1], "title": "O記法の読み方", "file": "./lessons/01-01-01_O記法の読み方.html", "thumbnail": "./thumbnails/node-01-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-01-01", "childrenIds": [], "width": 960, "height": 1233, "text": "説明 O記法の読み方 データの数 nO(1)O(log n)O(n)O(n²) 101約 310100 1,0001約 101,0001,000,000 1,000,0001約 201,000,0001,000,000,000,000 1,000 人の名簿から、ある人を先頭から順に 1 人ずつ比べて探すとする。この探し方を線形探索という。一番手間がかかるのは、探す人が最後にいるか、名簿にいない時で、1,000 回比べる。名簿が 100 万人になれば 100 万回になる。比べる回数がデータの数に比例して増えるので、線形探索の手間は O(n) と書く。 このように、データの数を n として、手間（処理の回数）が n のどんな式に比例して増えるかを計算量といい、O(…) の形で書く方法をO記法（オーダー記法とも）という。上の表は、それぞれの計算量で、n が増えると手間がどう増えるかを示している。例えば O(n²) では、n が 1,000 倍になると手間は 100 万倍になる。 表の O(log n) にある log n は、log₂ n のことである（この教材では log n と書く）。log₂ n は、「n を何回 2 で割ると 1 になるか」を表す。1,024 は 2 で 10 回割ると 1 になるので、log₂ 1,024 = 10 である。 n が 2 倍になっても、log n は 1 しか増えない。データが 100 万個に増えても約 20 にしかならないので、O(log n) のアルゴリズムは、データが多いほど有利になる。探す範囲を毎回半分にする探し方が、この性質を持つ（二分探索のしくみ）。 O記法では、一番速く増える項だけを残し、係数も省く。3n + 5 回の処理は O(n)、n² + n 回の処理は O(n²) と書く。 小さい項を省くのは、n が大きくなるほど、一番速く増える項以外は無視できるほど小さくなるからである。n = 1,000 のとき、n² + n は 1,001,000、n² は 1,000,000 で、差は 0.1% しかない。 係数を省くのは、3 倍のような差が、パソコンの速さやプログラムの書き方でも変わるからである。一方、n が 10 倍になった時に手間が 10 倍になるか 100 倍になるかは、どのパソコンで動かしても変わらない。この増え方こそがアルゴリズムの性質なので、O記法はそれだけを表す。 線形探索では、探す人がたまたま先頭にいれば 1 回で見つかるが、最後にいるか、名簿にいなければ n 回かかる。このように、手間は入力によって変わる。計算量は、ふつう一番手間がかかる場合（最悪の場合）で考える。どんな入力でもそれ以上はかからない、という保証になるからである。", "quizCount": 0}, "node-01-01-02": {"id": "node-01-01-02", "path": "01-01-02", "segments": [1, 1, 2], "title": "二重ループの例題", "file": "./lessons/01-01-02_二重ループの例題.html", "thumbnail": "./thumbnails/node-01-01-02.webp", "isVirtual": false, "depth": 2, "parentId": "node-01-01", "childrenIds": [], "width": 960, "height": 1080, "text": "例題 二重ループの例題 比べる回数 ＝ n(n − 1) ÷ 2 → O(n²) n 人の名簿に、同じ名前の人が 2 人以上いないかを調べる。次のように、すべての 2 人の組を 1 回ずつ比べるとき、比べる回数は何回か。計算量を O記法で書け。 for i = 1 から n まで: for j = i + 1 から n まで: 名前[i] と 名前[j] を比べる 次の手順で数える。 外側のループで 1 人を決め、内側のループで、その人より後ろの人とだけ比べる。 n = 5 で数える。1 人目は後ろの 4 人と、2 人目は 3 人と、3 人目は 2 人と、4 人目は 1 人と比べ、5 人目は比べる相手がいない。合計は 4 + 3 + 2 + 1 = 10 回。 一般には (n − 1) + (n − 2) + … + 1 = n(n − 1) ÷ 2 回になる。n = 5 なら 5 × 4 ÷ 2 = 10 で、手順 2 と合う。 n(n − 1) ÷ 2 = n² ÷ 2 − n ÷ 2。一番速く増える項は n² ÷ 2 で、係数の 1/2 を省くと O(n²) になる。 答え：比べる回数は n(n − 1) ÷ 2 回、計算量は O(n²)。n = 100 なら 4,950 回、n = 1,000 なら 499,500 回で、データが 10 倍になると、比べる回数は約 100 倍になる。 ループが何重になっているかを数えると、計算量の見当がつく。どのループもデータの数に比例して回るなら、一重で O(n)、二重で O(n²)。ただし、内側のループがデータの数に関係なく決まった回数（例えば 3 回）しか回らないなら、二重でも O(n) である。", "quizCount": 0}, "node-01-01-03": {"id": "node-01-01-03", "path": "01-01-03", "segments": [1, 1, 3], "title": "O記法の確認クイズ", "file": "./lessons/01-01-03_O記法の確認クイズ.html", "thumbnail": "./thumbnails/node-01-01-03.webp", "isVirtual": false, "depth": 2, "parentId": "node-01-01", "childrenIds": [], "width": 960, "height": 1068, "text": "確認クイズ O記法の確認クイズ Q1. 計算量が O(n) の処理で、データの数が 3 倍になった。手間はおよそ何倍になるか。 3 倍 6 倍 9 倍 ヒント O(n) は、手間がデータの数 n に比例することを表す。 答えを確認 Q2. 3n² + 100n + 5 回の処理の計算量は、O記法でどう書くか。 O(n) O(n²) O(3n² + 100n + 5) ヒント n がとても大きい時に、一番速く増える項はどれか。係数はどう扱うか。 答えを確認 分からなかった問題は、O記法の読み方を読み直そう。 やり直す", "quizCount": 2}, "node-01-02": {"id": "node-01-02", "path": "01-02", "segments": [1, 2], "title": "配列", "file": "./lessons/01-02_配列.html", "thumbnail": "./thumbnails/node-01-02.webp", "isVirtual": false, "depth": 1, "parentId": "node-01", "childrenIds": [], "width": 960, "height": 942, "text": "比較 配列 配列は、何番目のデータでも O(1) で取り出せるが、途中に足すと後ろのデータをずらすので O(n) かかる。 A B C D 番号 0 番号 1 番号 2 番号 3 配列は、データをメモリ（データを置いておく場所）の上に、番号順にすき間なく並べる。番号は 0 から数える。番号 k のデータの場所は「先頭の場所 ＋ k × データ 1 つの大きさ」の計算で分かるので、何番目のデータでも 1 回で取り出せる。その代わり、途中にデータを足す時は、そこから後ろのデータをすべて 1 つずつずらして場所を空ける。 操作計算量理由 何番目かを取り出すO(1)場所を計算で求められる 途中に足す・消すO(n)後ろのデータを 1 つずつずらす 末尾に足すO(1)（空きがある場合）ずらすデータがない 向いているのは、番号を指定して何度も取り出す処理である。例えば、出席番号で成績を引く、表の 30 番目の行を見る、といった処理が速い。 途中にデータを足すことが多いなら、連結リストと見比べよう。", "quizCount": 0}, "node-01-03": {"id": "node-01-03", "path": "01-03", "segments": [1, 3], "title": "連結リスト", "file": "./lessons/01-03_連結リスト.html", "thumbnail": "./thumbnails/node-01-03.webp", "isVirtual": false, "depth": 1, "parentId": "node-01", "childrenIds": [], "width": 960, "height": 942, "text": "比較 連結リスト 連結リストは、場所が分かっていれば途中に O(1) で足せるが、何番目かを取り出すには先頭からたどるので O(n) かかる。 A B C D 先頭 2 つ目 3 つ目 4 つ目 連結リスト（リンクリストとも）は、データをメモリ（データを置いておく場所）の上のばらばらの場所に置き、それぞれに「次のデータの場所」を持たせてつなぐ。何番目のデータがどこにあるかは、先頭から順にたどらないと分からない。その代わり、途中にデータを足す時は、前後のつなぎ先を付け替えるだけで済み、ほかのデータは動かさない。 操作計算量理由 何番目かを取り出すO(n)先頭から順にたどる 途中に足す・消すO(1)（場所が分かっている場合）前後のつなぎ先を付け替える 末尾に足すO(1)（末尾の場所を覚えている場合）末尾のつなぎ先を付け替える 向いているのは、途中への追加や削除が多い処理である。例えば、順番待ちの列に割り込む、再生リストの途中に曲を入れる、といった処理が速い。 番号を指定して取り出すことが多いなら、配列と見比べよう。", "quizCount": 0}, "node-01-04": {"id": "node-01-04", "path": "01-04", "segments": [1, 4], "title": "計算量とデータ構造の用語", "file": "./lessons/01-04_計算量の用語.html", "thumbnail": "./thumbnails/node-01-04.webp", "isVirtual": false, "depth": 1, "parentId": "node-01", "childrenIds": [], "width": 960, "height": 641, "text": "用語 計算量とデータ構造の用語 用語意味 アルゴリズム問題を解くための手順。 計算量データの数 n が増えた時に、手間（処理の回数）がどう増えるか。 O記法（オーダー記法とも）計算量を、一番速く増える項だけで O(n) のように書く方法。係数も省く。 最悪の場合手間が一番かかる入力の場合。計算量は、ふつうこの場合で考える。 線形探索先頭から順に 1 つずつ比べて探す方法。計算量は O(n)。 データ構造データの並べ方・持ち方。配列や連結リストなど。 配列データを番号順にすき間なく並べるデータ構造。何番目かを O(1) で取り出せる。 連結リスト（リンクリストとも）それぞれのデータが次のデータの場所を持ち、つながって並ぶデータ構造。場所が分かっていれば、途中に O(1) で足せる。", "quizCount": 0}, "node-02": {"id": "node-02", "path": "02", "segments": [2], "title": "探索", "file": "./lessons/02_探索.html", "thumbnail": "./thumbnails/node-02.webp", "isVirtual": false, "depth": 0, "parentId": null, "childrenIds": ["node-02-01", "node-02-02", "node-02-03"], "width": 960, "height": 329, "text": "章の案内 探索 たくさんのデータから目当ての 1 つを見つける処理を探索という。名簿で人を探すのも、辞書で単語を引くのも探索である。先頭から順に比べる線形探索（O記法の読み方で見た方法）では、データが 100 万個なら、最悪で 100 万回比べる。この章では、もっと速く探す方法を学び、使い分けを整理する。", "quizCount": 0}, "node-02-01": {"id": "node-02-01", "path": "02-01", "segments": [2, 1], "title": "二分探索", "file": "./lessons/02-01_二分探索.html", "thumbnail": "./thumbnails/node-02-01.webp", "isVirtual": false, "depth": 1, "parentId": "node-02", "childrenIds": ["node-02-01-01", "node-02-01-02", "node-02-01-03"], "width": 960, "height": 301, "text": "章の案内 二分探索 辞書で単語を引く時、最初のページから順にめくる人はいない。真ん中あたりを開き、目当ての単語がそれより前か後ろかを決めて、範囲を狭めていく。これをプログラムの手順にしたのが二分探索である。このまとまりでは、しくみを知り、自分で手順をたどり、クイズで確かめる。", "quizCount": 0}, "node-02-01-01": {"id": "node-02-01-01", "path": "02-01-01", "segments": [2, 1, 1], "title": "二分探索のしくみ", "file": "./lessons/02-01-01_二分探索のしくみ.html", "thumbnail": "./thumbnails/node-02-01-01.webp", "isVirtual": false, "depth": 2, "parentId": "node-02-01", "childrenIds": [], "width": 960, "height": 1255, "text": "説明 二分探索のしくみ 探す範囲の大きさ：16 個 → 8 個 → 4 個 → 2 個 → 1 個 小さい順に並んだ 16 個の数から、63 を探す。番号は 0 から数える。 番号01234567 値38121721253034 番号89101112131415 値4147525863707689 探す範囲の左端と右端を決め、その真ん中の値と比べていく。 回探す範囲（番号）真ん中の番号：値比べた結果 10〜157：3463 の方が大きいので、8〜15 に絞る 28〜1511：5863 の方が大きいので、12〜15 に絞る 312〜1513：7063 の方が小さいので、12 だけに絞る 41212：63一致したので、番号 12 で見つかった このように、範囲の真ん中（左端と右端の番号を足して 2 で割り、小数を切り捨てた番号）と比べて、探す値がない側の半分を捨てていく探し方を二分探索という。1 回比べるごとに範囲がほぼ半分になるので、n 個のデータでも、比べる回数は最大でおよそ log n 回で済む。100 万個でも最大 20 回である。 半分を捨てても、探す値を見落とすことはない。探す値がデータの中にあるなら、それは必ず左端から右端までの範囲の中にある。この性質は、範囲を絞る前も後も、ずっと成り立つ。このように、手順の途中でずっと成り立つ性質を不変条件という。 探す値が真ん中の値より大きければ、データは小さい順に並んでいるので、真ん中から左はすべて探す値より小さい。そこを捨てても、探す値は範囲から外れない。範囲が空になった（左端が右端を超えた）時は、データの中に探す値はないと分かる。 二分探索は、データが並べ替え済みでないと使えない。並べ替えにも手間がかかるので、1 回しか探さないなら、線形探索の方が速いこともある。", "quizCount": 0}, "node-02-01-02": {"id": "node-02-01-02", "path": "02-01-02", "segments": [2, 1, 2], "title": "二分探索をたどる演習", "file": "./lessons/02-01-02_二分探索をたどる演習.html", "thumbnail": "./thumbnails/node-02-01-02.webp", "isVirtual": false, "depth": 2, "parentId": "node-02-01", "childrenIds": [], "width": 960, "height": 1273, "text": "演習 二分探索をたどる演習 真ん中の番号 ＝（左端 ＋ 右端）÷ 2（小数は切り捨て） 次の 16 個の数を使う。二分探索のしくみの例と同じデータである。 番号01234567 値38121721253034 番号89101112131415 値4147525863707689 問 1：25 を探す。真ん中になった番号を、順に「,」で区切って書こう。 真ん中になった番号： 問 1 のヒント 1 最初の範囲は番号 0〜15。真ん中は (0 ＋ 15) ÷ 2 ＝ 7.5 の小数を切り捨てて 7。番号 7 の値 34 と 25 を比べる。 問 1 のヒント 2 25 は 34 より小さいので、範囲は番号 0〜6 になる。次の真ん中は (0 ＋ 6) ÷ 2 ＝ 3 で、値は 17。 問 1 の解答 7, 3, 5。25 は番号 3 の 17 より大きいので、範囲は番号 4〜6、真ん中は (4 ＋ 6) ÷ 2 ＝ 5。番号 5 の値が 25 なので、3 回目で見つかる。 問 2：50 を探す。データの中にない値である。真ん中になった番号を、順に「,」で区切って書こう。 真ん中になった番号： 問 2 のヒント 1 1 回目は問 1 と同じく番号 7 の 34。50 は 34 より大きいので、範囲は番号 8〜15 になる。 問 2 のヒント 2 2 回目の真ん中は (8 ＋ 15) ÷ 2 ＝ 11.5 の小数を切り捨てて 11 で、値は 58。50 は 58 より小さいので、範囲は番号 8〜10 になる。 問 2 の解答 7, 11, 9, 10。50 は番号 9 の 47 より大きいので範囲は番号 10 だけになり、番号 10 の 52 より小さいので範囲は空になる。4 回比べて、50 はないと分かる。", "quizCount": 0}, "node-02-01-03": {"id": "node-02-01-03", "path": "02-01-03", "segments": [2, 1, 3], "title": "二分探索の確認クイズ", "file": "./lessons/02-01-03_二分探索の確認クイズ.html", "thumbnail": "./thumbnails/node-02-01-03.webp", "isVirtual": false, "depth": 2, "parentId": "node-02-01", "childrenIds": [], "width": 960, "height": 1485, "text": "確認クイズ 二分探索の確認クイズ Q1. 二分探索を使うために、データに必要な条件はどれか。 データの数が 2 の累乗（2、4、8、16 …）である データが小さい順（または大きい順）に並んでいる 同じ値のデータが 2 つ以上ない ヒント 真ん中より左の値が、すべて真ん中より小さいと言えるのは、どんな時か。 答えを確認 Q2. 1,000 個の並べ替え済みのデータを二分探索で探す。比べる回数は、最悪でおよそ何回か。 約 10 回 約 100 回 約 500 回 ヒント 1 回比べるごとに、範囲はほぼ半分になる。1,000 を何回 2 で割ると 1 になるか。 答えを確認 Q3. データの数が 2 倍になると、二分探索で比べる回数（最悪の場合）はどうなるか。 2 倍になる 4 倍になる 1 回ほど増える ヒント 2 倍に増えた範囲を、1 回半分にするとどうなるか。 答えを確認 分からなかった問題は、二分探索のしくみを読み直そう。 やり直す", "quizCount": 3}, "node-02-02": {"id": "node-02-02", "path": "02-02", "segments": [2, 2], "title": "ハッシュ表", "file": "./lessons/02-02_ハッシュ表.html", "thumbnail": "./thumbnails/node-02-02.webp", "isVirtual": false, "depth": 1, "parentId": "node-02", "childrenIds": [], "width": 960, "height": 1009, "text": "説明 ハッシュ表 入れる箱の番号 ＝ 学籍番号を 8 で割った余り 番号 0〜7 の 8 個の箱に、学生のデータを入れる。どの箱に入れるかは、学籍番号を 8 で割った余りで決める。 学籍番号8 で割った余り入れる箱 10033箱 3 20455箱 5 30182箱 2 10113箱 3（1003 と同じ箱） 学籍番号 2045 の学生を探す時は、2045 を 8 で割った余り 5 を計算し、箱 5 だけを見ればよい。ほかの箱は調べないので、データが何個に増えても、見に行く箱は 1 つで済む。 このように、探す手がかりになる値（キー）から置き場所を計算する関数をハッシュ関数、計算で出た番号をハッシュ値、この方法でデータを置く表をハッシュ表という。 1003 と 1011 のように、違うキーが同じ箱になることを衝突という。衝突した箱では、中のデータを順に比べる。箱が少なすぎたり、ハッシュ関数の結果が偏っていたりすると衝突が増え、最悪ではすべてのデータが 1 つの箱に入って O(n) になる。そのため、ハッシュ表の速さは「平均」O(1) と言う。 箱の番号は値の大小と関係がないので、ハッシュ表は、データを小さい順に取り出したり、「学籍番号が 1000〜1999 の学生」のように範囲で探したりするのが苦手である。こうした処理には、並べ替えたデータを二分探索で探す方法（二分探索のしくみ）が向く。", "quizCount": 0}, "node-02-03": {"id": "node-02-03", "path": "02-03", "segments": [2, 3], "title": "探し方の選び方", "file": "./lessons/02-03_探し方の選び方.html", "thumbnail": "./thumbnails/node-02-03.webp", "isVirtual": false, "depth": 1, "parentId": "node-02", "childrenIds": [], "width": 960, "height": 853, "text": "まとめ 探し方の選び方 1 回だけ探すなら線形探索、並べ替え済みなら二分探索、同じキーで何度も探すならハッシュ表が向く。 探し方前もってする準備1 回探す手間苦手なこと 線形探索なしO(n)データが多いと遅い 二分探索並べ替えておくO(log n)並べ替えていないと使えない ハッシュ表ハッシュ表に入れておく平均 O(1)順番どおりに取り出すこと、範囲で探すこと 表の探し方は、前もってどれだけ準備するかで分かれる。準備をしない線形探索、並べ替えておく二分探索、置き場所を計算で決めておくハッシュ表の順に、準備の手間は増え、1 回探す手間は減る。 データが少ないか、1 回しか探さない：線形探索で十分である（O記法の読み方）。 何度も探し、順番どおりに取り出したり、範囲で探したりもする：並べ替えて二分探索を使う（二分探索のしくみ）。 決まったキーで何度も探す：ハッシュ表を使う（ハッシュ表）。 どの探し方も、データが少ないうちは差が小さい。データが増えるほど、計算量の差がそのまま待ち時間の差になる。", "quizCount": 0}}}
 </script>
   <script id="annotation-data" type="application/json">
-{"version": 1, "updatedAt": "2026-12-27T10:01:53Z", "items": [], "pageStates": {}}
+{"version": 1, "updatedAt": "2026-12-30T10:01:30Z", "items": [], "pageStates": {}}
 </script>
   <script id="study-map-bundle">
 (function (global) {
@@ -2370,7 +2421,6 @@ img.node-thumb {
       activeIndex: -1
     },
     ui: {
-      layerPanelOpen: false,
       searchOpen: false,
       dirty: false
     }
@@ -2384,6 +2434,9 @@ img.node-thumb {
   // Wheel and pinch zoom faster when zoomed out and more finely when zoomed in:
   // the speed at 100% times (1 / scale) ^ ZOOM_SPEED_CURVE, about 2x at 10% and 0.7x at 300%
   const ZOOM_SPEED_CURVE = 0.3;
+
+  // Around the whole map
+  const WHOLE_MAP_MARGIN = 40;
 
   const MULTI_CLICK_MS = 500;
   const MULTI_CLICK_DISTANCE = 10;
@@ -2433,15 +2486,6 @@ img.node-thumb {
       width: rect.width > 0 ? rect.width : global.innerWidth || 1280,
       height: rect.height > 0 ? rect.height : global.innerHeight || 720
     };
-  }
-
-  function getToolbarBottom() {
-    return dom.toolbar ? Math.ceil(dom.toolbar.getBoundingClientRect().bottom) : 50;
-  }
-
-  // The toolbar wraps on narrow windows, so panels below it follow its real height
-  function syncToolbarOffset() {
-    global.document.documentElement.style.setProperty("--toolbar-bottom", getToolbarBottom() + "px");
   }
 
   // Never guess a target: only an explicit choice or the current target counts
@@ -2603,7 +2647,7 @@ img.node-thumb {
   }
 
   function getCenterOffset(vp) {
-    return { x: vp.width / 2, y: (vp.height + 40) / 2 };
+    return { x: vp.width / 2, y: vp.height / 2 };
   }
 
   function stepViewAnimation(now) {
@@ -2666,7 +2710,7 @@ img.node-thumb {
     const vp = getViewportRect();
     const pad = typeof padding === "number" && Number.isFinite(padding) ? padding : 80;
     const availW = Math.max(80, vp.width - pad * 2);
-    const availH = Math.max(80, vp.height - pad * 2 - 48);
+    const availH = Math.max(80, vp.height - pad * 2);
     const targetW = Math.max(120, rect.width);
     const targetH = Math.max(120, rect.height);
 
@@ -2675,7 +2719,7 @@ img.node-thumb {
     focusWorldPoint(rect.x + rect.width / 2, rect.y + rect.height / 2, nextScale, options);
   }
 
-  // Centers a world point below the toolbar at the given scale; { animate: true } moves there smoothly
+  // Centers a world point at the given scale; { animate: true } moves there smoothly
   function focusWorldPoint(wx, wy, scale, options) {
     if (!Number.isFinite(wx) || !Number.isFinite(wy)) return;
     const vp = getViewportRect();
@@ -2695,7 +2739,7 @@ img.node-thumb {
     }
     state.viewport.scale = nextScale;
     state.viewport.panX = vp.width / 2 - wx * nextScale;
-    state.viewport.panY = (vp.height + 40) / 2 - wy * nextScale;
+    state.viewport.panY = vp.height / 2 - wy * nextScale;
     renderViewport();
     renderMinimap();
   }
@@ -2739,7 +2783,7 @@ img.node-thumb {
     const items = (state.annotations && state.annotations.items) || [];
     if (anns && typeof anns.getItemBounds === "function") {
       items.forEach(function (item) {
-        if (!item || item.visible === false) return;
+        if (!item) return;
         const r = anns.getItemBounds(item);
         if (r && Number.isFinite(r.x) && Number.isFinite(r.y)) {
           minX = Math.min(minX, r.x);
@@ -2760,12 +2804,8 @@ img.node-thumb {
     }
 
     const vp = getViewportRect();
-    const padLeft = 104;
-    const padRight = 48;
-    const topReserve = getToolbarBottom() + 48;
-    const padBottom = 64;
-    const availW = Math.max(120, vp.width - padLeft - padRight);
-    const availH = Math.max(120, vp.height - topReserve - padBottom);
+    const availW = Math.max(120, vp.width - WHOLE_MAP_MARGIN * 2);
+    const availH = Math.max(120, vp.height - WHOLE_MAP_MARGIN * 2);
     const worldW = Math.max(100, maxX - minX);
     const worldH = Math.max(100, maxY - minY);
 
@@ -2778,8 +2818,8 @@ img.node-thumb {
     const cx = minX + worldW / 2;
     const cy = minY + worldH / 2;
     state.viewport.scale = targetScale;
-    state.viewport.panX = padLeft + availW / 2 - cx * targetScale;
-    state.viewport.panY = topReserve + availH / 2 - cy * targetScale;
+    state.viewport.panX = vp.width / 2 - cx * targetScale;
+    state.viewport.panY = vp.height / 2 - cy * targetScale;
     renderViewport();
     renderMinimap();
   }
@@ -2791,8 +2831,8 @@ img.node-thumb {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const cssWidth = canvas.clientWidth || 200;
-    const cssHeight = canvas.clientHeight || 130;
+    const cssWidth = canvas.clientWidth || 148;
+    const cssHeight = canvas.clientHeight || 110;
     const dpr = global.devicePixelRatio || 1;
     const targetW = Math.round(cssWidth * dpr);
     const targetH = Math.round(cssHeight * dpr);
@@ -2889,7 +2929,7 @@ img.node-thumb {
     const items = (state.annotations && state.annotations.items) || [];
     if (anns && typeof anns.getItemBounds === "function") {
       items.forEach(function (item) {
-        if (!item || item.visible === false) return;
+        if (!item) return;
         const r = anns.getItemBounds(item);
         if (!r || !Number.isFinite(r.x)) return;
         const ax = r.x * miniScale + offsetX;
@@ -2938,8 +2978,8 @@ img.node-thumb {
       dom.app.setAttribute("data-mode", state.mode);
       dom.app.setAttribute("data-tool", state.tool);
     }
-    if (dom.toolbar) {
-      dom.toolbar.querySelectorAll("button[data-mode]").forEach(function (btn) {
+    if (dom.modeSwitch) {
+      dom.modeSwitch.querySelectorAll("button[data-mode]").forEach(function (btn) {
         const isActive = btn.getAttribute("data-mode") === state.mode;
         btn.classList.toggle("is-active", isActive);
         btn.setAttribute("aria-pressed", String(isActive));
@@ -3122,15 +3162,9 @@ img.node-thumb {
     bus.emit("ui:panels", { searchOpen: false });
   }
 
-  function toggleLayerPanel() {
-    state.ui.layerPanelOpen = !state.ui.layerPanelOpen;
-    if (dom.layerPanel) {
-      dom.layerPanel.classList.toggle("is-hidden", !state.ui.layerPanelOpen);
-    }
-    if (dom.btnToggleLayers) {
-      dom.btnToggleLayers.classList.toggle("is-active", state.ui.layerPanelOpen);
-    }
-    bus.emit("ui:panels", { layerPanelOpen: state.ui.layerPanelOpen });
+  // Both panels open at the same place, so the one that opens closes the other. The records close themselves
+  function closeSearchForRecords(opened) {
+    if (state.ui.searchOpen && opened.recordPanelOpen) closeSearchBar();
   }
 
   // === Full Screen ===
@@ -3287,6 +3321,25 @@ img.node-thumb {
     }
   }
 
+  // === Typing on the Map ===
+  // To keep what is typed in sight, the browser scrolls the map. The map is moved by as much instead
+  function moveByScroll() {
+    const dx = dom.viewport.scrollLeft - dom.world.offsetLeft;
+    const dy = dom.viewport.scrollTop - dom.world.offsetTop;
+    if (!dx && !dy) return;
+    dom.viewport.scrollTo(dom.world.offsetLeft, dom.world.offsetTop);
+    panBy(-dx, -dy);
+  }
+
+  // While a note is typed, there is room to scroll on every side of the map, and the panels on the right are left out
+  function setTyping(isTyping) {
+    moveByScroll();
+    const reach = dom.viewport.getBoundingClientRect().right - dom.rightSide.getBoundingClientRect().left;
+    dom.viewport.style.setProperty("--panel-reach", reach + "px");
+    dom.viewport.classList.toggle("is-typing", isTyping);
+    dom.viewport.scrollTo(dom.world.offsetLeft, dom.world.offsetTop);
+  }
+
   // === Pointer & Event Binding ===
   function bindEvents() {
     if (dom.viewport) {
@@ -3329,6 +3382,7 @@ img.node-thumb {
         { passive: false }
       );
       dom.viewport.addEventListener("click", handlePageClick);
+      dom.viewport.addEventListener("scroll", moveByScroll);
     }
 
     global.addEventListener("pointermove", function (e) {
@@ -3377,8 +3431,8 @@ img.node-thumb {
       });
     }
 
-    if (dom.toolbar) {
-      dom.toolbar.addEventListener("click", function (e) {
+    if (dom.modeSwitch) {
+      dom.modeSwitch.addEventListener("click", function (e) {
         const modeBtn = e.target.closest("button[data-mode]");
         if (modeBtn) setMode(modeBtn.getAttribute("data-mode"));
       });
@@ -3412,9 +3466,6 @@ img.node-thumb {
       dom.btnFullscreen.hidden = !global.document.fullscreenEnabled;
       dom.btnFullscreen.addEventListener("click", toggleFullscreen);
       global.document.addEventListener("fullscreenchange", renderFullscreenButton);
-    }
-    if (dom.btnToggleLayers) {
-      dom.btnToggleLayers.addEventListener("click", toggleLayerPanel);
     }
     if (dom.btnToggleSearch) {
       dom.btnToggleSearch.addEventListener("click", function () {
@@ -3479,7 +3530,6 @@ img.node-thumb {
     });
 
     global.addEventListener("resize", function () {
-      syncToolbarOffset();
       renderViewport();
       renderMinimap();
     });
@@ -3497,6 +3547,7 @@ img.node-thumb {
     bus.on("tool:change", function () {
       updateModeUI();
     });
+    bus.on("ui:panels", closeSearchForRecords);
   }
 
   // === Initialization ===
@@ -3505,8 +3556,9 @@ img.node-thumb {
     dom.app = doc.getElementById("app");
     dom.viewport = doc.getElementById("canvas-viewport");
     dom.world = doc.getElementById("canvas-world");
+    dom.rightSide = doc.getElementById("right-side");
     dom.treeNodesLayer = doc.getElementById("tree-nodes-layer");
-    dom.toolbar = doc.getElementById("toolbar");
+    dom.modeSwitch = doc.getElementById("mode-switch");
     dom.toolRail = doc.getElementById("tool-rail");
     dom.zoomLabel = doc.getElementById("zoom-label");
     dom.btnZoomIn = doc.getElementById("btn-zoom-in");
@@ -3515,9 +3567,7 @@ img.node-thumb {
     dom.btnExitInteract = doc.getElementById("btn-exit-interact");
     dom.btnFitAll = doc.getElementById("btn-fit-all");
     dom.btnFullscreen = doc.getElementById("btn-fullscreen");
-    dom.btnToggleLayers = doc.getElementById("btn-toggle-layers");
     dom.btnToggleSearch = doc.getElementById("btn-toggle-search");
-    dom.layerPanel = doc.getElementById("layer-panel");
     dom.searchBar = doc.getElementById("search-bar");
     dom.searchInput = doc.getElementById("search-input");
     dom.searchClose = doc.getElementById("search-close");
@@ -3528,7 +3578,6 @@ img.node-thumb {
     if (interaction.initialized) return;
     interaction.initialized = true;
     cacheDom();
-    syncToolbarOffset();
     bindEvents();
     updateModeUI();
     renderViewport();
@@ -3553,6 +3602,7 @@ img.node-thumb {
     screenToWorld: screenToWorld,
     worldToScreen: worldToScreen,
     getVisibleWorldRect: getVisibleWorldRect,
+    setTyping: setTyping,
     renderViewport: renderViewport,
     renderMinimap: renderMinimap
   };
@@ -4616,6 +4666,16 @@ img.node-thumb {
     return legs.length ? reverseLegs(cutEnd(reverseLegs(legs), length)) : legs;
   }
 
+  // Where an arrowhead of this length is, and the body that is left of the line. The body stops where the head
+  // begins, and the head points from there to the end of the line: zoomed out, the bend at the end of a curve
+  // is shorter than the head and must not turn it away from the visible line.
+  function cutHead(legs, length) {
+    const tip = legs[legs.length - 1].to;
+    const body = cutEnd(legs, length);
+    const base = body.length ? body[body.length - 1].to : legs[0].from;
+    return { body: body, tip: tip, angle: Math.atan2(tip.y - base.y, tip.x - base.x) };
+  }
+
   function toPath(legs, originX, originY) {
     if (!legs.length) return "";
     function place(point) {
@@ -4637,9 +4697,11 @@ img.node-thumb {
     toElbow: toElbow,
     moveElbowLeg: moveElbowLeg,
     pointOnLeg: pointOnLeg,
+    samplePoints: samplePoints,
     getNearestPoint: getNearestPoint,
     cutEnd: cutEnd,
     cutStart: cutStart,
+    cutHead: cutHead,
     toPath: toPath
   };
 })(window);
@@ -4648,12 +4710,14 @@ img.node-thumb {
   "use strict";
 
   // === Namespace & Constants ===
-  // The outline of each shape and the place for the writing inside it, for a box of the given size.
+  // The outline of each shape and the place for the writing inside it, for a box of the given size. The path
+  // draws the outline, the points stand for it where it is compared with other notes.
   // Nothing here touches the document.
   const StudyMap = (global.StudyMap = global.StudyMap || {});
   // Between the writing and an outline that runs along it
   const TEXT_GAP = 8;
   const MAX_CORNER_RADIUS = 40;
+  const POINTS_PER_QUARTER = 12;
   // Of a shape made by a click. A star and a triangle would look squashed in the first one
   const USUAL_SIZE = { width: 180, height: 110 };
   const OTHER_USUAL_SIZES = {
@@ -4687,15 +4751,34 @@ img.node-thumb {
     };
   }
 
+  // Points along quarters of an ellipse, clockwise. The first quarter begins at the right
+  function getArc(middleX, middleY, radiusX, radiusY, firstQuarter, quarters) {
+    return Array.from({ length: quarters * POINTS_PER_QUARTER + 1 }, function (_, index) {
+      const angle = (firstQuarter + index / POINTS_PER_QUARTER) * Math.PI / 2;
+      return [middleX + Math.cos(angle) * radiusX, middleY + Math.sin(angle) * radiusY];
+    });
+  }
+
+  // The points of a box with round corners, clockwise. `below` is what sticks out of its lower side
+  function getRoundBox(left, top, right, bottom, radius, below) {
+    return getArc(right - radius, top + radius, radius, radius, 3, 1).concat(
+      getArc(right - radius, bottom - radius, radius, radius, 0, 1),
+      below,
+      getArc(left + radius, bottom - radius, radius, radius, 1, 1),
+      getArc(left + radius, top + radius, radius, radius, 2, 1)
+    );
+  }
+
+  function drawPolygon(corners, text) {
+    return { path: toPath(corners), points: corners, text: text };
+  }
+
   // A shape with straight sides, whose corners and place for the writing are shares of the width and the height
   function createPolygon(corners, text) {
     return function (box) {
-      return {
-        path: toPath(corners.map(function (corner) {
-          return [box.x + box.width * corner[0], box.y + box.height * corner[1]];
-        })),
-        text: getPart(box, text[0], text[1], text[2], text[3])
-      };
+      return drawPolygon(corners.map(function (corner) {
+        return [box.x + box.width * corner[0], box.y + box.height * corner[1]];
+      }), getPart(box, text[0], text[1], text[2], text[3]));
     };
   }
 
@@ -4721,6 +4804,7 @@ img.node-thumb {
         " V " + (bottom - radius) + turn + (right - radius) + " " + bottom +
         " H " + (box.x + radius) + turn + box.x + " " + (bottom - radius) +
         " V " + (box.y + radius) + turn + (box.x + radius) + " " + box.y + " Z",
+      points: getRoundBox(box.x, box.y, right, bottom, radius, []),
       // The corner of the place for the writing stays inside the round corner
       text: getInside(box, Math.max(TEXT_GAP, radius * 0.3))
     };
@@ -4732,6 +4816,7 @@ img.node-thumb {
     const half = " A " + box.width / 2 + " " + box.height / 2 + " 0 0 1 ";
     return {
       path: "M " + box.x + " " + middle + half + right + " " + middle + half + box.x + " " + middle + " Z",
+      points: getArc(box.x + box.width / 2, middle, box.width / 2, box.height / 2, 0, 4),
       text: getPart(box, 0.15, 0.15, 0.85, 0.85)
     };
   }
@@ -4742,6 +4827,11 @@ img.node-thumb {
     const right = box.x + box.width;
     const bottom = Math.max(16, height - Math.min(18, height * 0.22) - top);
     const radius = Math.min(10, width / 4, bottom / 4);
+    const tail = [
+      [Math.min(right - radius, Math.max(left + 36, width * 0.35)), bottom],
+      [Math.max(left + 14, width * 0.2), box.y + box.height],
+      [Math.max(left + 16, width * 0.22), bottom]
+    ];
     return {
       path: [
         "M", left + radius, top,
@@ -4749,15 +4839,14 @@ img.node-thumb {
         "Q", right, top, right, top + radius,
         "L", right, bottom - radius,
         "Q", right, bottom, right - radius, bottom,
-        "L", Math.min(right - radius, Math.max(left + 36, width * 0.35)), bottom,
-        "L", Math.max(left + 14, width * 0.2), box.y + box.height,
-        "L", Math.max(left + 16, width * 0.22), bottom,
+        "L", tail.join(" L "),
         "L", left + radius, bottom,
         "Q", left, bottom, left, bottom - radius,
         "L", left, top + radius,
         "Q", left, top, left + radius, top,
         "Z"
       ].join(" "),
+      points: getRoundBox(left, top, right, bottom, radius, tail),
       text: getInside({ x: left, y: top, width: box.width, height: bottom - top }, TEXT_GAP)
     };
   }
@@ -4770,19 +4859,16 @@ img.node-thumb {
     const neck = right - headLength;
     const bodyTop = box.y + box.height / 4;
     const bodyBottom = bottom - box.height / 4;
-    return {
-      path: toPath([
-        [box.x, bodyTop], [neck, bodyTop], [neck, box.y], [right, box.y + box.height / 2],
-        [neck, bottom], [neck, bodyBottom], [box.x, bodyBottom]
-      ]),
+    return drawPolygon([
+      [box.x, bodyTop], [neck, bodyTop], [neck, box.y], [right, box.y + box.height / 2],
+      [neck, bottom], [neck, bodyBottom], [box.x, bodyBottom]
+    ], {
       // The first half of the head is still higher than the body
-      text: {
-        x: box.x + TEXT_GAP,
-        y: bodyTop,
-        width: Math.max(0, neck + headLength / 2 - box.x - TEXT_GAP),
-        height: box.height / 2
-      }
-    };
+      x: box.x + TEXT_GAP,
+      y: bodyTop,
+      width: Math.max(0, neck + headLength / 2 - box.x - TEXT_GAP),
+      height: box.height / 2
+    });
   }
 
   // === Shapes ===
@@ -4790,10 +4876,7 @@ img.node-thumb {
     rect: function (box) {
       const right = box.x + box.width;
       const bottom = box.y + box.height;
-      return {
-        path: toPath([[box.x, box.y], [right, box.y], [right, bottom], [box.x, bottom]]),
-        text: getInside(box, TEXT_GAP)
-      };
+      return drawPolygon([[box.x, box.y], [right, box.y], [right, bottom], [box.x, bottom]], getInside(box, TEXT_GAP));
     },
     rounded: drawRounded,
     circle: drawEllipse,
@@ -4886,13 +4969,24 @@ img.node-thumb {
     return rect.rotation ? turn(point, getMiddle(rect), -rect.rotation) : point;
   }
 
-  // The same rectangle in another size. Its corner at the upper left stays where it is on the map
-  function resize(rect, width, height) {
-    const resized = { x: rect.x, y: rect.y, width: width, height: height, rotation: rect.rotation };
-    const corner = toMap(rect, rect);
-    const moved = toMap(resized, resized);
-    resized.x += corner.x - moved.x;
-    resized.y += corner.y - moved.y;
+  // The same rectangle in another size. The dragged corner is given by its sides: -1 for left or top, 1 for
+  // right or bottom. The opposite corner stays where it is on the map
+  function resize(rect, width, height, corner) {
+    const fixed = {
+      x: corner.x < 0 ? rect.x + rect.width : rect.x,
+      y: corner.y < 0 ? rect.y + rect.height : rect.y
+    };
+    const resized = {
+      x: corner.x < 0 ? fixed.x - width : fixed.x,
+      y: corner.y < 0 ? fixed.y - height : fixed.y,
+      width: width,
+      height: height,
+      rotation: rect.rotation
+    };
+    const before = toMap(fixed, rect);
+    const after = toMap(fixed, resized);
+    resized.x += before.x - after.x;
+    resized.y += before.y - after.y;
     return resized;
   }
 
@@ -5249,12 +5343,18 @@ img.node-thumb {
   var MIN_BENDABLE_LEG = 44;
   // The shorter side of an image, in map pixels. No note is smaller than this
   var MIN_IMAGE_SIDE = 12;
+  // As long as nothing is typed where no text has a place of its own
+  var TEXT_HINT = "入力してください";
   // Width of the outline of a block arrow
   var BLOCK_OUTLINE = 2;
+  // The sides of each corner of a note, clockwise from the lower right one
+  var CORNERS = [{ x: 1, y: 1 }, { x: -1, y: 1 }, { x: -1, y: -1 }, { x: 1, y: -1 }];
 
   var initialized = false;
   var interaction = null;
+  // While text is typed: what it was before, and all notes before the step to undo that the typing makes
   var inlineEditOriginal = null;
+  var inlineEditBeforeJson = null;
   var optionBeforeJson = null;
   var spacePressed = false;
   // The drawn lines and the dots on them, kept from the last rendering to be fitted to the zoom
@@ -5286,7 +5386,6 @@ img.node-thumb {
     if (!Number.isFinite(state.history.maxDepth)) state.history.maxDepth = 100;
     state.search = state.search || { query: "", results: [], activeIndex: -1 };
     state.ui = Object.assign({
-      layerPanelOpen: false,
       searchOpen: false,
       dirty: false
     }, state.ui || {});
@@ -5377,8 +5476,6 @@ img.node-thumb {
       id: (typeof src.id === "string" && src.id) ? src.id : generateId(),
       type: type,
       zIndex: numOr(src.zIndex, numOr(fallbackZ, 1)),
-      locked: Boolean(src.locked),
-      visible: src.visible === undefined ? true : Boolean(src.visible),
       anchorNodeId: type === "connector"
         ? null
         : (typeof src.anchorNodeId === "string" && src.anchorNodeId ? src.anchorNodeId : null),
@@ -5399,7 +5496,8 @@ img.node-thumb {
       normalized.data = {
         text: typeof data.text === "string" ? data.text : "",
         color: typeof data.color === "string" ? data.color : "#0f172a",
-        fontSize: clamp(numOr(data.fontSize, opts.fontSize), 10, 72)
+        fontSize: clamp(numOr(data.fontSize, opts.fontSize), 10, 72),
+        isAutoWidth: Boolean(data.isAutoWidth)
       };
     } else if (type === "freehand") {
       var rawPts = Array.isArray(data.points) ? data.points : [];
@@ -5452,6 +5550,7 @@ img.node-thumb {
 
   // Frames and comments were removed. A frame kept in an older file is left out here, because
   // normalizeItem would turn it into an empty sticky note. A comment becomes a sticky note with its writing.
+  // Older files may also hold locked or hidden notes. normalizeItem drops both marks: nothing could undo them.
   function normalizeSavedItems(rawItems) {
     return rawItems.filter(function (it) {
       return !it || it.type !== "frame";
@@ -5714,13 +5813,11 @@ img.node-thumb {
   }
 
   function findSnapTarget(wx, wy, excludeItemId) {
-    var items = ensureState().annotations.items.slice().sort(function (a, b) {
-      return b.zIndex - a.zIndex;
-    });
+    var items = getItemsInOrder().reverse();
     var padAnn = 10;
     for (var i = 0; i < items.length; i++) {
       var it = items[i];
-      if (!it.visible || it.id === excludeItemId || it.type === "connector") {
+      if (it.id === excludeItemId || it.type === "connector") {
         continue;
       }
       var ar = getItemWorldRect(it);
@@ -5792,7 +5889,7 @@ img.node-thumb {
   }
 
   function isFreehandHit(item, wx, wy) {
-    if (!item || item.type !== "freehand" || !item.visible || item.locked) return false;
+    if (!item || item.type !== "freehand") return false;
     var rect = getItemWorldRect(item);
     var tol = Math.max(12, numOr(item.data.strokeWidth, 3) / 2 + 8);
     if (wx < rect.x - tol || wx > rect.x + rect.width + tol ||
@@ -5848,19 +5945,34 @@ img.node-thumb {
     return maxZ + 1;
   }
 
-  function getMinZIndex() {
-    var items = ensureState().annotations.items;
-    if (items.length === 0) return 1;
-    var minZ = items[0].zIndex;
-    for (var i = 1; i < items.length; i++) {
-      if (items[i].zIndex < minZ) minZ = items[i].zIndex;
-    }
-    return minZ - 1;
+  // From the back to the front, as they are drawn
+  function getItemsInOrder() {
+    return ensureState().annotations.items.slice().sort(function (a, b) {
+      return a.zIndex - b.zIndex;
+    });
+  }
+
+  function setItemOrder(items) {
+    var beforeJson = snapshotItemsJson();
+    items.forEach(function (item, index) {
+      item.zIndex = index + 1;
+    });
+    commitHistory(beforeJson);
+    renderAnnotations();
   }
 
   function createItem(partial) {
-    var state = ensureState();
+    finishInlineEdit(false);
     var beforeJson = snapshotItemsJson();
+    var item = addItem(partial);
+    commitHistory(beforeJson);
+    renderAnnotations();
+    return item;
+  }
+
+  // Neither drawn nor a step to undo yet
+  function addItem(partial) {
+    var state = ensureState();
     var src = partial && typeof partial === "object" ? cloneJson(partial) : {};
     var nextZ = Number.isFinite(src.zIndex) ? src.zIndex : getNextZIndex();
     var item = normalizeItem(src, nextZ);
@@ -5877,10 +5989,18 @@ img.node-thumb {
 
     state.annotations.items.push(item);
     state.selection.ids = [item.id];
-    state.selection.editingId = null;
-    commitHistory(beforeJson);
-    renderAnnotations();
     return item;
+  }
+
+  function removeItems(ids) {
+    var state = ensureState();
+    function isKept(id) { return ids.indexOf(id) === -1; }
+    ids.forEach(function (id) {
+      detachConnectorsTargeting(id);
+    });
+    state.annotations.items = state.annotations.items.filter(function (it) { return isKept(it.id); });
+    state.selection.ids = state.selection.ids.filter(isKept);
+    if (!isKept(state.selection.editingId)) state.selection.editingId = null;
   }
 
   function updateItem(id, patch, recordHistory) {
@@ -5889,8 +6009,6 @@ img.node-thumb {
     var shouldRecord = recordHistory === undefined ? true : Boolean(recordHistory);
     var beforeJson = shouldRecord ? snapshotItemsJson() : null;
 
-    if (patch.locked !== undefined) item.locked = Boolean(patch.locked);
-    if (patch.visible !== undefined) item.visible = Boolean(patch.visible);
     if (patch.zIndex !== undefined && Number.isFinite(Number(patch.zIndex))) {
       item.zIndex = Number(patch.zIndex);
     }
@@ -5937,89 +6055,17 @@ img.node-thumb {
     var deletedIds = [];
 
     state.annotations.items.forEach(function (it) {
-      if (selectedMap[it.id] && !it.locked) {
+      if (selectedMap[it.id]) {
         deletedIds.push(it.id);
       }
     });
 
-    if (deletedIds.length === 0) {
-      var hasLocked = state.selection.ids.some(function (id) {
-        var found = findItemById(id);
-        return found && found.locked;
-      });
-      if (hasLocked) {
-        showToast("ロックされた要素は削除できません");
-      }
-      return 0;
-    }
+    if (deletedIds.length === 0) return 0;
 
-    deletedIds.forEach(function (did) {
-      detachConnectorsTargeting(did);
-    });
-    var delMap = {};
-    deletedIds.forEach(function (id) { delMap[id] = true; });
-    state.annotations.items = state.annotations.items.filter(function (it) {
-      return !delMap[it.id];
-    });
-    state.selection.ids = state.selection.ids.filter(function (id) { return !delMap[id]; });
-    if (delMap[state.selection.editingId]) state.selection.editingId = null;
-
+    removeItems(deletedIds);
     commitHistory(beforeJson);
     renderAnnotations();
     return deletedIds.length;
-  }
-
-  function toggleLock(id) {
-    var item = findItemById(id);
-    if (!item) return false;
-    var beforeJson = snapshotItemsJson();
-    item.locked = !item.locked;
-    if (item.locked && ensureState().selection.editingId === item.id) {
-      ensureState().selection.editingId = null;
-    }
-    commitHistory(beforeJson);
-    renderAnnotations();
-    return item.locked;
-  }
-
-  function toggleVisible(id) {
-    var item = findItemById(id);
-    if (!item) return false;
-    var beforeJson = snapshotItemsJson();
-    item.visible = !item.visible;
-    commitHistory(beforeJson);
-    renderAnnotations();
-    return item.visible;
-  }
-
-  function bringToFront(id) {
-    var item = findItemById(id);
-    if (!item) return;
-    var maxZ = getNextZIndex() - 1;
-    if (item.zIndex === maxZ && ensureState().annotations.items.filter(function (x) {
-      return x.zIndex === maxZ;
-    }).length === 1) {
-      return;
-    }
-    var beforeJson = snapshotItemsJson();
-    item.zIndex = getNextZIndex();
-    commitHistory(beforeJson);
-    renderAnnotations();
-  }
-
-  function sendToBack(id) {
-    var item = findItemById(id);
-    if (!item) return;
-    var minZ = getMinZIndex() + 1;
-    if (item.zIndex === minZ && ensureState().annotations.items.filter(function (x) {
-      return x.zIndex === minZ;
-    }).length === 1) {
-      return;
-    }
-    var beforeJson = snapshotItemsJson();
-    item.zIndex = getMinZIndex();
-    commitHistory(beforeJson);
-    renderAnnotations();
   }
 
   // === Tool & Option Synchronization ===
@@ -6050,10 +6096,10 @@ img.node-thumb {
     var changed = false;
     state.selection.ids.forEach(function (id) {
       var item = findItemById(id);
-      if (!item || item.locked) return;
-      if (typeFilter.indexOf(item.type) === -1) return;
+      if (!item || typeFilter.indexOf(item.type) === -1) return;
       if (item.data[dataKey] !== value) {
         item.data[dataKey] = value;
+        if (dataKey === "fontSize") fitToText(item);
         changed = true;
       }
     });
@@ -6064,14 +6110,15 @@ img.node-thumb {
 
   // Runs when a setting is let go and before every press. The browser reports a typed number or a chosen
   // colour only after a press on the map, which may have selected another note by then.
+  // What is changed while text is typed belongs to the same step.
   function finishOptionChange() {
     if (!optionBeforeJson) return;
     var beforeJson = optionBeforeJson;
     optionBeforeJson = null;
-    commitHistory(beforeJson);
+    if (!ensureState().selection.editingId) commitHistory(beforeJson);
   }
 
-  // === Rendering: Items & Preview ===
+  // === Helpers for Drawing ===
   function createSvgEl(tag, attrs) {
     var el = document.createElementNS(SVG_NS, tag);
     if (attrs) {
@@ -6092,6 +6139,9 @@ img.node-thumb {
     return { x: 200, y: 200 };
   }
 
+  // === Typing ===
+  // The text goes into the note with every key. The whole of the typing, from opening the editor to its end, is one
+  // step to undo.
   var isRerendering = false;
 
   function findInlineEditor(itemId) {
@@ -6108,9 +6158,22 @@ img.node-thumb {
     return (e.ctrlKey || e.metaKey) && !e.altKey && String(e.key).toLowerCase() === "s";
   }
 
-  function startInlineEdit(itemId) {
+  // The editor, the handles of its note and the settings: typing goes on while they are used
+  function isPartOfTyping(target) {
+    return Boolean(target && target.closest && target.closest(
+      ".ann-inline-textarea, .ann-inline-input, .ann-resize-handle, #tool-panel"
+    ));
+  }
+
+  function getTextKey(item) {
+    return item.type === "connector" ? "label" : "text";
+  }
+
+  // `beforeJson` is given for a new note that makes one step to undo together with its first text
+  function startInlineEdit(itemId, beforeJson) {
+    finishInlineEdit(false);
     var item = findItemById(itemId);
-    if (!item || item.locked) return;
+    if (!item) return;
     if (item.type !== "sticky" && item.type !== "text" &&
         item.type !== "shape" && item.type !== "connector") {
       return;
@@ -6118,75 +6181,135 @@ img.node-thumb {
     var state = ensureState();
     state.selection.ids = [item.id];
     state.selection.editingId = item.id;
-    inlineEditOriginal = item.type === "connector"
-      ? (item.data.label || "")
-      : (item.data.text || "");
+    inlineEditBeforeJson = beforeJson || snapshotItemsJson();
+    inlineEditOriginal = item.data[getTextKey(item)];
     renderAnnotations();
     var editor = findInlineEditor(item.id);
-    if (editor) {
-      editor.focus();
-      if (typeof editor.select === "function") editor.select();
-    }
+    if (!editor) return;
+    StudyMap.canvas.setTyping(true);
+    focusEditor();
+    // The label of a line is short, and mostly replaced as a whole
+    if (item.type === "connector") editor.select();
+    else editor.setSelectionRange(editor.value.length, editor.value.length);
   }
 
-  function finishInlineEdit(itemId, nextValue, cancel) {
+  // A text note without text could not be seen any more, so it goes
+  function finishInlineEdit(isCancelled) {
     var state = ensureState();
-    if (state.selection.editingId !== itemId) return;
-    var item = findItemById(itemId);
+    if (!state.selection.editingId) return;
+    var item = findItemById(state.selection.editingId);
     state.selection.editingId = null;
-    if (item && !item.locked && !cancel) {
-      var field = item.type === "connector" ? "label" : "text";
-      var val = String(nextValue || "");
-      if (item.data[field] !== val) {
-        var beforeJson = snapshotItemsJson();
-        item.data[field] = val;
-        commitHistory(beforeJson);
-      }
+    if (item) {
+      if (isCancelled) item.data[getTextKey(item)] = inlineEditOriginal;
+      if (item.type === "text" && !item.data.text.trim()) removeItems([item.id]);
+      else if (snapshotItemsJson() !== inlineEditBeforeJson) fitToText(item);
+      commitHistory(inlineEditBeforeJson);
     }
-    inlineEditOriginal = null;
+    StudyMap.canvas.setTyping(false);
     renderAnnotations();
+  }
+
+  // The browser would move a note near the edge to the middle of the window. It is enough that the map moves
+  // along with the text while typing
+  function focusEditor() {
+    var editor = findInlineEditor(ensureState().selection.editingId);
+    if (editor) editor.focus({ preventScroll: true });
+  }
+
+  // To where the text was pressed. The handles, which may lie over the first letter, are out of the way meanwhile
+  function placeCaret(itemId, clientX, clientY) {
+    var editor = findInlineEditor(itemId);
+    if (!editor || !document.caretPositionFromPoint) return;
+    var frame = editor.closest(".ann-item").querySelector(".ann-frame");
+    frame.classList.add("is-hidden");
+    var place = document.caretPositionFromPoint(clientX, clientY);
+    frame.classList.remove("is-hidden");
+    if (place && place.offsetNode === editor) editor.setSelectionRange(place.offset, place.offset);
   }
 
   function attachInlineEditorHandlers(editor, item) {
     editor.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
     editor.addEventListener("dblclick", function (e) { e.stopPropagation(); });
+    editor.addEventListener("input", function () {
+      item.data[getTextKey(item)] = editor.value;
+    });
     editor.addEventListener("keydown", function (e) {
-      // Commit first, then let the viewer's save shortcut handle the event
-      if (isSaveKey(e)) {
-        finishInlineEdit(item.id, editor.value, false);
-        return;
-      }
+      // The viewer's save shortcut ends the typing itself
+      if (isSaveKey(e)) return;
       e.stopPropagation();
       if (isImeKey(e)) return;
       if (e.key === "Escape") {
         e.preventDefault();
-        finishInlineEdit(item.id, inlineEditOriginal, true);
+        finishInlineEdit(true);
       } else if (e.key === "Enter" && (editor.tagName === "INPUT" || !e.shiftKey && item.type !== "sticky" && item.type !== "text")) {
         e.preventDefault();
-        finishInlineEdit(item.id, editor.value, false);
+        finishInlineEdit(false);
       } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
-        finishInlineEdit(item.id, editor.value, false);
+        finishInlineEdit(false);
       }
-    });
-    editor.addEventListener("blur", function () {
-      if (isRerendering) return;
-      finishInlineEdit(item.id, editor.value, false);
     });
   }
 
-  function appendResizeHandle(container, item) {
-    var handle = document.createElement("div");
-    handle.className = "ann-resize-handle";
-    handle.setAttribute("data-resize-id", item.id);
-    handle.title = "Resize";
-    handle.style.position = "absolute";
-    handle.style.right = "-5px";
-    handle.style.bottom = "-5px";
-    handle.style.width = "12px";
-    handle.style.height = "12px";
-    handle.style.cursor = StudyMap.rotation.getResizeCursor(item.data.rotation || 0);
-    container.appendChild(handle);
+  // === Rendering: Items & Preview ===
+  // Takes the place of the text while it is typed
+  function createTextEditor(item) {
+    var editor = document.createElement("textarea");
+    editor.className = "ann-inline-textarea";
+    editor.value = item.data.text;
+    attachInlineEditorHandlers(editor, item);
+    return editor;
+  }
+
+  // An empty last line has to be there twice to be as high as in the editor
+  function getShownText(item) {
+    return item.data.text.replace(/\n$/, "\n\n");
+  }
+
+  function createTextBody(item, className) {
+    var body = document.createElement("div");
+    body.className = className;
+    body.textContent = getShownText(item);
+    return body;
+  }
+
+  // Only the browser can tell how large a text note is with its text
+  function measureText(item) {
+    var layer = document.getElementById("annotation-preview-layer");
+    var el = layer.appendChild(renderTextElement(Object.assign({}, item, { height: 0 }), false, false));
+    var style = global.getComputedStyle(el);
+    var size = {};
+    ["width", "height"].forEach(function (side) {
+      size[side] = Math.round(parseFloat(style[side]) * 100) / 100;
+    });
+    el.remove();
+    return size;
+  }
+
+  // The lines that are fastened to a note, the minimap and the search go by its size
+  function fitToText(item) {
+    if (item.type === "text") Object.assign(item, measureText(item));
+  }
+
+  // Around a selected note, also while its text is typed. A handle at every corner changes the size.
+  // Strokes have none: they keep the size in which they were drawn
+  function appendFrame(container, item) {
+    var frame = document.createElement("div");
+    frame.className = "ann-frame";
+    (item.type === "freehand" ? [] : CORNERS).forEach(function (corner, index) {
+      var handle = document.createElement("div");
+      handle.className = "ann-resize-handle";
+      handle.setAttribute("data-resize-id", item.id);
+      handle.setAttribute("data-corner", String(index));
+      handle.title = "ドラッグで大きさを変更";
+      handle.style.left = corner.x < 0 ? "0" : "100%";
+      handle.style.top = corner.y < 0 ? "0" : "100%";
+      handle.style.cursor = StudyMap.rotation.getResizeCursor((item.data.rotation || 0) + 90 * index);
+      // The keyboard stays with the text that is being typed
+      handle.addEventListener("mousedown", function (e) { e.preventDefault(); });
+      frame.appendChild(handle);
+    });
+    container.appendChild(frame);
   }
 
   function appendRotateHandle(container, item) {
@@ -6204,8 +6327,8 @@ img.node-thumb {
     var rect = getItemWorldRect(item);
     var el = document.createElement("div");
     el.className = "ann-item ann-sticky" +
+      (StudyMap.palette.isDark(item.data.color) ? " is-on-dark" : "") +
       (isSelected ? " is-selected" : "") +
-      (item.locked ? " is-locked" : "") +
       (isEditing ? " is-editing" : "");
     el.setAttribute("data-ann-id", item.id);
     el.setAttribute("data-ann-type", "sticky");
@@ -6217,22 +6340,10 @@ img.node-thumb {
     el.style.height = rect.height + "px";
     el.style.zIndex = String(item.zIndex);
     el.style.backgroundColor = item.data.color;
+    el.style.fontSize = item.data.fontSize + "px";
 
-    if (isEditing) {
-      var ta = document.createElement("textarea");
-      ta.className = "ann-inline-textarea";
-      ta.value = item.data.text || "";
-      ta.style.fontSize = item.data.fontSize + "px";
-      attachInlineEditorHandlers(ta, item);
-      el.appendChild(ta);
-    } else {
-      var body = document.createElement("div");
-      body.className = "ann-sticky-body" + (StudyMap.palette.isDark(item.data.color) ? " is-on-dark" : "");
-      body.style.fontSize = item.data.fontSize + "px";
-      body.textContent = item.data.text || "";
-      el.appendChild(body);
-    }
-    if (isSelected && !item.locked) appendResizeHandle(el, item);
+    el.appendChild(isEditing ? createTextEditor(item) : createTextBody(item, "ann-sticky-body"));
+    if (isSelected) appendFrame(el, item);
     return el;
   }
 
@@ -6240,8 +6351,8 @@ img.node-thumb {
     var rect = getItemWorldRect(item);
     var el = document.createElement("div");
     el.className = "ann-item ann-text" +
+      (item.data.isAutoWidth ? " is-auto-width" : "") +
       (isSelected ? " is-selected" : "") +
-      (item.locked ? " is-locked" : "") +
       (isEditing ? " is-editing" : "");
     el.setAttribute("data-ann-id", item.id);
     el.setAttribute("data-ann-type", "text");
@@ -6249,27 +6360,23 @@ img.node-thumb {
     el.style.boxSizing = "border-box";
     el.style.left = rect.x + "px";
     el.style.top = rect.y + "px";
-    el.style.width = rect.width + "px";
-    el.style.minHeight = rect.height + "px";
+    if (!item.data.isAutoWidth) {
+      el.style.width = rect.width + "px";
+      // Notes from older files may be higher than their text, until it is changed
+      if (!isEditing) el.style.minHeight = rect.height + "px";
+    }
     el.style.zIndex = String(item.zIndex);
+    el.style.fontSize = item.data.fontSize + "px";
+    el.style.color = item.data.color;
 
     if (isEditing) {
-      var ta = document.createElement("textarea");
-      ta.className = "ann-inline-textarea";
-      ta.value = item.data.text || "";
-      ta.style.fontSize = item.data.fontSize + "px";
-      ta.style.color = item.data.color;
-      attachInlineEditorHandlers(ta, item);
-      el.appendChild(ta);
+      var editor = createTextEditor(item);
+      editor.placeholder = TEXT_HINT;
+      el.appendChild(editor);
     } else {
-      var body = document.createElement("div");
-      body.className = "ann-text-body";
-      body.style.fontSize = item.data.fontSize + "px";
-      body.style.color = item.data.color;
-      body.textContent = item.data.text || "";
-      el.appendChild(body);
+      el.appendChild(createTextBody(item, "ann-text-body"));
     }
-    if (isSelected && !item.locked) appendResizeHandle(el, item);
+    if (isSelected) appendFrame(el, item);
     return el;
   }
 
@@ -6282,8 +6389,7 @@ img.node-thumb {
 
     var el = document.createElement("div");
     el.className = "ann-item ann-freehand" +
-      (isSelected ? " is-selected" : "") +
-      (item.locked ? " is-locked" : "");
+      (isSelected ? " is-selected" : "");
     el.setAttribute("data-ann-id", item.id);
     el.setAttribute("data-ann-type", "freehand");
     el.style.position = "absolute";
@@ -6315,6 +6421,7 @@ img.node-thumb {
     });
     svg.appendChild(path);
     el.appendChild(svg);
+    if (isSelected) appendFrame(el, item);
     return el;
   }
 
@@ -6327,7 +6434,6 @@ img.node-thumb {
     var el = document.createElement("div");
     el.className = "ann-item ann-shape" +
       (isSelected ? " is-selected" : "") +
-      (item.locked ? " is-locked" : "") +
       (isEditing ? " is-editing" : "");
     el.setAttribute("data-ann-id", item.id);
     el.setAttribute("data-ann-type", "shape");
@@ -6368,17 +6474,10 @@ img.node-thumb {
     body.style.top = outline.text.y + "px";
     body.style.width = outline.text.width + "px";
     body.style.height = outline.text.height + "px";
-    if (isEditing) {
-      var ta = document.createElement("textarea");
-      ta.className = "ann-inline-textarea";
-      ta.value = item.data.text || "";
-      attachInlineEditorHandlers(ta, item);
-      body.appendChild(ta);
-    } else {
-      body.textContent = item.data.text || "";
-    }
+    if (isEditing) body.appendChild(createTextEditor(item));
+    else body.textContent = getShownText(item);
     el.appendChild(body);
-    if (isSelected && !item.locked) appendResizeHandle(el, item);
+    if (isSelected) appendFrame(el, item);
     return el;
   }
 
@@ -6388,7 +6487,6 @@ img.node-thumb {
     var el = document.createElement("div");
     el.className = "ann-item ann-image" +
       (isSelected ? " is-selected" : "") +
-      (item.locked ? " is-locked" : "") +
       (picture ? "" : " is-missing");
     el.setAttribute("data-ann-id", item.id);
     el.setAttribute("data-ann-type", "image");
@@ -6400,8 +6498,8 @@ img.node-thumb {
     el.style.transform = "rotate(" + rect.rotation + "deg)";
     if (picture) el.appendChild(picture);
     else el.textContent = "画像がありません";
-    if (isSelected && !item.locked) {
-      appendResizeHandle(el, item);
+    if (isSelected) {
+      appendFrame(el, item);
       appendRotateHandle(el, item);
     }
     return el;
@@ -6449,7 +6547,6 @@ img.node-thumb {
     var el = document.createElement("div");
     el.className = "ann-item ann-connector" +
       (isSelected ? " is-selected" : "") +
-      (item.locked ? " is-locked" : "") +
       (isEditing ? " is-editing" : "");
     el.setAttribute("data-ann-id", item.id);
     el.setAttribute("data-ann-type", "connector");
@@ -6473,7 +6570,6 @@ img.node-thumb {
     svg.style.pointerEvents = "none";
 
     var sizes = getLineSizes(data);
-    var lineCursor = item.locked ? "pointer" : "move";
     var hitPath = createSvgEl("path", {
       class: "ann-connector-hit",
       d: StudyMap.lineShape.toPath(shape.legs, ox, oy),
@@ -6483,7 +6579,7 @@ img.node-thumb {
     });
     hitPath.style.strokeWidth = screenPx(Math.max(16, sizes.body + 8));
     hitPath.style.pointerEvents = "stroke";
-    hitPath.style.cursor = lineCursor;
+    hitPath.style.cursor = "move";
 
     var visPath = createSvgEl("path", {
       class: "ann-connector-line",
@@ -6495,7 +6591,7 @@ img.node-thumb {
     visPath.style.strokeWidth = screenPx(sizes.body);
     visPath.style.strokeDasharray = getDashes(data);
     visPath.style.pointerEvents = "stroke";
-    visPath.style.cursor = lineCursor;
+    visPath.style.cursor = "move";
 
     svg.appendChild(hitPath);
     svg.appendChild(visPath);
@@ -6527,6 +6623,7 @@ img.node-thumb {
       input.type = "text";
       input.className = "ann-inline-input ann-connector-input";
       input.value = data.label || "";
+      input.placeholder = TEXT_HINT;
       input.style.position = "absolute";
       input.style.left = (shape.middle.x - ox) + "px";
       input.style.top = (shape.middle.y - oy) + "px";
@@ -6548,28 +6645,23 @@ img.node-thumb {
     return view;
   }
 
-  // An arrowhead keeps its on-screen size, so how much of the line it covers depends on the zoom. The line
-  // stops where the head begins, and the head points from there to the end of the line: zoomed out, the bend
-  // at the end of a curve is shorter than the head and must not turn it away from the visible line.
+  // An arrowhead keeps its on-screen size, so how much of the line it covers depends on the zoom
   function fitLineToZoom(view) {
     var lineShape = StudyMap.lineShape;
     var legs = view.shape.legs;
     var pixel = 1 / getScale();
     if (view.head) {
       var headLength = getLineSizes(view.data).headLength;
-      var tip = legs[legs.length - 1].to;
-      var body = lineShape.cutEnd(legs, headLength * pixel);
-      var base = body.length ? body[body.length - 1].to : legs[0].from;
-      var angle = Math.atan2(tip.y - base.y, tip.x - base.x) * 180 / Math.PI;
-      view.head.setAttribute("transform", "translate(" + (tip.x - view.ox) + " " + (tip.y - view.oy) +
-        ") rotate(" + angle + ") scale(" + pixel + ")");
+      var head = lineShape.cutHead(legs, headLength * pixel);
+      view.head.setAttribute("transform", "translate(" + (head.tip.x - view.ox) + " " + (head.tip.y - view.oy) +
+        ") rotate(" + head.angle * 180 / Math.PI + ") scale(" + pixel + ")");
       if (view.inside) {
         // Runs on into the head, to take away the line between the head and the body
         var opened = lineShape.cutEnd(legs, (headLength - BLOCK_OUTLINE) * pixel);
         view.inside.setAttribute("d", lineShape.toPath(
           lineShape.cutStart(opened, BLOCK_OUTLINE * pixel), view.ox, view.oy));
       }
-      legs = body;
+      legs = head.body;
     }
     view.line.setAttribute("d", lineShape.toPath(legs, view.ox, view.oy));
   }
@@ -6622,17 +6714,15 @@ img.node-thumb {
 
   // === Rendering: Everything ===
   function captureOpenEditor(editingId) {
-    var active = document.activeElement;
-    if (!editingId || !active || !active.matches(".ann-inline-textarea, .ann-inline-input")) return null;
-    return { value: active.value, start: active.selectionStart, end: active.selectionEnd };
+    var editor = findInlineEditor(editingId);
+    if (!editor) return null;
+    return { start: editor.selectionStart, end: editor.selectionEnd, hasFocus: document.activeElement === editor };
   }
 
   function restoreOpenEditor(editingId, snapshot) {
-    if (!snapshot) return;
-    var editor = findInlineEditor(editingId);
+    var editor = snapshot && findInlineEditor(editingId);
     if (!editor) return;
-    editor.value = snapshot.value;
-    editor.focus();
+    if (snapshot.hasFocus) focusEditor();
     editor.setSelectionRange(snapshot.start, snapshot.end);
   }
 
@@ -6644,10 +6734,7 @@ img.node-thumb {
     var selSet = {};
     state.selection.ids.forEach(function (id) { selSet[id] = true; });
     var editingId = state.selection.editingId;
-
-    var sorted = state.annotations.items.slice().sort(function (a, b) {
-      return a.zIndex - b.zIndex;
-    });
+    var sorted = getItemsInOrder();
 
     if (itemsLayer) {
       lineViews = [];
@@ -6655,7 +6742,6 @@ img.node-thumb {
       var itemFrag = document.createDocumentFragment();
       for (var i = 0; i < sorted.length; i++) {
         var it = sorted[i];
-        if (!it.visible) continue;
         var isSel = Boolean(selSet[it.id]);
         var isEdit = editingId === it.id;
         var dom = null;
@@ -6670,7 +6756,7 @@ img.node-thumb {
           dom = lineView.el;
         }
         if (dom) itemFrag.appendChild(dom);
-        if (it.type === "connector" && isSel && !isEdit && !it.locked) appendLineHandles(itemFrag, it);
+        if (it.type === "connector" && isSel && !isEdit) appendLineHandles(itemFrag, it);
       }
       itemsLayer.replaceChildren(itemFrag);
       fitLinesToZoom();
@@ -6678,7 +6764,6 @@ img.node-thumb {
 
     restoreOpenEditor(editingId, openEditor);
     isRerendering = false;
-    renderLayerPanel();
     updateHistoryButtons();
     emitBus("annotations:rendered");
   }
@@ -6771,110 +6856,13 @@ img.node-thumb {
     layer.replaceChildren(view.el);
   }
 
-  // === Panels: Layers & Toast ===
+  // === History Buttons ===
   function updateHistoryButtons() {
     var state = ensureState();
     var undoBtn = document.getElementById("btn-undo");
     var redoBtn = document.getElementById("btn-redo");
     if (undoBtn) undoBtn.disabled = state.history.undoStack.length === 0;
     if (redoBtn) redoBtn.disabled = state.history.redoStack.length === 0;
-  }
-
-  function describeItem(item) {
-    var text = "";
-    if (item.type === "sticky" || item.type === "text" || item.type === "shape") {
-      text = (item.data.text || "").trim();
-    } else if (item.type === "connector") {
-      text = (item.data.label || "").trim();
-    } else if (item.type === "freehand") {
-      text = item.data.isHighlighter ? "蛍光ペン" : "ペン描画";
-    } else if (item.type === "image") {
-      text = "貼り付けた画像";
-    }
-    if (!text) text = "(" + item.type + ")";
-    if (text.length > 28) text = text.slice(0, 28) + "…";
-    return item.type + ": " + text;
-  }
-
-  function renderLayerPanel() {
-    var list = document.getElementById("layer-list");
-    if (!list) return;
-    var state = ensureState();
-    var selSet = {};
-    state.selection.ids.forEach(function (id) { selSet[id] = true; });
-    var sortedDesc = state.annotations.items.slice().sort(function (a, b) {
-      return b.zIndex - a.zIndex;
-    });
-
-    var frag = document.createDocumentFragment();
-    sortedDesc.forEach(function (item) {
-      var row = document.createElement("div");
-      row.className = "layer-row" + (selSet[item.id] ? " is-selected" : "");
-      row.setAttribute("data-ann-id", item.id);
-
-      var labelBtn = document.createElement("button");
-      labelBtn.type = "button";
-      labelBtn.className = "layer-label-btn";
-      labelBtn.textContent = describeItem(item);
-      labelBtn.addEventListener("click", function () {
-        selectIds([item.id]);
-        if (StudyMap.canvas && typeof StudyMap.canvas.focusWorldRect === "function") {
-          StudyMap.canvas.focusWorldRect(getItemBounds(item), 80);
-        }
-      });
-
-      var actions = document.createElement("div");
-      actions.className = "layer-actions";
-
-      var visBtn = document.createElement("button");
-      visBtn.type = "button";
-      visBtn.className = "layer-action-btn" + (item.visible ? "" : " is-off");
-      visBtn.title = item.visible ? "非表示にする" : "表示する";
-      visBtn.textContent = item.visible ? "👁" : "🚫";
-      visBtn.addEventListener("click", function (e) {
-        e.stopPropagation();
-        toggleVisible(item.id);
-      });
-
-      var lockBtn = document.createElement("button");
-      lockBtn.type = "button";
-      lockBtn.className = "layer-action-btn" + (item.locked ? " is-locked" : "");
-      lockBtn.title = item.locked ? "ロック解除" : "ロック";
-      lockBtn.textContent = item.locked ? "🔒" : "🔓";
-      lockBtn.addEventListener("click", function (e) {
-        e.stopPropagation();
-        toggleLock(item.id);
-      });
-
-      var frontBtn = document.createElement("button");
-      frontBtn.type = "button";
-      frontBtn.className = "layer-action-btn";
-      frontBtn.title = "最前面へ";
-      frontBtn.textContent = "⬆";
-      frontBtn.addEventListener("click", function (e) {
-        e.stopPropagation();
-        bringToFront(item.id);
-      });
-
-      var backBtn = document.createElement("button");
-      backBtn.type = "button";
-      backBtn.className = "layer-action-btn";
-      backBtn.title = "最背面へ";
-      backBtn.textContent = "⬇";
-      backBtn.addEventListener("click", function (e) {
-        e.stopPropagation();
-        sendToBack(item.id);
-      });
-
-      actions.appendChild(visBtn);
-      actions.appendChild(lockBtn);
-      actions.appendChild(frontBtn);
-      actions.appendChild(backBtn);
-      row.appendChild(labelBtn);
-      row.appendChild(actions);
-      frag.appendChild(row);
-    });
-    list.replaceChildren(frag);
   }
 
   // === Saved Tool Settings & Reset ===
@@ -6912,9 +6900,7 @@ img.node-thumb {
   // Removes every note and image and their history, and puts the tool settings back to their defaults
   function clearAll() {
     var state = ensureState();
-    if (state.selection.editingId) {
-      finishInlineEdit(state.selection.editingId, inlineEditOriginal, true);
-    }
+    finishInlineEdit(true);
     interaction = null;
     clearPreview();
     state.annotations.items = [];
@@ -6954,9 +6940,7 @@ img.node-thumb {
   function isUiOverlayTarget(target) {
     if (!target || typeof target.closest !== "function") return false;
     return Boolean(target.closest(
-      "#toolbar, #tool-rail, #tool-panel, #line-toolbar, #layer-panel, #search-bar, " +
-      "#minimap, #autosave-banner, #interact-banner, #page-nav, " +
-      "#record-panel, #reset-dialog"
+      "#note-toolbar, #right-side, #autosave-banner, #reset-dialog"
     ));
   }
 
@@ -7144,7 +7128,7 @@ img.node-thumb {
     var beforeJson = snapshotItemsJson();
     var topZ = getNextZIndex();
     var copies = state.annotations.items.filter(function (item) {
-      return item.type === "connector" && !item.locked && state.selection.ids.indexOf(item.id) !== -1;
+      return item.type === "connector" && state.selection.ids.indexOf(item.id) !== -1;
     }).map(function (item, index) {
       var ends = resolveConnectorEndpoints(item);
       var gap = getCopyGap(ends);
@@ -7172,40 +7156,47 @@ img.node-thumb {
   }
 
   // === Resizing & Turning ===
-  // In the directions of the item itself. An image keeps its proportions
+  // In the directions of the item itself. The corner opposite to the dragged one stays where it is
   function updateResize(act, world) {
     var item = findItemById(act.itemId);
     if (!item) return;
+    if (!act.moved && getScreenDistance(act.startWorld, world) < DRAG_THRESHOLD) return;
+    act.moved = true;
     var orig = act.origRect;
     var from = StudyMap.rotation.toUpright(act.startWorld, orig);
     var to = StudyMap.rotation.toUpright(world, orig);
-    var newWidth = orig.width + to.x - from.x;
-    var newHeight = orig.height + to.y - from.y;
+    var newWidth = orig.width + (to.x - from.x) * act.corner.x;
+    var newHeight = orig.height + (to.y - from.y) * act.corner.y;
     if (item.type === "image") {
+      // It keeps its proportions
       var share = Math.max(
         newWidth / orig.width,
         newHeight / orig.height,
         MIN_IMAGE_SIDE / Math.min(orig.width, orig.height)
       );
-      var resized = StudyMap.rotation.resize(
-        orig,
-        Math.round(orig.width * share * 100) / 100,
-        Math.round(orig.height * share * 100) / 100
-      );
-      item.width = resized.width;
-      item.height = resized.height;
-      item.dx = Math.round((act.origDx + resized.x - orig.x) * 100) / 100;
-      item.dy = Math.round((act.origDy + resized.y - orig.y) * 100) / 100;
+      newWidth = Math.round(orig.width * share * 100) / 100;
+      newHeight = Math.round(orig.height * share * 100) / 100;
     } else {
-      item.width = Math.max(60, Math.round(newWidth));
-      item.height = Math.max(36, Math.round(newHeight));
+      newWidth = Math.max(Math.min(60, orig.width), Math.round(newWidth));
+      newHeight = Math.max(Math.min(36, orig.height), Math.round(newHeight));
     }
+    if (item.type === "text") {
+      // The text is wrapped at the new width, and the note is as high as that
+      item.data.isAutoWidth = false;
+      newHeight = measureText(Object.assign({}, item, { width: newWidth })).height;
+    }
+    var resized = StudyMap.rotation.resize(orig, newWidth, newHeight, act.corner);
+    item.width = resized.width;
+    item.height = resized.height;
+    item.dx = Math.round((act.origDx + resized.x - orig.x) * 100) / 100;
+    item.dy = Math.round((act.origDy + resized.y - orig.y) * 100) / 100;
     renderAnnotations();
   }
 
   function updateRotation(act, world, isStepped) {
     var item = findItemById(act.itemId);
     if (!item) return;
+    act.moved = true;
     item.data.rotation = StudyMap.rotation.drag(act.origRect, act.startWorld, world, isStepped, ROTATE_SNAP / getScale());
     renderAnnotations();
   }
@@ -7213,6 +7204,21 @@ img.node-thumb {
   function finishCreation(item, shouldEdit) {
     setTool("select");
     if (shouldEdit) startInlineEdit(item.id);
+  }
+
+  // With its first text it is one step to undo. After a click it is as large as its text, and the caret is right
+  // where the map was pressed
+  function createText(partial) {
+    var beforeJson = snapshotItemsJson();
+    var item = addItem(Object.assign({ type: "text" }, partial));
+    renderAnnotations();
+    setTool("select");
+    startInlineEdit(item.id, beforeJson);
+    if (!item.data.isAutoWidth) return;
+    var editor = findInlineEditor(item.id);
+    item.dx -= parseFloat(global.getComputedStyle(editor).paddingLeft);
+    item.dy -= editor.offsetHeight / 2;
+    renderAnnotations();
   }
 
   function handlePointerDown(e) {
@@ -7230,7 +7236,7 @@ img.node-thumb {
       var endpointEl = e.target && e.target.closest ? e.target.closest(".ann-endpoint-handle") : null;
       if (endpointEl) {
         var connector = findItemById(endpointEl.getAttribute("data-connector-id"));
-        if (connector && !connector.locked) {
+        if (connector) {
           e.stopPropagation();
           beginConnectorDrag(connector, [endpointEl.getAttribute("data-endpoint")], world);
           return;
@@ -7240,7 +7246,7 @@ img.node-thumb {
       var bendEl = e.target && e.target.closest ? e.target.closest(".ann-bend-handle, .ann-mid-handle") : null;
       if (bendEl) {
         var bentLine = findItemById(bendEl.getAttribute("data-connector-id"));
-        if (bentLine && !bentLine.locked) {
+        if (bentLine) {
           e.stopPropagation();
           beginBendDrag(bentLine, bendEl, world);
           return;
@@ -7251,18 +7257,21 @@ img.node-thumb {
       if (sizeEl) {
         var isRotation = sizeEl.hasAttribute("data-rotate-id");
         var rItem = findItemById(sizeEl.getAttribute(isRotation ? "data-rotate-id" : "data-resize-id"));
-        if (rItem && !rItem.locked) {
+        if (rItem) {
           e.stopPropagation();
           interaction = {
             kind: isRotation ? "rotate" : "resize",
             itemId: rItem.id,
+            corner: isRotation ? null : CORNERS[Number(sizeEl.getAttribute("data-corner"))],
             startWorld: world,
-            origRect: getItemWorldRect(rItem),
+            // While its text is typed, a text note has another size than the one that is kept
+            origRect: Object.assign(getItemWorldRect(rItem), rItem.type === "text" ? measureText(rItem) : null),
             origDx: rItem.dx,
             origDy: rItem.dy,
             beforeJson: snapshotItemsJson()
           };
-          selectIds([rItem.id]);
+          // Drawn anew only when needed. Otherwise the rest of the press would miss the handle and end the typing
+          if (state.selection.ids.length > 1) selectIds([rItem.id]);
           return;
         }
       }
@@ -7283,9 +7292,9 @@ img.node-thumb {
             selectIds([id]);
           }
 
-          if (!item.locked && item.type === "connector") {
+          if (item.type === "connector") {
             beginConnectorDrag(item, ["start", "end"], world);
-          } else if (!item.locked) {
+          } else {
             var iRect = getItemWorldRect(item);
             interaction = {
               kind: "move",
@@ -7466,7 +7475,9 @@ img.node-thumb {
     }
 
     if (act.kind === "resize" || act.kind === "rotate") {
-      commitHistory(act.beforeJson);
+      if (!act.moved) return;
+      // While text is typed, the size of its note belongs to the same step
+      if (!state.selection.editingId) commitHistory(act.beforeJson);
       renderAnnotations();
       return;
     }
@@ -7539,13 +7550,12 @@ img.node-thumb {
           data: { text: "", color: state.toolOptions.stickyColor, fontSize: state.toolOptions.fontSize }
         });
       } else if (act.tool === "text") {
-        created = createItem({
-          type: "text",
+        createText({
           worldX: x,
           worldY: y,
           width: isClick ? 200 : Math.max(100, Math.round(dragW)),
           height: isClick ? 48 : Math.max(36, Math.round(dragH)),
-          data: { text: "", color: "#0f172a", fontSize: state.toolOptions.fontSize }
+          data: { text: "", color: "#0f172a", fontSize: state.toolOptions.fontSize, isAutoWidth: isClick }
         });
       } else if (act.tool === "shape") {
         var usual = StudyMap.shapeOutline.getUsualSize(state.toolOptions.shapeType);
@@ -7563,6 +7573,8 @@ img.node-thumb {
   }
 
   function handleDoubleClick(e) {
+    // In the text that is being typed, it marks a word
+    if (ensureState().selection.editingId && isPartOfTyping(e.target)) return;
     var itemEl = e.target && e.target.closest
       ? e.target.closest(".ann-item[data-ann-id], .ann-bend-handle, .ann-mid-handle")
       : null;
@@ -7573,8 +7585,21 @@ img.node-thumb {
     e.preventDefault();
     var id = itemEl.getAttribute("data-ann-id") || itemEl.getAttribute("data-connector-id");
     var item = findItemById(id);
-    if (!item || item.locked) return;
+    if (!item) return;
     startInlineEdit(item.id);
+    if (item.type !== "connector") placeCaret(item.id, e.clientX, e.clientY);
+  }
+
+  // What was typed is in place before the press does anything else
+  function handleAnyPress(e) {
+    finishOptionChange();
+    if (e.button === 0 && !isPartOfTyping(e.target)) finishInlineEdit(false);
+  }
+
+  // Typing also ends when the keyboard goes elsewhere, but not when the whole window is left for a while
+  function handleFocusOut(e) {
+    if (isRerendering || e.target === document.activeElement || isPartOfTyping(e.relatedTarget)) return;
+    finishInlineEdit(false);
   }
 
   function handleEscapeCapture(e) {
@@ -7583,7 +7608,13 @@ img.node-thumb {
     if (state.selection.editingId) {
       e.preventDefault();
       e.stopPropagation();
-      finishInlineEdit(state.selection.editingId, inlineEditOriginal, true);
+      // From the settings back to the text first
+      if (StudyMap.toolPanel.leave()) {
+        focusEditor();
+        return;
+      }
+      interaction = null;
+      finishInlineEdit(true);
       return;
     }
     if (interaction) {
@@ -7647,7 +7678,8 @@ img.node-thumb {
       viewport.addEventListener("pointerdown", handlePointerDown);
       viewport.addEventListener("dblclick", handleDoubleClick, true);
     }
-    global.addEventListener("pointerdown", finishOptionChange, true);
+    global.addEventListener("pointerdown", handleAnyPress, true);
+    document.addEventListener("focusout", handleFocusOut);
     global.addEventListener("pointermove", handlePointerMove);
     global.addEventListener("pointerup", handlePointerUp);
     global.addEventListener("pointercancel", handlePointerUp);
@@ -7688,9 +7720,7 @@ img.node-thumb {
         if (mode !== "annotate") {
           interaction = null;
           clearPreview();
-          if (ensureState().selection.editingId) {
-            finishInlineEdit(ensureState().selection.editingId, inlineEditOriginal, true);
-          }
+          finishInlineEdit(true);
         }
       });
       StudyMap.bus.on("escape:pressed", function () {
@@ -7711,7 +7741,7 @@ img.node-thumb {
     renderAnnotations();
   }
 
-  // While something is being moved, the toolbar of a line stays out of the way
+  // While a note is being moved, resized or turned, the toolbar above it stays out of the way
   function isDragging() {
     return Boolean(interaction && interaction.moved);
   }
@@ -7727,16 +7757,17 @@ img.node-thumb {
     applyOptionToSelected: applyOptionToSelected,
     finishOptionChange: finishOptionChange,
     startInlineEdit: startInlineEdit,
+    finishInlineEdit: finishInlineEdit,
+    focusEditor: focusEditor,
     isDragging: isDragging,
     selectIds: selectIds,
-    toggleLock: toggleLock,
-    toggleVisible: toggleVisible,
-    bringToFront: bringToFront,
-    sendToBack: sendToBack,
+    getItemsInOrder: getItemsInOrder,
+    setItemOrder: setItemOrder,
     undo: undo,
     redo: redo,
     getItemWorldRect: getItemWorldRect,
     getItemBounds: getItemBounds,
+    getLineSizes: getLineSizes,
     getLineReach: getLineReach,
     resolveConnectorEndpoints: resolveConnectorEndpoints,
     renderAnnotations: renderAnnotations,
@@ -7751,7 +7782,7 @@ img.node-thumb {
   "use strict";
 
   // === Namespace & Constants ===
-  // The colour chooser and the popup shared by the tool panel and the toolbar of a line
+  // The colour chooser and the popup shared by the tool panel and the toolbar of the selected notes
   const StudyMap = (global.StudyMap = global.StudyMap || {});
   const COLORS = [
     ["#fbf6be", "淡い黄"], ["#f4dc67", "黄"], ["#a37f2c", "金"], ["#ffffff", "白"], ["#eed4b4", "ベージュ"],
@@ -7925,7 +7956,7 @@ img.node-thumb {
 
   // === Namespace & Constants ===
   // The bar beside the tool rail, for what the tool in use or the selected note can be set to.
-  // A selected line has a toolbar of its own (line_toolbar.js).
+  // A selected line is set with the toolbar above it instead (note_toolbar.js).
   const StudyMap = (global.StudyMap = global.StudyMap || {});
   const STICKY_COLORS = [
     ["#f9f0ad", "淡い黄"], ["#fef08a", "黄"], ["#f3d1ae", "淡いオレンジ"], ["#edb880", "オレンジ"],
@@ -7955,7 +7986,7 @@ img.node-thumb {
   function getSelected(type) {
     const state = StudyMap.state;
     return isSelecting() && state.annotations.items.find(function (item) {
-      return item.type === type && !item.locked && state.selection.ids.indexOf(item.id) !== -1;
+      return item.type === type && state.selection.ids.indexOf(item.id) !== -1;
     });
   }
 
@@ -7970,6 +8001,8 @@ img.node-thumb {
   function finishChange() {
     StudyMap.annotations.finishOptionChange();
     sync();
+    // Back to the text, when it is being typed
+    StudyMap.annotations.focusEditor();
   }
 
   function getPresetKeys() {
@@ -8071,9 +8104,6 @@ img.node-thumb {
     shownGroups = shown;
     dom.panel.classList.toggle("is-hidden", !shown);
     popup.close();
-    // The layer list, which opens at the same place, moves aside
-    global.document.documentElement.style.setProperty(
-      "--tool-panel-right", (shown ? Math.ceil(dom.bar.getBoundingClientRect().right) : 0) + "px");
   }
 
   function syncDots() {
@@ -8192,13 +8222,19 @@ img.node-thumb {
     });
   }
 
+  // Gives up the popup and the field in use. Tells whether there was one
+  function leave() {
+    const isInUse = popup.isOpen() || dom.panel.contains(global.document.activeElement);
+    popup.close();
+    return isInUse;
+  }
+
   function init() {
     if (initialized) return;
     const doc = global.document;
     dom.panel = doc.getElementById("tool-panel");
     if (!dom.panel) return;
     initialized = true;
-    dom.bar = dom.panel.querySelector(".tool-panel-bar");
     dom.groups = Array.from(dom.panel.querySelectorAll("[data-tools]"));
     dom.lineKinds = Array.from(dom.panel.querySelectorAll("[data-line-kind]"));
     dom.shapes = Array.from(dom.panel.querySelectorAll("[data-shape]"));
@@ -8236,6 +8272,11 @@ img.node-thumb {
       });
     });
 
+    // Only a field takes the keyboard away from the text that is being typed
+    dom.panel.addEventListener("mousedown", function (e) {
+      if (StudyMap.state.selection.editingId && e.target.tagName !== "INPUT") e.preventDefault();
+    });
+
     ["annotations:rendered", "tool:change", "tool:options", "mode:change"].forEach(function (event) {
       StudyMap.bus.on(event, sync);
     });
@@ -8244,7 +8285,8 @@ img.node-thumb {
 
   // === Public Exports ===
   StudyMap.toolPanel = {
-    init: init
+    init: init,
+    leave: leave
   };
 })(window);
 
@@ -8252,9 +8294,254 @@ img.node-thumb {
   "use strict";
 
   // === Namespace & Constants ===
-  // The toolbar that floats above a selected line: how the line looks, its colour, its label, a copy, deletion
+  // The order of the notes that lie on top of each other. It counts only where two notes overlap as they are
+  // drawn: a step goes past the next note that overlaps a selected one, and not past those that lie elsewhere.
   const StudyMap = (global.StudyMap = global.StudyMap || {});
-  const LINE_GAP = 14;
+  // Taken off every side of a note, in pixels of the map, and for a line in pixels of the screen. Two notes
+  // that only touch, side by side, do not overlap
+  const MARGIN = 0.5;
+
+  // === Parts of a Note ===
+  // What a note covers on the map: areas, and strokes with half their width as `reach`. Points are { x, y }
+  function createPart(points, isArea, reach) {
+    const xs = points.map(function (point) { return point.x; });
+    const ys = points.map(function (point) { return point.y; });
+    return {
+      isArea: isArea,
+      reach: reach,
+      edges: points.map(function (point, index) {
+        return { from: point, to: points[index + 1] || (isArea ? points[0] : point) };
+      }),
+      left: Math.min.apply(null, xs) - reach,
+      top: Math.min.apply(null, ys) - reach,
+      right: Math.max.apply(null, xs) + reach,
+      bottom: Math.max.apply(null, ys) + reach
+    };
+  }
+
+  function createStroke(points, reach) {
+    return createPart(points, false, Math.max(0, reach));
+  }
+
+  function createArea(points, margin) {
+    const whole = createPart(points, true, 0);
+    function shrink(value, from, to) {
+      const middle = (from + to) / 2;
+      return middle + (value - middle) * Math.max(0, 1 - 2 * margin / (to - from));
+    }
+    return createPart(points.map(function (point) {
+      return { x: shrink(point.x, whole.left, whole.right), y: shrink(point.y, whole.top, whole.bottom) };
+    }), true, 0);
+  }
+
+  function createBox(rect) {
+    return createArea([[0, 0], [1, 0], [1, 1], [0, 1]].map(function (corner) {
+      return StudyMap.rotation.toMap({
+        x: rect.x + rect.width * corner[0],
+        y: rect.y + rect.height * corner[1]
+      }, rect);
+    }), MARGIN);
+  }
+
+  // Goes on below a sticky note or shape that is too small for it. How far shows only once it is drawn
+  function createWriting(rect, writing) {
+    return createBox({
+      x: rect.x + writing.offsetLeft,
+      y: rect.y + writing.offsetTop,
+      width: writing.offsetWidth,
+      height: writing.scrollHeight
+    });
+  }
+
+  // A part of a line with straight sides. The corners are steps along and across the line, from one of its ends
+  function createLineEnd(end, angle, corners, pixel) {
+    const cos = Math.cos(angle) * pixel;
+    const sin = Math.sin(angle) * pixel;
+    return createArea(corners.map(function (corner) {
+      return {
+        x: end.x + corner[0] * cos - corner[1] * sin,
+        y: end.y + corner[0] * sin + corner[1] * cos
+      };
+    }), MARGIN * pixel);
+  }
+
+  // As thick as on the screen. The round ends are left out: a line that is joined to a note only touches it
+  function getLineParts(line, label) {
+    const lineShape = StudyMap.lineShape;
+    const pixel = 1 / StudyMap.state.viewport.scale;
+    const ends = StudyMap.annotations.resolveConnectorEndpoints(line);
+    const shape = lineShape.measure(ends.start, ends.end, line.data);
+    const sizes = StudyMap.annotations.getLineSizes(line.data);
+    const half = sizes.body / 2;
+    const head = sizes.headLength ? lineShape.cutHead(shape.legs, sizes.headLength * pixel) : null;
+    const body = lineShape.cutStart(head ? head.body : lineShape.cutEnd(shape.legs, half * pixel), half * pixel);
+    const parts = [];
+    if (body.length) parts.push(createStroke(lineShape.samplePoints(body), (half - MARGIN) * pixel));
+    if (head) {
+      parts.push(createLineEnd(head.tip, head.angle, [
+        [0, 0], [-sizes.headLength, -sizes.headHalf], [-sizes.headLength, sizes.headHalf]
+      ], pixel));
+    }
+    // A block arrow starts with a flat end
+    if (line.data.isBlock && body.length) {
+      const first = shape.legs[0];
+      parts.push(createLineEnd(first.from, Math.atan2(first.c1.y - first.from.y, first.c1.x - first.from.x), [
+        [0, -half], [half, -half], [half, half], [0, half]
+      ], pixel));
+    }
+    if (label) {
+      const width = label.offsetWidth;
+      const height = label.offsetHeight;
+      parts.push(createBox({
+        x: shape.middle.x - width / 2, y: shape.middle.y - height / 2, width: width, height: height
+      }));
+    }
+    return parts;
+  }
+
+  function getParts(item, element) {
+    if (!element) return [];
+    if (item.type === "connector") return getLineParts(item, element.querySelector(".ann-connector-label"));
+    const rect = StudyMap.annotations.getItemWorldRect(item);
+    if (item.type === "image") return [createBox(rect)];
+    // A text note is drawn as high as its text
+    if (item.type === "text") {
+      return [createBox({ x: rect.x, y: rect.y, width: rect.width, height: element.offsetHeight })];
+    }
+    function toMap(point) {
+      return { x: rect.x + point[0], y: rect.y + point[1] };
+    }
+    if (item.type === "freehand") return [createStroke(item.data.points.map(toMap), item.data.strokeWidth / 2)];
+    if (item.type === "sticky") return [createBox(rect), createWriting(rect, element.querySelector(".ann-sticky-body"))];
+    const outline = StudyMap.shapeOutline.measure(item.data.shapeType, rect.width, rect.height, 0);
+    return [
+      createArea(outline.points.map(toMap), MARGIN),
+      createWriting(rect, element.querySelector(".ann-shape-text"))
+    ];
+  }
+
+  // === Overlap ===
+  function isNear(a, b) {
+    return a.left <= b.right && b.left <= a.right && a.top <= b.bottom && b.top <= a.bottom;
+  }
+
+  function getEdgesNear(part, other) {
+    return part.edges.filter(function (edge) {
+      return isNear({
+        left: Math.min(edge.from.x, edge.to.x) - part.reach,
+        right: Math.max(edge.from.x, edge.to.x) + part.reach,
+        top: Math.min(edge.from.y, edge.to.y) - part.reach,
+        bottom: Math.max(edge.from.y, edge.to.y) + part.reach
+      }, other);
+    });
+  }
+
+  // Positive on one side of the line through the edge, negative on the other, and 0 on that line
+  function getSide(edge, point) {
+    return (edge.to.x - edge.from.x) * (point.y - edge.from.y) - (edge.to.y - edge.from.y) * (point.x - edge.from.x);
+  }
+
+  function getDistance(point, edge) {
+    const dx = edge.to.x - edge.from.x;
+    const dy = edge.to.y - edge.from.y;
+    const share = ((point.x - edge.from.x) * dx + (point.y - edge.from.y) * dy) / (dx * dx + dy * dy || 1);
+    const t = Math.max(0, Math.min(1, share));
+    return Math.hypot(point.x - edge.from.x - dx * t, point.y - edge.from.y - dy * t);
+  }
+
+  function doEdgesMeet(a, b, reach) {
+    const isCrossing = getSide(a, b.from) * getSide(a, b.to) <= 0 && getSide(b, a.from) * getSide(b, a.to) <= 0;
+    if (isCrossing && Math.max(a.from.x, a.to.x) >= Math.min(b.from.x, b.to.x) &&
+        Math.max(b.from.x, b.to.x) >= Math.min(a.from.x, a.to.x) &&
+        Math.max(a.from.y, a.to.y) >= Math.min(b.from.y, b.to.y) &&
+        Math.max(b.from.y, b.to.y) >= Math.min(a.from.y, a.to.y)) return true;
+    return reach > 0 && Math.min(
+      getDistance(a.from, b), getDistance(a.to, b), getDistance(b.from, a), getDistance(b.to, a)
+    ) <= reach;
+  }
+
+  function isInside(point, area) {
+    return area.edges.filter(function (edge) {
+      return (edge.from.y > point.y) !== (edge.to.y > point.y) &&
+        point.x < edge.from.x + (edge.to.x - edge.from.x) * (point.y - edge.from.y) / (edge.to.y - edge.from.y);
+    }).length % 2 === 1;
+  }
+
+  function doPartsOverlap(a, b) {
+    if (!isNear(a, b)) return false;
+    const edges = getEdgesNear(b, a);
+    const isMeeting = getEdgesNear(a, b).some(function (edge) {
+      return edges.some(function (other) {
+        return doEdgesMeet(edge, other, a.reach + b.reach);
+      });
+    });
+    return isMeeting || (b.isArea && isInside(a.edges[0].from, b)) || (a.isArea && isInside(b.edges[0].from, a));
+  }
+
+  // === Order ===
+  function isSelected(item) {
+    return StudyMap.state.selection.ids.indexOf(item.id) !== -1;
+  }
+
+  // All notes in the order in which a note passes them
+  function getWay(isForward) {
+    const items = StudyMap.annotations.getItemsInOrder();
+    return isForward ? items : items.reverse();
+  }
+
+  // The next one that a selected note has to pass to look any different
+  function findNext(way) {
+    const elements = new Map();
+    global.document.querySelectorAll("#annotation-items-layer > .ann-item").forEach(function (element) {
+      elements.set(element.getAttribute("data-ann-id"), element);
+    });
+    let selectedParts = [];
+    return way.find(function (item) {
+      if (!isSelected(item)) {
+        return selectedParts.length > 0 && getParts(item, elements.get(item.id)).some(function (part) {
+          return selectedParts.some(function (other) {
+            return doPartsOverlap(part, other);
+          });
+        });
+      }
+      selectedParts = selectedParts.concat(getParts(item, elements.get(item.id)));
+      return false;
+    });
+  }
+
+  function canMove(isForward) {
+    return Boolean(findNext(getWay(isForward)));
+  }
+
+  // The selected notes move together, to the other side of the next one or past all. They keep their order
+  // among themselves, and so do the others
+  function move(isForward, isAllTheWay) {
+    const way = getWay(isForward);
+    const next = findNext(way);
+    if (!next) return;
+    const end = isAllTheWay ? way.length : way.indexOf(next) + 1;
+    const start = way.slice(0, end);
+    const order = start.filter(function (item) {
+      return !isSelected(item);
+    }).concat(start.filter(isSelected), way.slice(end));
+    StudyMap.annotations.setItemOrder(isForward ? order : order.reverse());
+  }
+
+  // === Public Exports ===
+  StudyMap.noteOrder = {
+    canMove: canMove,
+    move: move
+  };
+})(window);
+
+(function (global) {
+  "use strict";
+
+  // === Namespace & Constants ===
+  // The toolbar that floats above the selected notes. For lines: how they look, their colour, a label, a copy,
+  // deletion. For every note: its order among the notes that it overlaps (note_order.js).
+  const StudyMap = (global.StudyMap = global.StudyMap || {});
+  const NOTE_GAP = 14;
   // On the map: how far the label of a selected line reaches below it
   const LABEL_REACH = 24;
   const EDGE_GAP = 8;
@@ -8264,22 +8551,25 @@ img.node-thumb {
   const dom = {};
   let popups = [];
   let palette = null;
-  let lines = [];
+  let notes = [];
+  let isForLines = false;
+  let shownScale = 0;
+  let isAboveNotes = false;
   let isChanging = false;
   let initialized = false;
 
-  // === Selected Lines ===
-  function getSelectedLines() {
+  // === Selected Notes ===
+  function getSelectedNotes() {
     const state = StudyMap.state;
     if (state.mode !== "annotate" || state.tool !== "select" || state.selection.editingId) return [];
     if (StudyMap.annotations.isDragging()) return [];
-    const selected = state.annotations.items.filter(function (item) {
-      return item.visible && state.selection.ids.indexOf(item.id) !== -1;
+    return state.annotations.items.filter(function (item) {
+      return state.selection.ids.indexOf(item.id) !== -1;
     });
-    const isLinesOnly = selected.every(function (item) {
-      return item.type === "connector" && !item.locked;
-    });
-    return isLinesOnly ? selected : [];
+  }
+
+  function isLine(item) {
+    return item.type === "connector";
   }
 
   function change(key, value) {
@@ -8291,55 +8581,61 @@ img.node-thumb {
 
   function finishChange() {
     StudyMap.annotations.finishOptionChange();
-    if (lines.length) showLook();
+    if (notes.length) showLook();
   }
 
   // === Place ===
-  // The part of the window that no bar or open panel covers
+  // Left of the side bar, and of the panel that is open beside it
   function getFreeArea() {
-    function edge(id, side, fallback) {
-      const element = global.document.getElementById(id);
-      return element.classList.contains("is-hidden") ? fallback : element.getBoundingClientRect()[side];
-    }
     return {
-      left: Math.max(edge("tool-rail", "right", 0), edge("layer-panel", "right", 0)) + EDGE_GAP,
-      right: Math.min(edge("search-bar", "left", global.innerWidth), edge("record-panel", "left", global.innerWidth)) -
-        EDGE_GAP,
-      top: edge("toolbar", "bottom", 0) + EDGE_GAP,
+      left: EDGE_GAP,
+      right: dom.rightSide.getBoundingClientRect().left - EDGE_GAP,
+      top: EDGE_GAP,
       bottom: global.innerHeight - EDGE_GAP
     };
   }
 
-  function getLinesBox() {
-    const rects = lines.map(StudyMap.annotations.getItemWorldRect);
-    const from = StudyMap.canvas.worldToScreen(
-      Math.min.apply(null, rects.map(function (rect) { return rect.x; })),
-      Math.min.apply(null, rects.map(function (rect) { return rect.y; }))
-    );
-    const to = StudyMap.canvas.worldToScreen(
-      Math.max.apply(null, rects.map(function (rect) { return rect.x + rect.width; })),
-      Math.max.apply(null, rects.map(function (rect) { return rect.y + rect.height; }))
-    );
-    const hasLabel = lines.some(function (line) { return line.data.label; });
-    const labelReach = hasLabel ? LABEL_REACH * StudyMap.state.viewport.scale : 0;
-    return { left: from.x, top: from.y, right: to.x, bottom: to.y + labelReach };
+  function getLineBox(line) {
+    const rect = StudyMap.annotations.getItemWorldRect(line);
+    const from = StudyMap.canvas.worldToScreen(rect.x, rect.y);
+    const to = StudyMap.canvas.worldToScreen(rect.x + rect.width, rect.y + rect.height);
+    const reach = StudyMap.annotations.getLineReach(line);
+    const labelReach = line.data.label ? LABEL_REACH * StudyMap.state.viewport.scale : 0;
+    return { left: from.x - reach, top: from.y - reach, right: to.x + reach, bottom: to.y + reach + labelReach };
   }
 
-  // Above the visible part of the line, or below it when there is no room. Out of sight along with the line
+  // Around all selected notes on the screen, with the handles that stick out of them
+  function getNotesBox() {
+    const boxes = notes.filter(isLine).map(getLineBox);
+    dom.items.querySelectorAll(
+      ".ann-item.is-selected:not(.ann-connector), .ann-resize-handle, .ann-rotate-handle"
+    ).forEach(function (element) {
+      boxes.push(element.getBoundingClientRect());
+    });
+    return {
+      left: Math.min.apply(null, boxes.map(function (box) { return box.left; })),
+      top: Math.min.apply(null, boxes.map(function (box) { return box.top; })),
+      right: Math.max.apply(null, boxes.map(function (box) { return box.right; })),
+      bottom: Math.max.apply(null, boxes.map(function (box) { return box.bottom; }))
+    };
+  }
+
+  // Above the visible part of the notes, or below them when there is no room. Out of sight along with them
   function place() {
-    if (!lines.length) return;
+    if (!notes.length) return;
     const area = getFreeArea();
-    const box = getLinesBox();
-    const isInView = box.right > area.left && box.left < area.right && box.bottom > area.top && box.top < area.bottom;
+    const box = getNotesBox();
+    const view = StudyMap.canvas.getViewportRect();
+    const isInView = box.right > 0 && box.left < view.width && box.bottom > 0 && box.top < view.height;
     dom.toolbar.classList.toggle("is-hidden", !isInView);
     if (!isInView) return;
     const width = dom.toolbar.offsetWidth;
     const height = dom.toolbar.offsetHeight;
-    const gap = LINE_GAP + Math.max.apply(null, lines.map(StudyMap.annotations.getLineReach));
     const middle = (Math.max(box.left, area.left) + Math.min(box.right, area.right)) / 2;
-    const above = box.top - gap - height;
-    const below = box.bottom + gap;
-    const top = above >= area.top ? above : below + height <= area.bottom ? below : area.top;
+    const above = box.top - NOTE_GAP - height;
+    const below = box.bottom + NOTE_GAP;
+    isAboveNotes = above >= area.top;
+    const top = isAboveNotes ? above : below + height <= area.bottom ? below : area.top;
     dom.toolbar.style.left = Math.max(area.left, Math.min(area.right - width, middle - width / 2)) + "px";
     dom.toolbar.style.top = top + "px";
     placePopups();
@@ -8350,12 +8646,26 @@ img.node-thumb {
     popups.forEach(function (popup) {
       if (!popup.isOpen()) return;
       popup.element.style.maxHeight = "";
+      const height = popup.element.offsetHeight;
       const roomAbove = toolbar.top - EDGE_GAP * 2;
       const roomBelow = global.innerHeight - toolbar.bottom - EDGE_GAP * 2;
-      const isAbove = popup.element.offsetHeight > roomBelow && roomAbove > roomBelow;
+      // The order opens on the side away from the notes, so that they are seen passing each other
+      const isAbove = popup === dom.orderPopup && isAboveNotes
+        ? height <= roomAbove
+        : height > roomBelow && roomAbove > roomBelow;
       popup.element.classList.toggle("is-above", isAbove);
       popup.element.style.maxHeight = (isAbove ? roomAbove : roomBelow) + "px";
     });
+    if (dom.orderPopup.isOpen()) centerOrderPopup(toolbar);
+  }
+
+  // Over its button, as far as the free area allows
+  function centerOrderPopup(toolbar) {
+    const area = getFreeArea();
+    const button = dom.order.getBoundingClientRect();
+    const width = dom.orderPopup.element.offsetWidth;
+    const left = Math.max(area.left, Math.min(area.right, (button.left + button.right + width) / 2) - width);
+    dom.orderPopup.element.style.left = left - toolbar.left - dom.toolbar.clientLeft + "px";
   }
 
   // === Rendering ===
@@ -8368,27 +8678,48 @@ img.node-thumb {
   }
 
   function showLook() {
-    const look = lines[0].data;
+    const look = notes[0].data;
     dom.colorDot.style.backgroundColor = look.color;
     dom.width.value = String(look.strokeWidth);
     markButtons("data-line-style", look.style);
     markButtons("data-line-dash", look.dash);
     // The outline of a block arrow is always whole
-    dom.dashes.classList.toggle("is-hidden", lines.every(function (line) { return line.data.isBlock; }));
-    dom.label.classList.toggle("is-hidden", lines.length > 1);
+    dom.dashes.classList.toggle("is-hidden", notes.every(function (line) { return line.data.isBlock; }));
+    dom.label.classList.toggle("is-hidden", notes.length > 1);
     if (dom.colorPopup.isOpen()) palette.show(look.color);
   }
 
-  // What is done with the toolbar never moves it, even when the line takes on another shape
+  // Only the ways that lead past a note can be chosen
+  function showOrder() {
+    const canMove = { forward: StudyMap.noteOrder.canMove(true), backward: StudyMap.noteOrder.canMove(false) };
+    dom.orderSteps.forEach(function (button) {
+      button.disabled = !canMove[button.getAttribute("data-order")];
+    });
+    dom.order.disabled = !canMove.forward && !canMove.backward;
+  }
+
+  // Lines always have something to set, other notes only while they overlap. What is done with the toolbar
+  // never moves it, even when a line takes on another shape
   function sync() {
-    lines = getSelectedLines();
-    dom.toolbar.classList.toggle("is-hidden", !lines.length);
-    if (!lines.length) {
+    notes = getSelectedNotes();
+    isForLines = notes.every(isLine);
+    shownScale = StudyMap.state.viewport.scale;
+    if (notes.length) showOrder();
+    if (!isForLines && dom.order.disabled) notes = [];
+    dom.toolbar.classList.toggle("is-hidden", !notes.length);
+    dom.toolbar.classList.toggle("is-for-lines", isForLines);
+    if (!notes.length) {
       closePopups();
       return;
     }
-    showLook();
+    if (isForLines) showLook();
     if (!isChanging) place();
+  }
+
+  // Lines keep their width on the screen, so the zoom decides what they overlap
+  function followView() {
+    if (StudyMap.state.viewport.scale === shownScale) place();
+    else sync();
   }
 
   function closePopups() {
@@ -8402,7 +8733,7 @@ img.node-thumb {
     closePopups();
     if (wasOpen) return;
     popup.open();
-    showLook();
+    if (isForLines) showLook();
     placePopups();
   }
 
@@ -8418,16 +8749,21 @@ img.node-thumb {
   function init() {
     if (initialized) return;
     const doc = global.document;
-    dom.toolbar = doc.getElementById("line-toolbar");
+    dom.toolbar = doc.getElementById("note-toolbar");
     if (!dom.toolbar) return;
     initialized = true;
+    dom.items = doc.getElementById("annotation-items-layer");
+    dom.rightSide = doc.getElementById("right-side");
     dom.colorDot = doc.querySelector("#btn-line-color .look-dot");
     dom.width = doc.getElementById("line-width");
     dom.dashes = doc.getElementById("line-dashes");
     dom.label = doc.getElementById("btn-line-label");
+    dom.order = doc.getElementById("btn-note-order");
+    dom.orderSteps = doc.querySelectorAll("#note-order-popup [data-order]");
     dom.lookPopup = createPopup("line-look-popup");
     dom.colorPopup = createPopup("line-color-popup");
-    popups = [dom.lookPopup, dom.colorPopup];
+    dom.orderPopup = createPopup("note-order-popup");
+    popups = [dom.lookPopup, dom.colorPopup, dom.orderPopup];
     palette = StudyMap.palette.createPalette(function (color) {
       change("color", color);
     }, finishChange);
@@ -8440,7 +8776,15 @@ img.node-thumb {
       togglePopup(dom.colorPopup);
     });
     onClick("btn-line-label", function () {
-      StudyMap.annotations.startInlineEdit(lines[0].id);
+      StudyMap.annotations.startInlineEdit(notes[0].id);
+    });
+    onClick("btn-note-order", function () {
+      togglePopup(dom.orderPopup);
+    });
+    dom.orderSteps.forEach(function (button) {
+      button.addEventListener("click", function () {
+        StudyMap.noteOrder.move(button.getAttribute("data-order") === "forward", button.hasAttribute("data-all-the-way"));
+      });
     });
     onClick("btn-line-copy", StudyMap.annotations.duplicateSelectedLines);
     onClick("btn-line-delete", StudyMap.annotations.deleteSelected);
@@ -8464,12 +8808,12 @@ img.node-thumb {
     ["annotations:rendered", "tool:change", "mode:change", "ui:panels"].forEach(function (event) {
       StudyMap.bus.on(event, sync);
     });
-    StudyMap.bus.on("viewport:changed", place);
+    StudyMap.bus.on("viewport:changed", followView);
     sync();
   }
 
   // === Public Exports ===
-  StudyMap.lineToolbar = {
+  StudyMap.noteToolbar = {
     init: init
   };
 })(window);
@@ -8636,6 +8980,8 @@ img.node-thumb {
   const SNIPPET_CONTEXT = 30;
   const READING_SCALE = 1;
   const READING_MARGIN = 48;
+  // The space left of this panel has to be at least this part of the window for a match to be shown there
+  const SIDE_SPACE = 0.35;
   const ANIMATED = { animate: true };
   const ANNOTATION_LABELS = {
     sticky: "付箋",
@@ -8933,13 +9279,13 @@ img.node-thumb {
     focusBesidePanel(rect.x + rect.width / 2, guessY, scale);
   }
 
-  // On a wide screen the match is centered in the space left of this panel
+  // Unless the window is narrow, the match is centered in the space left of this panel
   function focusBesidePanel(wx, wy, scale) {
     const viewport = StudyMap.canvas.getViewportRect();
     const panel = dom.bar.getBoundingClientRect();
     const panelLeft = panel.left - viewport.left;
     let shift = 0;
-    if (panel.width > 0 && panelLeft > viewport.width * 0.5) {
+    if (panel.width > 0 && panelLeft > viewport.width * SIDE_SPACE) {
       shift = (viewport.width / 2 - panelLeft / 2) / scale;
     }
     StudyMap.canvas.focusWorldPoint(wx + shift, wy, scale, ANIMATED);
@@ -9088,8 +9434,9 @@ img.node-thumb {
   // a page, then its child pages, then the next page on the same level.
   // A click on a link to another page moves to that page the same way.
   const StudyMap = (global.StudyMap = global.StudyMap || {});
-  const SCREEN_MARGIN = 24;
-  const LEFT_PADDING = 100;
+  const SCREEN_MARGIN = 12;
+  // On the map: how far the number above a page reaches up
+  const NUMBER_REACH = 32;
   const ANIMATED = { animate: true };
 
   const dom = {};
@@ -9128,21 +9475,20 @@ img.node-thumb {
   }
 
   // === Moving ===
-  // A page that fits is centered; a taller one shows its top just below this bar
+  // A page that fits is centered; a taller one shows its top, with the number above it, and a wider one its left side
   function focusPage(nodeId) {
     const rect = StudyMap.layout.getNodeRect(nodeId);
     if (!rect) return;
     const viewport = StudyMap.canvas.getViewportRect();
     const vp = StudyMap.state.viewport;
     const scale = Math.max(vp.scale, vp.lodThreshold * 1.1);
-    const top = dom.nav.getBoundingClientRect().bottom - viewport.top + SCREEN_MARGIN;
+    const top = SCREEN_MARGIN + NUMBER_REACH * scale;
     const availHeight = viewport.height - top - SCREEN_MARGIN;
     const height = rect.height * scale;
     const screenTop = height <= availHeight ? top + (availHeight - height) / 2 : top;
-    const centerY = (viewport.height + 40) / 2;
-    const wy = rect.y + (centerY - screenTop) / scale;
-    const fitsWidth = rect.width * scale <= viewport.width - LEFT_PADDING * 2;
-    const wx = fitsWidth ? rect.x + rect.width / 2 : rect.x + (viewport.width / 2 - LEFT_PADDING) / scale;
+    const wy = rect.y + (viewport.height / 2 - screenTop) / scale;
+    const fitsWidth = rect.width * scale <= viewport.width - SCREEN_MARGIN * 2;
+    const wx = fitsWidth ? rect.x + rect.width / 2 : rect.x + (viewport.width / 2 - SCREEN_MARGIN) / scale;
     StudyMap.canvas.focusWorldPoint(wx, wy, scale, ANIMATED);
   }
 
@@ -9164,7 +9510,7 @@ img.node-thumb {
     dom.nav.classList.toggle("is-hidden", !node);
     if (!node) return;
     const around = getNeighbors(node.id);
-    // The page below shows its title, so the bar shows only the number; the title is its tooltip
+    // The page itself shows its title, so only the number is shown here; the title is its tooltip
     dom.number.textContent = node.path;
     dom.number.title = describe(node.id);
     dom.position.textContent = around.index + 1 + " / " + around.total;
@@ -9490,7 +9836,7 @@ img.node-thumb {
     }
     if (state.viewport.scale < state.viewport.lodThreshold) return null;
     const screen = StudyMap.canvas.getViewportRect();
-    const center = StudyMap.canvas.screenToWorld(screen.left + screen.width / 2, screen.top + (screen.height + 40) / 2);
+    const center = StudyMap.canvas.screenToWorld(screen.left + screen.width / 2, screen.top + screen.height / 2);
     return Object.keys(state.tree.nodes).find(function (id) {
       const rect = isPage(id) ? StudyMap.layout.getNodeRect(id) : null;
       return Boolean(rect) && center.x >= rect.x && center.x <= rect.x + rect.width &&
@@ -9788,7 +10134,6 @@ img.node-thumb {
     state.ui.recordPanelOpen = open;
     dom.panel.classList.toggle("is-hidden", !open);
     dom.toggle.classList.toggle("is-active", open);
-    if (open && state.ui.searchOpen) StudyMap.canvas.closeSearch();
     render();
     StudyMap.bus.emit("ui:panels", { recordPanelOpen: open });
   }
@@ -9847,7 +10192,7 @@ img.node-thumb {
     StudyMap.bus.on("records:changed", render);
     StudyMap.bus.on("records:time", render);
     StudyMap.bus.on("ui:panels", function (payload) {
-      if (payload && payload.searchOpen) setOpen(false);
+      if (payload.searchOpen) setOpen(false);
     });
   }
 
@@ -9956,7 +10301,7 @@ img.node-thumb {
     var canvas = StudyMap.canvas;
     if (!canvas || !state.tree || !state.viewport) return null;
     var screen = canvas.getViewportRect();
-    var center = canvas.screenToWorld(screen.left + screen.width / 2, screen.top + (screen.height + 40) / 2);
+    var center = canvas.screenToWorld(screen.left + screen.width / 2, screen.top + screen.height / 2);
     var best = null;
     var bestDistance = Infinity;
     Object.keys(state.tree.nodes || {}).sort().forEach(function (nodeId) {
@@ -10173,6 +10518,7 @@ img.node-thumb {
   async function saveHtml() {
     if (isSaving) return;
     isSaving = true;
+    StudyMap.annotations.finishInlineEdit(false);
     try {
       var handle = await pickSaveFile();
       if (handle === "cancelled") return;
@@ -10429,8 +10775,8 @@ img.node-thumb {
     if (sm.toolPanel && typeof sm.toolPanel.init === "function") {
       sm.toolPanel.init();
     }
-    if (sm.lineToolbar && typeof sm.lineToolbar.init === "function") {
-      sm.lineToolbar.init();
+    if (sm.noteToolbar && typeof sm.noteToolbar.init === "function") {
+      sm.noteToolbar.init();
     }
     if (sm.imageView && typeof sm.imageView.init === "function") {
       sm.imageView.init();

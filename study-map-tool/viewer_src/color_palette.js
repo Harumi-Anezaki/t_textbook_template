@@ -2,7 +2,7 @@
   "use strict";
 
   // === Namespace & Constants ===
-  // The colour chooser and the popup shared by the tool panel and the toolbar of a line
+  // The colour chooser and the popup shared by the tool panel and the toolbar of the selected notes
   const StudyMap = (global.StudyMap = global.StudyMap || {});
   const COLORS = [
     ["#fbf6be", "淡い黄"], ["#f4dc67", "黄"], ["#a37f2c", "金"], ["#ffffff", "白"], ["#eed4b4", "ベージュ"],

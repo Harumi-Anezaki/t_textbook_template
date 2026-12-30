@@ -12,7 +12,7 @@ def _world_to_screen(page: Page, wx: float, wy: float) -> tuple[float, float]:
     return float(pt["x"]), float(pt["y"])
 
 
-def test_viewer_annotations_tools_eraser_lock_layers_and_undo_redo(viewer_page: Page) -> None:
+def test_viewer_annotations_tools_eraser_and_undo_redo(viewer_page: Page) -> None:
     page = viewer_page
 
     # Show the area around node-01, clear of the bars at the left edge of the window
@@ -183,71 +183,8 @@ def test_viewer_annotations_tools_eraser_lock_layers_and_undo_redo(viewer_page: 
     )
     assert conn_pts_after["end"]["y"] != conn_pts_before["end"]["y"]
 
-    # Layer ordering across HTML (sticky) and SVG-backed (shape)
-    page.evaluate(
-        """([sid, shid]) => {
-            const a = window.StudyMap.annotations;
-            a.bringToFront(sid);
-        }""",
-        [sticky_item["id"], shape_item["id"]],
-    )
-    z1 = page.evaluate(
-        """([sid, shid]) => {
-            const items = window.StudyMap.state.annotations.items;
-            return [
-                items.find(i => i.id === sid).zIndex,
-                items.find(i => i.id === shid).zIndex,
-            ];
-        }""",
-        [sticky_item["id"], shape_item["id"]],
-    )
-    assert z1[0] > z1[1]
-
-    page.evaluate("(shid) => window.StudyMap.annotations.bringToFront(shid)", shape_item["id"])
-    z2 = page.evaluate(
-        """([sid, shid]) => {
-            const items = window.StudyMap.state.annotations.items;
-            return [
-                items.find(i => i.id === sid).zIndex,
-                items.find(i => i.id === shid).zIndex,
-                document.querySelector(`.ann-item[data-ann-id="${shid}"]`).style.zIndex,
-                document.querySelector(`.ann-item[data-ann-id="${sid}"]`).style.zIndex,
-            ];
-        }""",
-        [sticky_item["id"], shape_item["id"]],
-    )
-    assert z2[1] > z2[0]
-    assert int(z2[2]) > int(z2[3])
-
-    page.evaluate("(shid) => window.StudyMap.annotations.sendToBack(shid)", shape_item["id"])
-    z3 = page.evaluate(
-        """([sid, shid]) => {
-            const items = window.StudyMap.state.annotations.items;
-            return [
-                items.find(i => i.id === sid).zIndex,
-                items.find(i => i.id === shid).zIndex,
-            ];
-        }""",
-        [sticky_item["id"], shape_item["id"]],
-    )
-    assert z3[1] < z3[0]
-
-    # Layer panel lists items & Lock prevents deletion/movement
-    page.locator("#btn-toggle-layers").click()
-    assert page.locator("#layer-list").is_visible()
-
-    page.evaluate(
-        "(sid) => { window.StudyMap.annotations.selectIds([sid]); window.StudyMap.annotations.toggleLock(sid); }",
-        sticky_item["id"],
-    )
-    page.keyboard.press("Delete")
-    assert page.evaluate(
-        "(sid) => window.StudyMap.state.annotations.items.some(i => i.id === sid)",
-        sticky_item["id"],
-    ) is True
-
-    # Unlock then Delete + Undo/Redo
-    page.evaluate("(sid) => window.StudyMap.annotations.toggleLock(sid)", sticky_item["id"])
+    # Delete + Undo/Redo
+    page.evaluate("(sid) => window.StudyMap.annotations.selectIds([sid])", sticky_item["id"])
     page.keyboard.press("Delete")
     assert page.evaluate(
         "(sid) => window.StudyMap.state.annotations.items.some(i => i.id === sid)",
@@ -352,11 +289,11 @@ def test_viewer_connector_can_be_moved_and_reattached(viewer_page: Page) -> None
     assert page.locator(".ann-endpoint-handle").count() == 0
     page.mouse.click(*line_place)
     x, y = on_line()
-    drag((x, y), (x, y + 60))
+    drag((x, y), (x, y + 30))
     moved = ends()
     assert moved["start"]["id"] == "node-01"
     assert moved["start"]["ry"] > created["start"]["ry"]
-    assert abs(moved["end"]["y"] - created["end"]["y"] - 60 / scale) < 2
+    assert abs(moved["end"]["y"] - created["end"]["y"] - 30 / scale) < 2
     assert abs(moved["end"]["x"] - created["end"]["x"]) < 2
 
     # Escape during a drag restores the original position
@@ -365,13 +302,6 @@ def test_viewer_connector_can_be_moved_and_reattached(viewer_page: Page) -> None
     assert ends() != moved
     page.keyboard.press("Escape")
     page.mouse.up()
-    assert ends() == moved
-
-    # A locked connector stays where it is
-    x, y = on_line()
-    page.evaluate("() => window.StudyMap.annotations.toggleLock(window.StudyMap.state.annotations.items[0].id)")
-    assert page.locator(".ann-endpoint-handle").count() == 0
-    drag((x, y), (x + 100, y + 100))
     assert ends() == moved
 
 

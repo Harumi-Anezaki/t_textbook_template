@@ -266,7 +266,7 @@ STUB_PICKER = """(outcome) => {
 
 
 VIEW_CENTER = """() => { const c = window.StudyMap.canvas; const r = c.getViewportRect();
-    return c.screenToWorld(r.left + r.width / 2, r.top + (r.height + 40) / 2); }"""
+    return c.screenToWorld(r.left + r.width / 2, r.top + r.height / 2); }"""
 
 
 def enter_interact_mode(page: Page, node_id: str) -> Frame:

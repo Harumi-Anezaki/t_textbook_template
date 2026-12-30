@@ -109,7 +109,7 @@ def test_viewer_tool_panel_follows_tool_and_selection(viewer_page: Page) -> None
         assert shown() == names, tool
         assert page.locator("#tool-panel").is_visible() == bool(names), tool
 
-    # The select tool shows how the selected note looks. A line has a toolbar of its own
+    # The select tool shows how the selected note looks. For a line, its toolbar does
     _show_empty_map(page)
     for item_type, names in {
         "sticky": ["sticky-colors", "opt-font-size"],
@@ -120,7 +120,7 @@ def test_viewer_tool_panel_follows_tool_and_selection(viewer_page: Page) -> None
     }.items():
         _add(page, item_type, (500, 300), (700, 400), shapeType="circle", strokeColor="#a5261c", fontSize=33)
         assert shown() == names, item_type
-        assert page.locator("#line-toolbar").is_visible() == (item_type == "connector")
+        assert page.locator("#btn-line-look").is_visible() == (item_type == "connector")
         if "opt-font-size" in names:
             assert page.locator("#opt-font-size").input_value() == "33"
     assert page.locator('[data-shape="circle"]').get_attribute("aria-pressed") == "true"
@@ -238,14 +238,14 @@ def test_viewer_setting_changes_only_the_notes_it_was_made_for(viewer_page: Page
     """The browser reports a typed number or a chosen colour only after the next press has selected something else."""
     page = viewer_page
     _show_empty_map(page)
+    _add(page, "sticky", (300, 200), (460, 300), fontSize=15)
     _add(page, "sticky", (600, 200), (760, 300), fontSize=15)
-    _add(page, "sticky", (900, 200), (1060, 300), fontSize=15)
-    page.mouse.click(680, 250)
+    page.mouse.click(380, 250)
     steps = page.evaluate(_UNDO_STEPS)
     page.locator("#opt-font-size").click()
     page.keyboard.press("Control+a")
     page.keyboard.type("28")
-    page.mouse.click(980, 250)
+    page.mouse.click(680, 250)
     sizes = "() => window.StudyMap.state.annotations.items.map((item) => item.data.fontSize)"
     assert page.evaluate(sizes) == [28, 15]
     assert page.evaluate(_UNDO_STEPS) == steps + 1
@@ -558,7 +558,7 @@ def test_viewer_line_toolbar_changes_the_selected_lines(viewer_page: Page) -> No
     _show_empty_map(page)
     page.keyboard.press("l")
     _drag(page, (500, 400), (900, 460))
-    toolbar = page.locator("#line-toolbar")
+    toolbar = page.locator("#note-toolbar")
     assert toolbar.is_visible()
     place = toolbar.bounding_box()
     steps = page.evaluate(_UNDO_STEPS)
@@ -627,7 +627,7 @@ def test_viewer_line_toolbar_changes_the_selected_lines(viewer_page: Page) -> No
 
 def test_viewer_line_toolbar_is_out_of_the_way(viewer_page: Page) -> None:
     page = viewer_page
-    toolbar = page.locator("#line-toolbar")
+    toolbar = page.locator("#note-toolbar")
     _show_empty_map(page)
     _add(page, "connector", (500, 400), (900, 460))
     assert toolbar.is_visible()
@@ -637,11 +637,6 @@ def test_viewer_line_toolbar_is_out_of_the_way(viewer_page: Page) -> None:
     page.mouse.up()
     assert toolbar.is_visible()
 
-    line_id = page.evaluate(_ITEMS)[0]["id"]
-    page.evaluate("(id) => window.StudyMap.annotations.toggleLock(id)", line_id)
-    assert toolbar.is_hidden()
-    page.evaluate("(id) => window.StudyMap.annotations.toggleLock(id)", line_id)
-    assert toolbar.is_visible()
     page.keyboard.press("p")
     assert toolbar.is_hidden()
     page.keyboard.press("v")
@@ -655,7 +650,6 @@ def test_viewer_line_toolbar_stays_in_the_free_part_of_the_window(viewer_page: P
     page = viewer_page
     width, height = size
     page.set_viewport_size({"width": width, "height": height})
-    center = width / 2
 
     def box(selector: str) -> dict[str, float]:
         found = page.locator(selector).bounding_box()
@@ -670,39 +664,49 @@ def test_viewer_line_toolbar_stays_in_the_free_part_of_the_window(viewer_page: P
         return (part["x"] >= 0 and part["y"] >= 0 and part["x"] + part["width"] <= width
                 and part["y"] + part["height"] <= height)
 
+    edge = box("#side-bar")["x"]
+    center = edge / 2
     lines: dict[str, tuple[Point, Point]] = {
         "middle": ((center - 100, 300), (center + 100, 320)),
-        "under the bar": ((center - 100, 90), (center + 100, 100)),
+        "top": ((center - 100, 40), (center + 100, 50)),
         "bottom": ((center - 100, height - 20), (center + 100, height - 10)),
-        "from top to bottom": ((center, 70), (center + 5, height - 5)),
-        "right edge": ((width - 40, 300), (width + 900, 320)),
-        "left edge": ((40, 300), (110, 320)),
+        "from top to bottom": ((center, 5), (center + 5, height - 5)),
+        "right edge": ((edge - 40, 300), (edge + 900, 320)),
+        "left edge": ((20, 300), (60, 320)),
     }
     for name, (start, end) in lines.items():
         page.evaluate("() => window.StudyMap.annotations.clearAll()")
         _show_empty_map(page)
+        # On a note, so that its order can be changed as well
+        _add(page, "sticky", start, end)
         _add(page, "connector", start, end, isBlock=True, strokeWidth=12)
-        toolbar = box("#line-toolbar")
-        assert is_inside(toolbar) and is_clear(toolbar, box("#toolbar")) and is_clear(toolbar, box("#tool-rail")), name
+        toolbar = box("#note-toolbar")
+        assert is_inside(toolbar) and is_clear(toolbar, box("#side-bar")), name
         # The head of the widest arrow reaches 42 pixels to either side
         if name in ("middle", "bottom"):
             assert toolbar["y"] + toolbar["height"] <= start[1] - 42, name
-        if name == "under the bar":
+        if name == "top":
             assert toolbar["y"] >= end[1] + 42, name
-        for opener, popup in (("#btn-line-look", "#line-look-popup"), ("#btn-line-color", "#line-color-popup")):
+        for opener, popup in (("#btn-line-look", "#line-look-popup"), ("#btn-line-color", "#line-color-popup"),
+                              ("#btn-note-order", "#note-order-popup")):
             page.locator(opener).click()
-            assert is_inside(box(popup)), (name, popup)
+            assert is_inside(box(popup)) and is_clear(box(popup), box("#side-bar")), (name, popup)
             assert page.locator(popup).evaluate("(el) => el.scrollWidth <= el.clientWidth"), (name, popup)
             page.locator(opener).click()
             assert page.locator(popup).is_hidden(), (name, popup)
 
+    # A line that is not seen has none
+    page.evaluate("() => window.StudyMap.annotations.clearAll()")
+    _show_empty_map(page)
+    _add(page, "connector", (edge + 20, 300), (edge + 100, 320))
+    assert page.locator("#note-toolbar").is_hidden()
+
     # Panels that open push it aside
     page.evaluate("() => window.StudyMap.annotations.clearAll()")
     _show_empty_map(page)
-    _add(page, "connector", (100, 400), (400, 420))
-    page.locator("#btn-toggle-layers").click()
-    assert is_clear(box("#line-toolbar"), box("#layer-panel"))
-    page.locator("#btn-toggle-layers").click()
-    _add(page, "connector", (center, 400), (width - 40, 420))
-    page.locator("#btn-toggle-records").click()
-    assert is_clear(box("#line-toolbar"), box("#record-panel"))
+    _add(page, "connector", (center, 200), (edge - 40, 220))
+    before = box("#note-toolbar")
+    for button, panel in {"search": "#search-bar", "records": "#record-panel"}.items():
+        page.locator(f"#btn-toggle-{button}").click()
+        assert is_clear(box("#note-toolbar"), box(panel)), button
+    assert not is_clear(before, box("#record-panel"))

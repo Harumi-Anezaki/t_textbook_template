@@ -83,7 +83,6 @@
       activeIndex: -1
     },
     ui: {
-      layerPanelOpen: false,
       searchOpen: false,
       dirty: false
     }
@@ -97,6 +96,9 @@
   // Wheel and pinch zoom faster when zoomed out and more finely when zoomed in:
   // the speed at 100% times (1 / scale) ^ ZOOM_SPEED_CURVE, about 2x at 10% and 0.7x at 300%
   const ZOOM_SPEED_CURVE = 0.3;
+
+  // Around the whole map
+  const WHOLE_MAP_MARGIN = 40;
 
   const MULTI_CLICK_MS = 500;
   const MULTI_CLICK_DISTANCE = 10;
@@ -146,15 +148,6 @@
       width: rect.width > 0 ? rect.width : global.innerWidth || 1280,
       height: rect.height > 0 ? rect.height : global.innerHeight || 720
     };
-  }
-
-  function getToolbarBottom() {
-    return dom.toolbar ? Math.ceil(dom.toolbar.getBoundingClientRect().bottom) : 50;
-  }
-
-  // The toolbar wraps on narrow windows, so panels below it follow its real height
-  function syncToolbarOffset() {
-    global.document.documentElement.style.setProperty("--toolbar-bottom", getToolbarBottom() + "px");
   }
 
   // Never guess a target: only an explicit choice or the current target counts
@@ -316,7 +309,7 @@
   }
 
   function getCenterOffset(vp) {
-    return { x: vp.width / 2, y: (vp.height + 40) / 2 };
+    return { x: vp.width / 2, y: vp.height / 2 };
   }
 
   function stepViewAnimation(now) {
@@ -379,7 +372,7 @@
     const vp = getViewportRect();
     const pad = typeof padding === "number" && Number.isFinite(padding) ? padding : 80;
     const availW = Math.max(80, vp.width - pad * 2);
-    const availH = Math.max(80, vp.height - pad * 2 - 48);
+    const availH = Math.max(80, vp.height - pad * 2);
     const targetW = Math.max(120, rect.width);
     const targetH = Math.max(120, rect.height);
 
@@ -388,7 +381,7 @@
     focusWorldPoint(rect.x + rect.width / 2, rect.y + rect.height / 2, nextScale, options);
   }
 
-  // Centers a world point below the toolbar at the given scale; { animate: true } moves there smoothly
+  // Centers a world point at the given scale; { animate: true } moves there smoothly
   function focusWorldPoint(wx, wy, scale, options) {
     if (!Number.isFinite(wx) || !Number.isFinite(wy)) return;
     const vp = getViewportRect();
@@ -408,7 +401,7 @@
     }
     state.viewport.scale = nextScale;
     state.viewport.panX = vp.width / 2 - wx * nextScale;
-    state.viewport.panY = (vp.height + 40) / 2 - wy * nextScale;
+    state.viewport.panY = vp.height / 2 - wy * nextScale;
     renderViewport();
     renderMinimap();
   }
@@ -452,7 +445,7 @@
     const items = (state.annotations && state.annotations.items) || [];
     if (anns && typeof anns.getItemBounds === "function") {
       items.forEach(function (item) {
-        if (!item || item.visible === false) return;
+        if (!item) return;
         const r = anns.getItemBounds(item);
         if (r && Number.isFinite(r.x) && Number.isFinite(r.y)) {
           minX = Math.min(minX, r.x);
@@ -473,12 +466,8 @@
     }
 
     const vp = getViewportRect();
-    const padLeft = 104;
-    const padRight = 48;
-    const topReserve = getToolbarBottom() + 48;
-    const padBottom = 64;
-    const availW = Math.max(120, vp.width - padLeft - padRight);
-    const availH = Math.max(120, vp.height - topReserve - padBottom);
+    const availW = Math.max(120, vp.width - WHOLE_MAP_MARGIN * 2);
+    const availH = Math.max(120, vp.height - WHOLE_MAP_MARGIN * 2);
     const worldW = Math.max(100, maxX - minX);
     const worldH = Math.max(100, maxY - minY);
 
@@ -491,8 +480,8 @@
     const cx = minX + worldW / 2;
     const cy = minY + worldH / 2;
     state.viewport.scale = targetScale;
-    state.viewport.panX = padLeft + availW / 2 - cx * targetScale;
-    state.viewport.panY = topReserve + availH / 2 - cy * targetScale;
+    state.viewport.panX = vp.width / 2 - cx * targetScale;
+    state.viewport.panY = vp.height / 2 - cy * targetScale;
     renderViewport();
     renderMinimap();
   }
@@ -504,8 +493,8 @@
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const cssWidth = canvas.clientWidth || 200;
-    const cssHeight = canvas.clientHeight || 130;
+    const cssWidth = canvas.clientWidth || 148;
+    const cssHeight = canvas.clientHeight || 110;
     const dpr = global.devicePixelRatio || 1;
     const targetW = Math.round(cssWidth * dpr);
     const targetH = Math.round(cssHeight * dpr);
@@ -602,7 +591,7 @@
     const items = (state.annotations && state.annotations.items) || [];
     if (anns && typeof anns.getItemBounds === "function") {
       items.forEach(function (item) {
-        if (!item || item.visible === false) return;
+        if (!item) return;
         const r = anns.getItemBounds(item);
         if (!r || !Number.isFinite(r.x)) return;
         const ax = r.x * miniScale + offsetX;
@@ -651,8 +640,8 @@
       dom.app.setAttribute("data-mode", state.mode);
       dom.app.setAttribute("data-tool", state.tool);
     }
-    if (dom.toolbar) {
-      dom.toolbar.querySelectorAll("button[data-mode]").forEach(function (btn) {
+    if (dom.modeSwitch) {
+      dom.modeSwitch.querySelectorAll("button[data-mode]").forEach(function (btn) {
         const isActive = btn.getAttribute("data-mode") === state.mode;
         btn.classList.toggle("is-active", isActive);
         btn.setAttribute("aria-pressed", String(isActive));
@@ -835,15 +824,9 @@
     bus.emit("ui:panels", { searchOpen: false });
   }
 
-  function toggleLayerPanel() {
-    state.ui.layerPanelOpen = !state.ui.layerPanelOpen;
-    if (dom.layerPanel) {
-      dom.layerPanel.classList.toggle("is-hidden", !state.ui.layerPanelOpen);
-    }
-    if (dom.btnToggleLayers) {
-      dom.btnToggleLayers.classList.toggle("is-active", state.ui.layerPanelOpen);
-    }
-    bus.emit("ui:panels", { layerPanelOpen: state.ui.layerPanelOpen });
+  // Both panels open at the same place, so the one that opens closes the other. The records close themselves
+  function closeSearchForRecords(opened) {
+    if (state.ui.searchOpen && opened.recordPanelOpen) closeSearchBar();
   }
 
   // === Full Screen ===
@@ -1000,6 +983,25 @@
     }
   }
 
+  // === Typing on the Map ===
+  // To keep what is typed in sight, the browser scrolls the map. The map is moved by as much instead
+  function moveByScroll() {
+    const dx = dom.viewport.scrollLeft - dom.world.offsetLeft;
+    const dy = dom.viewport.scrollTop - dom.world.offsetTop;
+    if (!dx && !dy) return;
+    dom.viewport.scrollTo(dom.world.offsetLeft, dom.world.offsetTop);
+    panBy(-dx, -dy);
+  }
+
+  // While a note is typed, there is room to scroll on every side of the map, and the panels on the right are left out
+  function setTyping(isTyping) {
+    moveByScroll();
+    const reach = dom.viewport.getBoundingClientRect().right - dom.rightSide.getBoundingClientRect().left;
+    dom.viewport.style.setProperty("--panel-reach", reach + "px");
+    dom.viewport.classList.toggle("is-typing", isTyping);
+    dom.viewport.scrollTo(dom.world.offsetLeft, dom.world.offsetTop);
+  }
+
   // === Pointer & Event Binding ===
   function bindEvents() {
     if (dom.viewport) {
@@ -1042,6 +1044,7 @@
         { passive: false }
       );
       dom.viewport.addEventListener("click", handlePageClick);
+      dom.viewport.addEventListener("scroll", moveByScroll);
     }
 
     global.addEventListener("pointermove", function (e) {
@@ -1090,8 +1093,8 @@
       });
     }
 
-    if (dom.toolbar) {
-      dom.toolbar.addEventListener("click", function (e) {
+    if (dom.modeSwitch) {
+      dom.modeSwitch.addEventListener("click", function (e) {
         const modeBtn = e.target.closest("button[data-mode]");
         if (modeBtn) setMode(modeBtn.getAttribute("data-mode"));
       });
@@ -1125,9 +1128,6 @@
       dom.btnFullscreen.hidden = !global.document.fullscreenEnabled;
       dom.btnFullscreen.addEventListener("click", toggleFullscreen);
       global.document.addEventListener("fullscreenchange", renderFullscreenButton);
-    }
-    if (dom.btnToggleLayers) {
-      dom.btnToggleLayers.addEventListener("click", toggleLayerPanel);
     }
     if (dom.btnToggleSearch) {
       dom.btnToggleSearch.addEventListener("click", function () {
@@ -1192,7 +1192,6 @@
     });
 
     global.addEventListener("resize", function () {
-      syncToolbarOffset();
       renderViewport();
       renderMinimap();
     });
@@ -1210,6 +1209,7 @@
     bus.on("tool:change", function () {
       updateModeUI();
     });
+    bus.on("ui:panels", closeSearchForRecords);
   }
 
   // === Initialization ===
@@ -1218,8 +1218,9 @@
     dom.app = doc.getElementById("app");
     dom.viewport = doc.getElementById("canvas-viewport");
     dom.world = doc.getElementById("canvas-world");
+    dom.rightSide = doc.getElementById("right-side");
     dom.treeNodesLayer = doc.getElementById("tree-nodes-layer");
-    dom.toolbar = doc.getElementById("toolbar");
+    dom.modeSwitch = doc.getElementById("mode-switch");
     dom.toolRail = doc.getElementById("tool-rail");
     dom.zoomLabel = doc.getElementById("zoom-label");
     dom.btnZoomIn = doc.getElementById("btn-zoom-in");
@@ -1228,9 +1229,7 @@
     dom.btnExitInteract = doc.getElementById("btn-exit-interact");
     dom.btnFitAll = doc.getElementById("btn-fit-all");
     dom.btnFullscreen = doc.getElementById("btn-fullscreen");
-    dom.btnToggleLayers = doc.getElementById("btn-toggle-layers");
     dom.btnToggleSearch = doc.getElementById("btn-toggle-search");
-    dom.layerPanel = doc.getElementById("layer-panel");
     dom.searchBar = doc.getElementById("search-bar");
     dom.searchInput = doc.getElementById("search-input");
     dom.searchClose = doc.getElementById("search-close");
@@ -1241,7 +1240,6 @@
     if (interaction.initialized) return;
     interaction.initialized = true;
     cacheDom();
-    syncToolbarOffset();
     bindEvents();
     updateModeUI();
     renderViewport();
@@ -1266,6 +1264,7 @@
     screenToWorld: screenToWorld,
     worldToScreen: worldToScreen,
     getVisibleWorldRect: getVisibleWorldRect,
+    setTyping: setTyping,
     renderViewport: renderViewport,
     renderMinimap: renderMinimap
   };

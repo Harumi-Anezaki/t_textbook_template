@@ -9,6 +9,8 @@
   const SNIPPET_CONTEXT = 30;
   const READING_SCALE = 1;
   const READING_MARGIN = 48;
+  // The space left of this panel has to be at least this part of the window for a match to be shown there
+  const SIDE_SPACE = 0.35;
   const ANIMATED = { animate: true };
   const ANNOTATION_LABELS = {
     sticky: "付箋",
@@ -306,13 +308,13 @@
     focusBesidePanel(rect.x + rect.width / 2, guessY, scale);
   }
 
-  // On a wide screen the match is centered in the space left of this panel
+  // Unless the window is narrow, the match is centered in the space left of this panel
   function focusBesidePanel(wx, wy, scale) {
     const viewport = StudyMap.canvas.getViewportRect();
     const panel = dom.bar.getBoundingClientRect();
     const panelLeft = panel.left - viewport.left;
     let shift = 0;
-    if (panel.width > 0 && panelLeft > viewport.width * 0.5) {
+    if (panel.width > 0 && panelLeft > viewport.width * SIDE_SPACE) {
       shift = (viewport.width / 2 - panelLeft / 2) / scale;
     }
     StudyMap.canvas.focusWorldPoint(wx + shift, wy, scale, ANIMATED);
