@@ -60,6 +60,7 @@ PUBLIC_EDITION_ATTR = 'data-edition="public"'
 STUDY_EDITION_ATTR = 'data-edition="study"'
 STUDY_TITLE_MARK = "（自分用）"
 
+# Width of the card of a page whose styles do not set --tm-page-width
 PROBE_WIDTH = 960
 PROBE_HEIGHT = 100
 # Pages may load files from the web; one still loading after this long is measured as it is
@@ -279,16 +280,27 @@ def measure_and_capture_pages(
     thumbs_dir.mkdir(parents=True, exist_ok=True)
     results: dict[str, tuple[int, int]] = {}
 
+    page_width_js = """
+    () => {
+      const probe = document.createElement("div");
+      probe.style.cssText = "position: absolute; visibility: hidden; width: var(--tm-page-width, 0px)";
+      document.documentElement.append(probe);
+      const width = Math.ceil(probe.getBoundingClientRect().width);
+      probe.remove();
+      return width;
+    }
+    """
+
     measure_js = """
     () => {
       const body = document.body;
-      const rect = body ? body.getBoundingClientRect() : { width: 960, height: 100 };
+      const rect = body ? body.getBoundingClientRect() : { width: window.innerWidth, height: 100 };
       const style = body ? window.getComputedStyle(body) : null;
       const marginX = style ? (parseFloat(style.marginLeft) || 0) + (parseFloat(style.marginRight) || 0) : 0;
       const marginY = style ? (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0) : 0;
       return {
         width: Math.max(
-          960,
+          window.innerWidth,
           Math.ceil(rect.width + marginX),
           body ? body.scrollWidth : 0,
           document.documentElement.scrollWidth
@@ -326,8 +338,13 @@ def measure_and_capture_pages(
                         )
                     page.wait_for_timeout(500)
 
+                    page_width = int(page.evaluate(page_width_js)) or PROBE_WIDTH
+                    if page_width != PROBE_WIDTH:
+                        page.set_viewport_size({"width": page_width, "height": PROBE_HEIGHT})
+                        page.wait_for_timeout(50)
+
                     measured = page.evaluate(measure_js)
-                    width = max(PROBE_WIDTH, int(measured["width"]))
+                    width = max(page_width, int(measured["width"]))
                     height = max(PROBE_HEIGHT, int(measured["height"]))
 
                     page.set_viewport_size({"width": width, "height": height})

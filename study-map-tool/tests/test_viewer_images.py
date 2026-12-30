@@ -227,7 +227,10 @@ def test_viewer_pastes_several_images_and_keeps_them_as_they_are(viewer_page: Pa
     assert page.evaluate(_SHOWN) == [[300, 200], [300, 200], [480, 360], [480, 240], [48, 480]]
 
     # One beside the other, so that all of them can be seen
-    middles = [(item["dx"] + item["width"] / 2, item["dy"] + item["height"] / 2) for item in items]
+    middles = page.evaluate("""() => window.StudyMap.state.annotations.items.map((item) => {
+        const r = window.StudyMap.annotations.getItemWorldRect(item);
+        return [r.x + r.width / 2, r.y + r.height / 2];
+    })""")
     assert all(abs(x - middles[0][0] - 24 * i) < 0.1 and abs(y - middles[0][1] - 24 * i) < 0.1
                for i, (x, y) in enumerate(middles))
 

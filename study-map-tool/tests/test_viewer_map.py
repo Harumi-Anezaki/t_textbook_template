@@ -791,11 +791,11 @@ def test_viewer_resized_page_centers_its_image_when_zoomed_out(viewer_page: Page
 
 
 def test_sample_elements_keep_their_proportions(pw_browser: Browser, built_sample_book: Path) -> None:
-    page = pw_browser.new_page(viewport={"width": 960, "height": 900})
+    page = pw_browser.new_page(viewport={"width": 768, "height": 3000})
     sizes: dict[str, set[float]] = {}
     for path in sorted((built_sample_book / "lessons").glob("*.html")):
         page.goto(path.resolve().as_uri())
-        assert page.evaluate("() => document.documentElement.scrollWidth") <= 960, path.name
+        assert page.evaluate("() => document.documentElement.scrollWidth") <= 768, path.name
         found = page.evaluate(
             """() => {
                 const size = (e) => parseFloat(getComputedStyle(e).fontSize), text = size(document.body);
@@ -809,9 +809,9 @@ def test_sample_elements_keep_their_proportions(pw_browser: Browser, built_sampl
         "h1": {2.5}, "main > p": {1}, "th": {0.875}, "td": {0.875}, "pre code": {0.85}, "input[type=text]": {1},
     }
 
-    # A line holds 44 full-width characters, and a table is only as wide as what is in it
+    # The text is 704px wide and holds 44 full-width characters a line. A table is only as wide as what is in it
     page.goto(next((built_sample_book / "lessons").glob("02-02_*.html")).resolve().as_uri())
-    in_first_line, table_width, column_widths = page.evaluate(
+    in_first_line, text_width, table_width, column_widths = page.evaluate(
         """() => {
             const text = document.createTextNode('あ'.repeat(100)), range = document.createRange();
             const paragraph = document.querySelector('main > p');
@@ -824,13 +824,13 @@ def test_sample_elements_keep_their_proportions(pw_browser: Browser, built_sampl
             const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
             const width = (e) => e.getBoundingClientRect().width;
             const table = document.querySelector('main > table');
-            return [tops.filter((top) => top === tops[0]).length, width(table) / width(paragraph),
+            return [tops.filter((top) => top === tops[0]).length, width(paragraph), width(table),
                 [...table.rows[0].cells].map((cell) => width(cell) / rem)];
         }"""
     )
     page.close()
-    assert in_first_line == 44
-    assert table_width < 0.7 and min(column_widths) >= 7.5
+    assert (in_first_line, text_width) == (44, 704)
+    assert table_width < text_width * 0.7 and min(column_widths) >= 7.5
 
 
 def test_viewer_nested_vh_growth_is_bounded(viewer_context: BrowserContext, tmp_path: Path) -> None:

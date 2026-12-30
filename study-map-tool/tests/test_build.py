@@ -503,6 +503,22 @@ def test_build_counts_quiz_questions(tmp_path: Path) -> None:
     assert nodes["node-01-01"]["quizCount"] == 0
 
 
+def test_build_makes_cards_as_wide_as_the_styles_say(tmp_path: Path) -> None:
+    pages = {
+        "01_none.html": "<main>no width of its own</main>",
+        "02_set.html": "<style>:root { --tm-page-width: calc(44rem + 64px); }</style><main>narrow</main>",
+        "03_large.html": "<style>:root { font-size: 20px; --tm-page-width: calc(44rem + 64px); }</style><main>large</main>",
+        "04_wide.html": "<style>:root { --tm-page-width: 768px; } body { margin: 0; }</style><div style='width: 1100px'>wide</div>",
+    }
+    for name, body in pages.items():
+        _write_html(pages_of(tmp_path) / name, body, title=name)
+    assert run_build_cli(tmp_path).returncode == 0
+    nodes = extract_script_json((tmp_path / "index.html").read_text(encoding="utf-8"), "tree-data")["nodes"]
+    assert [nodes[f"node-0{number}"]["width"] for number in range(1, 5)] == [960, 768, 944, 1100]
+    with Image.open(tmp_path / "thumbnails" / "node-02.webp") as thumbnail:
+        assert thumbnail.width == 768
+
+
 def test_guide_template_has_only_the_page_title_as_heading() -> None:
     # Sections that would need a heading become child pages, so the template shows none
     guide = (REPO_ROOT / "docs" / "TEXTBOOK_GUIDE.md").read_text(encoding="utf-8")

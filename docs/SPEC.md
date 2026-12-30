@@ -53,7 +53,8 @@ python ./study-map-tool/build.py <target_dir> [--force] [--allow-missing-parents
 ### 2.3 共通アセット配置・スクリプト自動注入
 1. `<target_dir>/lessons/assets/` を作成する。教材ページは `./assets/` で参照するため、ページを単独で開いても表示が崩れない。
 2. `assets/common.css`: **存在しない場合のみ** `study-map-tool/default_common.css` をコピーする（ユーザーがカスタマイズした既存 `common.css` は上書きせず保持する）。`default_common.css` は `html, body { height: auto; min-height: 0; margin: 0; }` を規定し、アコーディオン縮小時に `<iframe>` が縮むようにする。
-   - **文字の大きさ**: `:root` の `--tm-font-size`（標準は `18.5px`）で決める。ほかの文字の大きさは `rem` で書いてあり、この値を変えると同じ割合で変わる。`18.5px` では、幅 960px のページの本文が、1 行に全角 44 文字入る（英数字の多い行はこれより多く、枠の中は少ない）。解答の入力欄は、本文と同じ大きさにする。
+   - **文字の大きさ**: `:root` の `--tm-font-size`（標準は `16px`）で決める。ほかの文字の大きさと本文の列の幅は `rem` で書いてあり、この値を変えると同じ割合で変わる。解答の入力欄は、本文と同じ大きさにする。
+   - **ページの幅**: `:root` の `--tm-page-width` で決める。標準は、本文の列が全角 44 文字分（`44rem`。704px）と、左右の余白が 32px ずつで、合わせて 768px。`build.py` は、カードもこの幅にする（2.4）。1 行に全角 44 文字入る（英数字の多い行はこれより多く、枠の中は少ない）。`--tm-font-size` を変えると、列とカードの幅も一緒に変わり、44 文字のままになる。
    - **フォント**: かなが全角幅のもの（Windows では、日本語がメイリオ、英数字が Segoe UI Variable）。`system-ui` は、日本語の Windows でかなの幅が狭い Yu Gothic UI になるため、指定しない。
    - **標準の要素の比率**: 本文の文字（`1rem`）を 1 として、次のとおり。クイズ・開閉・ボタンなどの動く要素は、この表の対象にしない。
 
@@ -62,7 +63,7 @@ python ./study-map-tool/build.py <target_dir> [--force] [--allow-missing-parents
      | 本文 | 行の間隔 1.5、段落の間 1 |
      | 題名（`h1`） | 文字 2.5、行の間隔は文字の 1.2 倍、下の余白 1.5 |
      | 見出し（`h2`・`h3`） | 文字 1.5・1.25 |
-     | 表 | 文字 0.875、行の間隔 1.25、上下の余白 1.5。幅は中身に合わせ、最大でページの幅。5 列までの表は、1 列を 7.5 以上にする。すべてのマスを細い線で囲み、見出しのマスを薄い灰色にする |
+     | 表 | 文字 0.875、行の間隔 1.25、上下の余白 1.5。幅は中身に合わせ、最大で本文の列の幅。5 列までの表は、1 列を 7.5 以上にする。すべてのマスを細い線で囲み、見出しのマスを薄い灰色にする |
      | コードブロック（`pre`） | 文字 0.85、行の間隔 1.25、内側の余白は上下 2.3・左右 1.4。薄い灰色の箱にする |
      | 囲み（`.card`・`.callout`・`.key-figure`・`blockquote`） | 中身の上と下の余白を等しくする |
 
@@ -73,7 +74,7 @@ python ./study-map-tool/build.py <target_dir> [--force] [--allow-missing-parents
 ### 2.4 差分ビルドキャッシュ (`.build_cache.json`) と Playwright 実寸計測・WebP 撮影
 1. `<target_dir>/.build_cache.json`（`version: 1`）に `sharedHashes`（`commonCss`, `resizeNotifierJs` の SHA-256）およびページ単位の `htmlHash`・`width`・`height`・`title`・`thumbnail` を保存する。
 2. `--force` 未指定かつ `sharedHashes`・`htmlHash` が一致し、`<target_dir>/thumbnails/<nodeId>.webp` が空でなく存在し、`width > 0` かつ `height > 0` の場合はキャッシュヒットとし、Playwright 起動をスキップする。
-3. キャッシュミスしたページのみ Playwright Chromium を初期プローブビューポート `960x100`（`device_scale_factor=1`）で開き、`wait_until="networkidle"`＋`500ms` 待機後（外から読み込むファイルが届かないなどで `30` 秒たっても読み込みが終わらないページは、警告を出し、その時の状態で計測・撮影する）、`document.body` 基準で実寸 `width`（最小 `960`）・`height`（最小 `100`）を計測する。
+3. キャッシュミスしたページのみ Playwright Chromium を初期プローブビューポート `960x100`（`device_scale_factor=1`）で開き、`wait_until="networkidle"`＋`500ms` 待機後（外から読み込むファイルが届かないなどで `30` 秒たっても読み込みが終わらないページは、警告を出し、その時の状態で計測・撮影する）、ページの CSS に `--tm-page-width` があれば、ビューポートの幅をその値に変える（ない場合は `960` のまま。作成済みの教材や取り込んだ HTML のカードの幅を変えないため）。`document.body` 基準で実寸 `width`（最小はビューポートの幅）・`height`（最小 `100`）を計測する。
 4. 計測サイズへビューポートを変更して `50ms` 待機後、`full_page=True` で PNG 撮影し、Pillow で RGB WebP（`quality=82, method=4`）として `<target_dir>/thumbnails/<nodeId>.webp` に保存する。
 5. 削除されたページのキャッシュ項目や孤立した `thumbnails/node-*.webp` を自動整理する。
 

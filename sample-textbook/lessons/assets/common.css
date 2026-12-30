@@ -40,8 +40,10 @@
   /* Fonts with full-width kana. system-ui is left out: on a Japanese Windows it is Yu Gothic UI, whose kana are narrow */
   --tm-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
   --tm-font-mono: ui-monospace, "Consolas", "Menlo", "Hiragino Kaku Gothic ProN", "Meiryo", monospace;
-  /* Every size below is in rem, so this one value scales the whole page. 18.5px puts 44 full-width characters on a line */
-  --tm-font-size: 18.5px;
+  /* The sizes below and the width of the text are in rem, so this one value scales the whole page */
+  --tm-font-size: 16px;
+  /* A line of text holds 44 full-width characters. The 64px are the space at its sides. build.py makes the cards this wide */
+  --tm-page-width: calc(44rem + 64px);
 }
 
 /* === Base Layout === */
@@ -89,7 +91,7 @@ input[type="checkbox"] {
 
 .lesson-container,
 main {
-  max-width: 880px;
+  max-width: var(--tm-page-width);
   margin: 0 auto;
   padding: 28px 32px 36px;
 }
