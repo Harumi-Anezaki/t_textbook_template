@@ -625,6 +625,42 @@ def test_viewer_zoom_is_faster_when_far_and_finer_when_near(viewer_page: Page) -
     assert abs(page.evaluate(read_scale) - 0.3) < 1e-6
 
 
+def test_viewer_tree_lines_look_the_same_at_every_zoom(viewer_context: BrowserContext, tmp_path: Path) -> None:
+    # The line to an only child of the same height is level, so one column of the screen shows how thick it is
+    for name in ("01_parent", "01-01_child"):
+        html = f"<!DOCTYPE html><html><head><title>{name}</title></head><body><p>page</p></body></html>"
+        (pages_of(tmp_path) / f"{name}.html").write_text(html, encoding="utf-8")
+    proc = run_build_cli(tmp_path)
+    assert proc.returncode == 0, proc.stderr
+    page = viewer_context.new_page()
+    page.goto((tmp_path / "index.html").resolve().as_uri())
+    page.wait_for_function("() => Boolean(window.StudyMap && window.StudyMap.canvas)")
+    # Leaves nothing but the line between the two pages
+    page.add_style_tag(content="#canvas-viewport { background-image: none; }")
+
+    thickness = []
+    # A large map as a whole, the usual view and a close view
+    for scale in (0.04, 1.0, 2.5):
+        x, y = page.evaluate(
+            """(scale) => {
+                const { canvas, layout } = window.StudyMap;
+                const parent = layout.getNodeRect('node-01'), child = layout.getNodeRect('node-01-01');
+                const x = (parent.x + parent.width + child.x) / 2, y = child.y + child.height / 2;
+                canvas.focusWorldPoint(x, y, scale);
+                const middle = canvas.worldToScreen(x, y);
+                return [Math.round(middle.x), Math.round(middle.y)];
+            }""",
+            scale,
+        )
+        clip = {"x": x, "y": y - 10, "width": 1, "height": 20}
+        reds = Image.open(io.BytesIO(page.screenshot(clip=clip))).convert("RGB").getchannel("R").tobytes()
+        # The edges of the line are blended with the map, so a pixel counts for the part of it that is covered
+        map_red, line_red = 0xF1, 0x94
+        assert reds[0] == reds[-1] == map_red, scale
+        thickness.append(sum(map_red - red for red in reds) / (map_red - line_red))
+    assert thickness == pytest.approx([2.5] * 3, abs=0.2)
+
+
 def test_viewer_pinch_inside_textbook_zooms_the_map(viewer_page: Page) -> None:
     page = viewer_page
     ensure_close_lod_on_node(page, "node-01")

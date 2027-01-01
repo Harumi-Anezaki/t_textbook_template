@@ -186,10 +186,11 @@ html, body {
 }
 
 /* === Tree Edges & Node Cards === */
+/* As thick on the screen at every zoom level, so that the tree can be seen in the whole map */
 .tree-edge {
   fill: none;
   stroke: #94a3b8;
-  stroke-width: 2.5;
+  stroke-width: calc(2.5px * var(--inverse-scale, 1));
   stroke-linecap: round;
 }
 
